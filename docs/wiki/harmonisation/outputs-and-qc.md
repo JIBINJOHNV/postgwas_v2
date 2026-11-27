@@ -348,6 +348,16 @@ dataset's report once the sample sheet has supplied reliable dataset IDs.
 
 ## Rejections and duplicate evidence
 
+The chromosome summary presents **Repeated variant records** as one comma-separated
+entry. It distinguishes variants appearing more than once from their record count,
+extra copies removed, complete removals and records kept. Removal reasons name the
+actual differing fields, such as BETA, SE, Z-score, P-value or EAF; a combined reason
+counts each variant once. Reversed effect/other-allele order is reported separately.
+No repeats produce a compact zero summary. Older saved summaries without field
+evidence say that the differing fields were not recorded. The label **EAF exactly
+0 or 1** identifies endpoint frequencies and records the applied QC policy. These
+presentation changes do not change duplicate selection or frequency filtering.
+
 `rejected/<dataset>_rejected_variants.tsv.gz` is the single row-level rejection
 file. It consolidates input-stage and every chromosome-stage rejection. The
 consolidated header and exact row count are validated before the source shards

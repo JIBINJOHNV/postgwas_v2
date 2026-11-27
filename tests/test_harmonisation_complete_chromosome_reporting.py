@@ -28,7 +28,7 @@ def test_completed_stage_evidence_survives_later_failure(tmp_path):
     assert 'Allele frequency' in text
     assert 'Keep effect-allele frequency' in text
     assert '90.00%' in text and '80.00%' in text
-    assert 'Degenerate frequency' in text and 'reject' in text
+    assert 'EAF exactly 0 or 1' in text and '2 variants removed (QC policy: reject)' in text
     assert 'fail_dataset' in text and 'completeness' in text
     assert 'SPECIAL_CHECK' in text and 'matched 7' in text
     assert 'failed' in text and 'sample counts rejected' in text

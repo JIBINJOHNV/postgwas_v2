@@ -1053,7 +1053,9 @@ def _chromosome_analysis_lines(summary, width):
         ], "genetic")
 
     if eaf:
-        from postgwas.modules.harmonisation.study_reporting import chromosome_frequency_source_fields
+        from postgwas.modules.harmonisation.study_reporting import (
+            chromosome_frequency_source_fields, chromosome_duplicate_summary_fields,
+        )
         fields = chromosome_frequency_source_fields(eaf)
         if fields is None:
             external = str(eaf.get("decision_source") or "").startswith("external")
@@ -1082,14 +1084,17 @@ def _chromosome_analysis_lines(summary, width):
                 100 * eaf["external_merge_usable_match_fraction"],
                 "%.2f%%" % (100 * minimum) if minimum is not None else "not recorded")))
         if eaf.get("eaf_degenerate_count") is not None:
-            fields.append(("Degenerate frequency", "%s detected; action %s; %s removed" % (
-                count(eaf, "eaf_degenerate_count"), value(eaf, "eaf_degenerate_action"), count(eaf, "eaf_degenerate_removed"))))
+            detail = (
+                "%s variants removed (QC policy: %s)" % (
+                    count(eaf, "eaf_degenerate_removed"), value(eaf, "eaf_degenerate_action"))
+                if eaf.get("eaf_degenerate_removed") is not None
+                else "removal count not recorded (QC policy: %s)" % value(eaf, "eaf_degenerate_action"))
+            if eaf.get("eaf_degenerate_action") != "reject" or eaf.get("eaf_degenerate_removed") is None:
+                detail = "%s detected; %s" % (count(eaf, "eaf_degenerate_count"), detail)
+            fields.append(("EAF exactly 0 or 1", detail))
         if eaf.get("missing_eaf_count") is not None:
             fields.append(("Missing frequency", count(eaf, "missing_eaf_count")))
-        duplicates = eaf.get("post_orientation_duplicates") or {}
-        if duplicates:
-            fields.append(("Aligned duplicates", "; ".join("%s=%s" % (key.replace("_", " "), val)
-                for key, val in duplicates.items() if key != "report")))
+        fields.extend(chromosome_duplicate_summary_fields(eaf))
         duplicate_policy = eaf.get("post_orientation_duplicate_policy") or {}
         if duplicate_policy:
             fields.append(("Duplicate policy", "; ".join("%s=%s" % (key.replace("_", " "), val)

@@ -1607,6 +1607,22 @@ def resolve_duplicate_variants(
             + swapped_orientation_removed
         ),
     }
+    if reference_aligned:
+        # Presentation evidence only: count mutually exclusive field combinations
+        # from the already-established row conflicts; never reclassify a variant.
+        difference_fields_col = _temporary_column(used_names, "__postgwas_duplicate_difference_fields")
+        differences = (
+            ordered.filter(pl.col(conflict_col) & ~pl.col(swapped_orientation_col))
+            .with_columns(conflict_fields_expression.alias(difference_fields_col))
+            .group_by(difference_fields_col)
+            .agg(pl.col(group_head_col).sum().alias("variants"), pl.len().alias("records_removed"))
+            .sort(difference_fields_col)
+        )
+        statistics["conflicting_field_combinations"] = [
+            {"fields": row[difference_fields_col].split(","),
+             "variants": row["variants"], "records_removed": row["records_removed"]}
+            for row in differences.iter_rows(named=True)
+        ]
     _emit(
         logger,
         "%sduplicate validation: %d groups (%d consistent, %d conflicting, "

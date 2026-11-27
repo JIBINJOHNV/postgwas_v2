@@ -681,6 +681,44 @@ def chromosome_frequency_source_fields(qc):
     ]
 
 
+def chromosome_duplicate_summary_fields(qc):
+    """One comma-separated entry from recorded repeated-variant evidence."""
+    stats = qc.get("post_orientation_duplicates") or {}
+    if not stats:
+        return []
+    if stats.get("duplicate_groups") == 0:
+        return [("Repeated variant records", "variants appearing more than once=0, total records removed=%s"
+                 % format_count(stats.get("rows_removed"), missing="not recorded"))]
+    entries = [
+        ("variants appearing more than once", stats.get("duplicate_groups")),
+        ("records for these variants", stats.get("duplicate_rows")),
+        ("variants with one record kept", stats.get("consistent_groups")),
+        ("extra copies removed", stats.get("consistent_rows_removed")),
+    ]
+    labels = {"beta": "BETA", "se": "SE", "zscore": "Z-score", "pval": "P-value", "eaf": "EAF"}
+    differences = stats.get("conflicting_field_combinations")
+    for difference in differences or []:
+        fields = " and ".join(labels.get(field, field.upper()) for field in difference["fields"])
+        entries.extend([
+            ("variants removed because %s values differ" % fields, difference.get("variants")),
+            ("records removed because %s values differ" % fields, difference.get("records_removed")),
+        ])
+    if differences is None and stats.get("conflicting_groups"):
+        entries.extend([
+            ("variants removed (differing fields not recorded)", stats.get("conflicting_groups")),
+            ("records removed (differing fields not recorded)", stats.get("conflicting_rows_removed")),
+        ])
+    rows, removed = stats.get("duplicate_rows"), stats.get("rows_removed")
+    entries.extend([
+        ("variants removed because effect/other-allele order is reversed", stats.get("swapped_orientation_groups")),
+        ("records removed because effect/other-allele order is reversed", stats.get("swapped_orientation_rows_removed")),
+        ("total records removed", removed),
+        ("records kept", rows - removed if rows is not None and removed is not None else None),
+    ])
+    return [("Repeated variant records", ", ".join(
+        "%s=%s" % (label, format_count(value, missing="not recorded")) for label, value in entries))]
+
+
 def _frequency_fields(decisions, policies, resources):
     return frequency_summary_fields(decisions, policies=policies, resources=resources)
 
