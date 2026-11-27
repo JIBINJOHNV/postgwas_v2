@@ -31,9 +31,9 @@ module:
   # Allele-orientation and MAF/EAF validation table. This is intentionally
   # separate from comparison_af because chromosome harmonisation consumes
   # tabular reference frequencies rather than annotation VCFs. Select exactly
-  # one source per run; 1000G EUR is the packaged default.
+  # one source per run; ALFA EUR is the packaged default.
   default_eaf:
-    source: 1000G
+    source: ALFA
     column: EUR
     available_sources: [ALFA, wgs_ukb, panukb, 1000G, fingen]
     resource_examples:

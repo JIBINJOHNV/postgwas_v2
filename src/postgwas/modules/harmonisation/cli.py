@@ -187,6 +187,8 @@ _RUN_SUMMARY_FIELDS = (
 
 
 CLI_OVERRIDE_PATHS = {
+    "orientation_af_source": "modules.harmonisation.default_eaf.source",
+    "orientation_af_column": "modules.harmonisation.default_eaf.column",
     "resource_directory": "resources.root",
     "output_directory": "run.output_directory",
     "comparison_af_source": "modules.harmonisation.comparison_af.source",
@@ -465,7 +467,7 @@ def _unit_interval_float(value: str) -> float:
 def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
     """Build a parser whose defaults are displayed but never owned by argparse."""
     defaults = load_configuration()
-    comparison = defaults.modules.harmonisation.comparison_af
+    harmonisation = defaults.modules.harmonisation
     policy_defaults = load_policies(defaults.modules.harmonisation.policies)
     zero_p_se_policy = POLICIES["pvalue.zero_missing_se"]
     parser = argparse.ArgumentParser(
@@ -531,7 +533,7 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("chromosome.exclude_x"),
         ),
     )
-    frequency = parser.add_argument_group("Reference frequency check")
+    frequency = parser.add_argument_group("Allele-frequency reference panels")
     frequency.add_argument(
         "--eaf-replacement-file",
         default=argparse.SUPPRESS,
@@ -555,29 +557,39 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             defaults.modules.harmonisation.eaf_replacement_column,
         ),
     )
-    frequency.add_argument(
-        "--comparison-af-source",
-        default=argparse.SUPPRESS,
-        metavar="SOURCE",
-        choices=tuple(comparison.available_sources),
-        help=(
-            "Reference VCF used for population-frequency annotation and QC; it "
-            "is not used for strand orientation or to fill missing study "
-            "frequencies.\n"
-            "Options: %s.\n"
-            "The resource directory must contain one VCF per chromosome:\n"
-            "%s\n"
-            "%s."
-            % (
-                ", ".join(comparison.available_sources),
-                "\n".join(
-                    "  %s: %s" % (source, comparison.resource_examples[source])
-                    for source in comparison.available_sources
-                ),
-                format_cli_default(comparison.source),
-            )
-        ),
-    )
+    for role, reference, file_type, description in (
+        ("orientation", harmonisation.default_eaf, "TSV table",
+         "Reference frequency table used for allele orientation and study EAF/MAF validation. "
+         "It does not fill missing study frequencies."),
+        ("comparison", harmonisation.comparison_af, "VCF",
+         "Reference VCF used for population-frequency annotation and post-merge QC. "
+         "Selected independently of the orientation reference; it does not fill missing study frequencies."),
+    ):
+        frequency.add_argument(
+            "--%s-af-source" % role,
+            default=argparse.SUPPRESS,
+            metavar="SOURCE",
+            choices=tuple(reference.available_sources),
+            help=(
+                "%s\nOptions: %s.\n"
+                "The resource directory must contain one %s per chromosome:\n%s\n%s."
+                % (
+                    description, ", ".join(reference.available_sources), file_type,
+                    "\n".join("  %s: %s" % (source, reference.resource_examples[source])
+                              for source in reference.available_sources),
+                    format_cli_default(reference.source),
+                )
+            ),
+        )
+        frequency.add_argument(
+            "--%s-af-column" % role,
+            default=argparse.SUPPRESS,
+            metavar="COLUMN",
+            help=help_with_default(
+                "Population ALT-frequency column in the %s reference, such as EUR, AFR, or EAS" % role,
+                reference.column,
+            ),
+        )
     validation = parser.add_argument_group("Optional accuracy validation")
     validation.add_argument(
         "--validate",
@@ -597,15 +609,6 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "successful final validation. Without this option, that intermediate "
             "is deleted; the final GRCh37 and GRCh38 VCFs are always retained",
             policy_defaults.get("vcf.keep_gwas2vcf_intermediate"),
-        ),
-    )
-    frequency.add_argument(
-        "--comparison-af-column",
-        default=argparse.SUPPRESS,
-        metavar="COLUMN",
-        help=help_with_default(
-            "Population column to use in that reference, such as EUR, AFR, or EAS",
-            defaults.modules.harmonisation.comparison_af.column,
         ),
     )
     quality = parser.add_argument_group("Imputation quality")
@@ -2360,6 +2363,19 @@ def main() -> int:
                     "--resource-directory resources",
                     "--output-directory results",
                     "--validate",
+                ),
+            ),
+            (
+                "Select orientation and comparison frequency references independently:",
+                "postgwas harmonisation",
+                (
+                    "--sample-sheet studies.csv",
+                    "--resource-directory resources",
+                    "--output-directory results",
+                    "--orientation-af-source ALFA",
+                    "--orientation-af-column EUR",
+                    "--comparison-af-source ALFA",
+                    "--comparison-af-column EUR",
                 ),
             ),
             (

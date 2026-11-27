@@ -850,7 +850,7 @@ class HarmonisationConfigTests(unittest.TestCase):
         expected_sources = ["ALFA", "wgs_ukb", "panukb", "1000G", "fingen"]
 
         self.assertEqual(config.comparison_af.source, "ALFA")
-        self.assertEqual(config.default_eaf.source, "1000G")
+        self.assertEqual(config.default_eaf.source, "ALFA")
         self.assertEqual(config.default_eaf.column, "EUR")
         self.assertEqual(config.default_eaf.available_sources, expected_sources)
         self.assertEqual(
@@ -867,7 +867,7 @@ class HarmonisationConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             _engine_defaults(load_configuration())["default_eaf_reference_source"],
-            "1000G",
+            "ALFA",
         )
         self.assertEqual(
             _engine_defaults(load_configuration())["default_eaf_reference_column"],
@@ -1061,7 +1061,7 @@ class HarmonisationConfigTests(unittest.TestCase):
         self.assertIn("default_eaf_file", resources)
         self.assertNotIn("default_info_file", resources)
         self.assertEqual(len(validated_paths), 7)
-        self.assertIn("GRCh37_1000G_freq_chr1.tsv.gz", validated_paths[0])
+        self.assertIn("GRCh37_ALFA_freq_chr1.tsv.gz", validated_paths[0])
         self.assertTrue(any(
             "GRCh37_ALFA_freq_chr1.vcf.gz" in path for path in validated_paths
         ))

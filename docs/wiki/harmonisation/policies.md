@@ -32,7 +32,7 @@ population QC and optional concordance remain directly below
 modules:
   harmonisation:
     default_eaf:
-      source: 1000G
+      source: ALFA
       column: EUR
     policies:
       build:
@@ -352,7 +352,7 @@ the policy registry below.
 | `enabled` | `false` | `true`, `false` | Generic module-selection flag in the resolved configuration; invoking the public harmonisation command selects the operation explicitly. |
 | `comparison_af.source` | `ALFA` | `ALFA`, `1000G` | Indexed VCF used for population AF annotation and comparison. |
 | `comparison_af.column` | `EUR` | Non-empty INFO field name present in the selected resource | Population column used for reference-frequency concordance. |
-| `default_eaf.source` | `1000G` | `ALFA`, `wgs_ukb`, `panukb`, `1000G`, `fingen` | Tabular panel used for allele orientation and MAF/EAF confirmation. |
+| `default_eaf.source` | `ALFA` | `ALFA`, `wgs_ukb`, `panukb`, `1000G`, `fingen` | Tabular panel used for allele orientation and MAF/EAF confirmation. |
 | `default_eaf.column` | `EUR` | Non-empty column present in the selected table | ALT-frequency column read from the default EAF panel. |
 | `reference.dbsnp_source` | `dbSNP157` | Non-empty configured resource token | Selects the exact-allele dbSNP annotation VCF. |
 | `default_eaf_mapping` | `CHROM`, `POS`, `ALT`, `REF`, `tab` | Four unique non-empty structural columns plus an allowed delimiter | Declares that packaged EAF values refer to ALT. |

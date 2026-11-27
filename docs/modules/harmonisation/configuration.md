@@ -1469,15 +1469,17 @@ is ALFA with the EUR population field.
 
 Study AF preflight and the separate external-file classifier use `default_eaf.column`
 from the tabular panel selected by `default_eaf.source` and declared by
-`resource_layout.default_eaf`. The shipped default is 1000G EUR. The validated
+`resource_layout.default_eaf`. The shipped default is ALFA EUR. The validated
 tabular choices are `ALFA`, `wgs_ukb`,
 `panukb`, `1000G`, and `fingen`; their exact resource examples are maintained
 under `default_eaf.available_sources` and `default_eaf.resource_examples` in
-the canonical YAML. Existing run YAMLs that explicitly set `default_eaf.source:
-ALFA` retain that selection after updating PostGWAS; change that key to `1000G`
-to use the new tabular default. In a full-run YAML the key is under
-`modules.harmonisation`. `comparison_af.source` remains the independent VCF
-selection, with ALFA as its packaged default.
+the canonical YAML. Use `--orientation-af-source` and `--orientation-af-column`
+to override this table's source and population. Existing run YAMLs that explicitly
+select `1000G` retain that setting when these CLI options are omitted. In a full-run
+YAML the key is under `modules.harmonisation`. `--comparison-af-source` and
+`--comparison-af-column` independently select the comparison VCF; its default is
+also ALFA EUR. Both selections are resolved through the existing configuration
+loader and recorded with the run.
 
 Every choice uses the same configured chromosome TSV path
 contract and must contain the selected population column. This role remains

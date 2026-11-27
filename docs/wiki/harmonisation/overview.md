@@ -18,8 +18,10 @@ external file/column pair. INFO has a different rule: internal INFO takes
 priority over an external source; when neither is supplied, the public command
 requires an explicit `--fixed-info VALUE` choice. External proxy and fixed INFO
 are recorded as such, not presented as study-measured imputation quality. The
-comparison-frequency panel is used for validation and orientation checks; it
-is not a silent replacement for missing study values.
+tabular orientation panel supports allele orientation and study EAF/MAF validation;
+the comparison VCF supports population-frequency annotation and post-merge QC.
+Both default to ALFA EUR and are selected independently. Neither is a silent
+replacement for missing study values.
 
 ## When to use it
 
@@ -63,6 +65,8 @@ postgwas harmonisation \
   --run-config harmonisation.yaml \
   --resource-directory /absolute/path/to/resources \
   --output-directory /absolute/path/to/results \
+  --orientation-af-source ALFA \
+  --orientation-af-column EUR \
   --comparison-af-source ALFA \
   --comparison-af-column EUR \
   --threads 8 \
@@ -72,7 +76,7 @@ postgwas harmonisation \
   --validate
 ```
 
-Replace the comparison population, build resources, paths, and compute limits
+Replace both reference populations, build resources, paths, and compute limits
 with values appropriate to the dataset. `--validate` is optional and is off
 unless requested in CLI or YAML. `--keep_gwas2vcf_intermediate` is also
 optional; without it, a successful run deletes the raw merged adapter VCF after
@@ -107,6 +111,22 @@ postgwas config export \
 
 CLI values override user YAML; user YAML overrides packaged YAML. See
 [Harmonisation Configuration](../../modules/harmonisation/configuration.md).
+
+The reference options select separate resources:
+
+| Option | Purpose | Default |
+|---|---|---|
+| `--orientation-af-source SOURCE` | Tabular panel for allele orientation and study EAF/MAF validation; maps to `modules.harmonisation.default_eaf.source` | `ALFA` |
+| `--orientation-af-column COLUMN` | Population ALT-frequency column in that table; maps to `default_eaf.column` | `EUR` |
+| `--comparison-af-source SOURCE` | VCF panel for population-frequency annotation and post-merge QC; maps to `comparison_af.source` | `ALFA` |
+| `--comparison-af-column COLUMN` | Population ALT-frequency field in that VCF; maps to `comparison_af.column` | `EUR` |
+
+CLI options override only the explicitly supplied YAML settings. Omitting them
+preserves an existing run configuration, including an explicit `1000G` selection.
+The defaults apply to new runs without those overrides. Both panels must have
+compatible build, alleles and population coverage; changing the orientation panel
+can change matched variants and harmonisation decisions. Existing frequency QC,
+external-source independence checks and failure policies remain in effect.
 
 ## Processing steps
 
