@@ -1055,6 +1055,7 @@ def _chromosome_analysis_lines(summary, width):
     if eaf:
         from postgwas.modules.harmonisation.study_reporting import (
             chromosome_frequency_source_fields, chromosome_duplicate_summary_fields,
+            chromosome_frequency_check_fields,
         )
         fields = chromosome_frequency_source_fields(eaf)
         if fields is None:
@@ -1078,11 +1079,13 @@ def _chromosome_analysis_lines(summary, width):
                                if interpretation == "EAF" else "No EAF inversion asserted while frequency type is unresolved"))
                 outside = eaf.get("internal_af_outside_unit_interval_count", eaf.get("internal_af_out_of_range_count"))
                 fields.append(("Out-of-range detected", _count(outside) if outside is not None else "not recorded"))
+        fields.insert(0, ("Records entering this step", count(eaf, "Total_number_of_variants")))
         if eaf.get("external_merge_usable_match_fraction") is not None:
             minimum = eaf.get("external_merge_min_match_fraction")
             fields.append(("External AF coverage", "%.2f%%; required %s" % (
                 100 * eaf["external_merge_usable_match_fraction"],
                 "%.2f%%" % (100 * minimum) if minimum is not None else "not recorded")))
+        fields.extend(chromosome_frequency_check_fields(eaf))
         if eaf.get("eaf_degenerate_count") is not None:
             detail = (
                 "%s variants removed (QC policy: %s)" % (
@@ -1099,25 +1102,11 @@ def _chromosome_analysis_lines(summary, width):
         if duplicate_policy:
             fields.append(("Duplicate policy", "; ".join("%s=%s" % (key.replace("_", " "), val)
                 for key, val in duplicate_policy.items())))
-        if eaf.get("strand_af_tolerance") is not None:
-            fields.append(("Reference AF tolerance", "|aligned study EAF − reference AF| ≤ %s" % eaf["strand_af_tolerance"]))
-        for label, prefix, action_key in [
-            ("Non-palindromic AF", "strand_non_palindromic_af", "strand_af_discordance_action"),
-            ("Palindromic AF", "strand_palindromic_af", "strand_palindromic_af_discordance_action"),
-        ]:
-            if eaf.get(prefix + "_discordant") is not None:
-                action = eaf.get(action_key)
-                handling = {"warn": "retained with warning; no frequencies changed by this check",
-                            "reject": "removed", "fail": "stop on disagreement"}.get(action, "action %s" % action)
-                fields.append((label, "%s / %s comparable variants disagree; %s" % (
-                    count(eaf, prefix + "_discordant"), count(eaf, prefix + "_comparable"), handling)))
         fields += [
-            ("Total strand/EAF removals", count(eaf, "variants_removed")),
-            ("Retained", count(eaf, "final_variants")),
+            ("Total records removed", count(eaf, "variants_removed")),
+            ("Records remaining after this step", count(eaf, "final_variants")),
         ]
-        if strand.get("final_variants") is not None and eaf.get("final_variants") is not None:
-            fields.insert(-1, ("Additional AF removals", _count(strand["final_variants"] - eaf["final_variants"])))
-        section("Allele frequency", fields, "genetic")
+        section("Allele alignment and frequency QC", fields, "genetic")
 
     size = stages.get("sample_size_qc") or {}
     if size:

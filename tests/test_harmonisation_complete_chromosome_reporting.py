@@ -25,7 +25,7 @@ def test_completed_stage_evidence_survives_later_failure(tmp_path):
             raise ValueError('sample counts rejected')
     summary=logger.summary();logger.close();before=deepcopy(summary)
     text=render(summary,'FAILED')
-    assert 'Allele frequency' in text
+    assert 'Allele alignment and frequency QC' in text
     assert 'Keep effect-allele frequency' in text
     assert '90.00%' in text and '80.00%' in text
     assert 'EAF exactly 0 or 1' in text and '2 variants removed (QC policy: reject)' in text

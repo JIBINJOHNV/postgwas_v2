@@ -358,6 +358,22 @@ evidence say that the differing fields were not recorded. The label **EAF exactl
 0 or 1** identifies endpoint frequencies and records the applied QC policy. These
 presentation changes do not change duplicate selection or frequency filtering.
 
+The chromosome **Allele alignment and frequency QC** section shows records entering
+and remaining, with total removals for this combined stage. AF comparisons report
+comparable records checked, records exceeding the recorded absolute AF-difference
+limit (also shown in percentage points), and the actual configured handling.
+Warning-only differences do not count as removals and do not change frequencies.
+**Palindromic orientation disagreement** means study-wide strand direction and
+study EAF support opposite orientations. **Palindromic orientation AF mismatch**
+means neither frequency orientation satisfies the reference comparison during
+orientation. **Palindromic AF check** compares AF after an orientation has been
+selected. These are different checks and their removal counts must not be added
+twice. Other recorded orientation rejection reasons and endpoint-frequency
+removals are named explicitly; duplicate handling remains separately labelled.
+The former `Additional AF removals` subtotal is omitted because it mixed several
+rejection reasons. Missing evidence is labelled as not recorded, rather than zero.
+This display consumes saved counters; no thresholds, policies or data are changed.
+
 `rejected/<dataset>_rejected_variants.tsv.gz` is the single row-level rejection
 file. It consolidates input-stage and every chromosome-stage rejection. The
 consolidated header and exact row count are validated before the source shards

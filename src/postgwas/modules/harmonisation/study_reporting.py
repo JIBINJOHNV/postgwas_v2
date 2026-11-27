@@ -681,6 +681,51 @@ def chromosome_frequency_source_fields(qc):
     ]
 
 
+def chromosome_frequency_check_fields(qc):
+    """Explain recorded comparisons and orientation rejections, without new QC."""
+    fields = []
+    strand = qc.get("strand_orientation") or {}
+    if strand.get("reference_population_column") is not None:
+        fields.append(("Reference population", str(strand["reference_population_column"])))
+    tolerance = qc.get("strand_af_tolerance")
+    if tolerance is not None:
+        fields.append(("Study/reference AF difference limit", "%s (%s percentage points); |aligned EAF − reference AF|" % (
+            format_number(tolerance), format_number(100 * tolerance))))
+    for label, prefix, action_key in [
+        ("Non-palindromic AF check", "strand_non_palindromic_af", "strand_af_discordance_action"),
+        ("Palindromic AF check", "strand_palindromic_af", "strand_palindromic_af_discordance_action"),
+    ]:
+        discordant = qc.get(prefix + "_discordant")
+        if discordant is None:
+            continue
+        action = qc.get(action_key)
+        handling = {
+            "warn": "warning only, 0 removed by this check",
+            "reject": "%s removed by this check" % format_count(discordant),
+            "fail": "stop on disagreement; removal count not recorded",
+        }.get(action, "QC action %s; removal count not recorded" % action
+              if action is not None else "QC action not recorded; removal count not recorded")
+        fields.append((label, "%s checked, %s exceed limit, %s; AF differences are compared after allele orientation; no frequencies changed by this check" % (
+            format_count(qc.get(prefix + "_comparable"), missing="not recorded"),
+            format_count(discordant), handling)))
+    # These counters are actual removals from strand.py, not numbers detected.
+    for key, label, explanation in [
+        ("reference_unmatched", "Reference allele match failed", ""),
+        ("multiallelic_effect_orientation_unsupported", "Multiallelic effect orientation unsupported", ""),
+        ("native_multiallelic_eaf_swap_unsupported", "Multiallelic study EAF swap unsupported", ""),
+        ("palindromic_frequency_conflict", "Palindromic orientation disagreement",
+         "; study-wide strand direction and study EAF support opposite orientations"),
+        ("palindromic_frequency_discordant", "Palindromic orientation AF mismatch",
+         "; neither frequency orientation matches the reference within the configured limit"),
+        ("palindromic_orientation_unavailable", "Palindromic orientation evidence unavailable", ""),
+        ("palindromic_ambiguous", "Palindromic orientation unresolved", ""),
+        ("reference_ambiguous", "Reference allele orientation unresolved", ""),
+    ]:
+        if strand.get(key) is not None:
+            fields.append((label, "%s removed%s" % (format_count(strand[key]), explanation)))
+    return fields
+
+
 def chromosome_duplicate_summary_fields(qc):
     """One comma-separated entry from recorded repeated-variant evidence."""
     stats = qc.get("post_orientation_duplicates") or {}
