@@ -28,6 +28,7 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
         from postgwas.modules.harmonisation.policies import default_policies
         from postgwas.modules.harmonisation.service import _announce, _study_decisions_block
         from postgwas.modules.harmonisation.study_properties import resolve_study_properties
+        from postgwas.modules.harmonisation.shared.allele_join import STUDY_SNP_METADATA_COLUMNS
 
         output = Path(sys.argv[1])
         show_screen = sys.argv[2] == 'True'
@@ -76,7 +77,10 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
             logger.close()
         (output / 'observed.json').write_text(json.dumps({
             'original_unchanged': frame.equals(original),
-            'prepared_unchanged': prepared.equals(original),
+            'prepared_unchanged': prepared.select(original.columns).equals(original),
+            'only_reported_allele_metadata_added': prepared.columns == original.columns + list(STUDY_SNP_METADATA_COLUMNS),
+            'reported_snp_allele_counts': prepared[STUDY_SNP_METADATA_COLUMNS[0]].to_list(),
+            'strand_equivalent_pairs': prepared[STUDY_SNP_METADATA_COLUMNS[1]].to_list(),
             'effect_type': decisions['effect_type'],
             'effect_source': decisions['effect_type_source'],
             'pvalue_type': decisions['pvalue_type'],
@@ -103,6 +107,9 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
     assert observed == {
         "original_unchanged": True,
         "prepared_unchanged": True,
+        "only_reported_allele_metadata_added": True,
+        "reported_snp_allele_counts": [2, 2, 2],
+        "strand_equivalent_pairs": [False, False, False],
         "effect_type": "beta",
         "effect_source": "policy",
         "pvalue_type": "raw",

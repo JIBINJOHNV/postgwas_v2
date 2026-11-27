@@ -39,7 +39,11 @@ from postgwas.core.input_validation import capture_preflight_file_identities
 
 from .chromosome_partition import _validate_source_row_ids
 from .rejects import SOURCE_INPUT_ROW_COLUMN
-from .shared.allele_join import biallelic_reference_site_expression, deduplicate_reference_values, unused_column_name
+from .shared.allele_join import (
+    STUDY_SNP_ALLELE_COUNT_COLUMN, STUDY_SNP_METADATA_COLUMNS,
+    STUDY_SNP_STRAND_EQUIVALENT_COLUMN, annotate_study_snp_alleles,
+    biallelic_reference_site_expression, deduplicate_reference_values, unused_column_name,
+)
 from .shared.runtime import reject_rows, resolve_policies
 from .shared.statistics import frequency_maf_screen, valid_frequency_mask
 from .shared.variant_columns import (
@@ -74,6 +78,7 @@ PREPARED_INPUT_COLUMN = "__postgwas_reference_input"
 _MATCH_COLUMNS = (
     STRAND_ACTION_COLUMN, "__strand_swapped", "__strand_ref", "__strand_alt",
     "__strand_af", "__strand_ref_af", "__strand_palindromic", "__strand_candidates", "__strand_biallelic",
+    "__strand_study_multiallelic",
 )
 STEP_LABEL = "04 strand_orientation"
 RESOLVED_STRAND_ACTIONS = (
@@ -91,6 +96,7 @@ EXPORTABLE_STRAND_ACTIONS = (
 )
 POLICY_KEYS = (
     "strand.mode",
+    "strand.native_frequency_swap",
     "strand.consensus_threshold",
     "strand.min_informative_variants",
     "strand.palindromic_af_ambiguity_lower",
@@ -295,11 +301,12 @@ def _finite_float(value):
     return number if math.isfinite(number) else None
 
 
-def _reference_orientation_candidates(study, reference, columns, row_col, mode):
+def _reference_orientation_candidates(study, reference, columns, row_col, mode, policies):
     """Share the same allele matching for read-only preflight and orientation."""
     chr_col, pos_col, ea_col, oa_col = (
         columns[key] for key in ("chr_col", "pos_col", "ea_col", "oa_col")
     )
+    study = annotate_study_snp_alleles(study, columns, policies)
     joined = study.join(
         reference,
         left_on=[chr_col, pos_col],
@@ -363,7 +370,12 @@ def _reference_orientation_candidates(study, reference, columns, row_col, mode):
             pl.col(ea_col), pl.col(oa_col)
         ).alias("__strand_palindromic"),
         pl.len().over(row_col).alias("__strand_candidates"),
-    ])
+    ]).with_columns(
+        ((pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2)
+         & ~(pl.lit(mode == "auto") & pl.col(STUDY_SNP_STRAND_EQUIVALENT_COLUMN)
+             & (pl.col("__strand_candidates") == 1)))
+        .alias("__strand_study_multiallelic")
+    )
     return candidates
 
 
@@ -477,6 +489,9 @@ def _reference_match_contract(path, population, mapping, columns, policies):
     identity = asdict(identity)
     identity["path"] = str(identity["path"])
     return {
+        # Protocol identity: older prepared matches did not bind reported
+        # study alleles for every AF source. Never replay that proof here.
+        "effect_orientation_contract": "reported_snp_alleles_all_af_sources_v2",
         "reference": identity, "population": population, "mapping": dict(mapping),
         "study_columns": {key: columns.get(key) for key in
                           ("chr_col", "pos_col", "ea_col", "oa_col", "eaf_col")},
@@ -484,11 +499,11 @@ def _reference_match_contract(path, population, mapping, columns, policies):
     }
 
 
-def _reference_input(columns):
+def _reference_input(columns, frame):
     return pl.struct([SOURCE_INPUT_ROW_COLUMN] + [
         columns[key] for key in ("chr_col", "pos_col", "ea_col", "oa_col", "eaf_col")
         if columns.get(key) is not None
-    ])
+    ] + [name for name in STUDY_SNP_METADATA_COLUMNS if name in frame.columns])
 
 
 def validate_prepared_reference_matches(df, columns, prepared, reference_file,
@@ -502,7 +517,7 @@ def validate_prepared_reference_matches(df, columns, prepared, reference_file,
         raise StrandOrientationError("Prepared reference or matching settings changed; restart the run.")
     _validate_source_row_ids(df, "Prepared chromosome reference matches")
     if df.select((
-        ~_reference_input(columns).eq_missing(pl.col(PREPARED_INPUT_COLUMN))
+        ~_reference_input(columns, df).eq_missing(pl.col(PREPARED_INPUT_COLUMN))
         | pl.col(PREPARED_MATCHES_COLUMN).is_null()
     ).any()).item():
         raise StrandOrientationError("Study rows changed or prepared reference matches are incomplete; restart the run.")
@@ -530,9 +545,10 @@ def prepare_study_reference_matches(
     _validate_source_row_ids(df, "Study reference preparation")
     study = df.select([SOURCE_INPUT_ROW_COLUMN] + [
         columns[key] for key in ("chr_col", "pos_col", "ea_col", "oa_col")
-    ] + ([frequency_column] if frequency_column is not None else []))
+    ] + ([frequency_column] if frequency_column is not None else [])
+        + [name for name in STUDY_SNP_METADATA_COLUMNS if name in df.columns])
     row_col = SOURCE_INPUT_ROW_COLUMN
-    inputs = study.select(row_col, _reference_input(columns).alias(PREPARED_INPUT_COLUMN))
+    inputs = study.select(row_col, _reference_input(columns, study).alias(PREPARED_INPUT_COLUMN))
     study, _ = canonicalize_variant_frame(
         study,
         {key: columns[key + "_col"] for key in ("chr", "pos", "ea", "oa")},
@@ -560,7 +576,7 @@ def prepare_study_reference_matches(
         if frequency_column == "__strand_ref_af":
             candidate_frequency_column = input_alias
     candidates = _reference_orientation_candidates(
-        study, reference, candidate_columns, row_col, str(policies.get("strand.mode")),
+        study, reference, candidate_columns, row_col, str(policies.get("strand.mode")), policies,
     )
     if contract != _reference_match_contract(
         reference_file, population_column, reference_mapping, columns, policies,
@@ -993,6 +1009,8 @@ def harmonise_strand_orientation(
         )
     study = df.drop(list(prepared_columns)) if prepared is not None else df
     study = study.with_row_index(row_col)
+    reported_snp_policy = pol.get("strand.native_frequency_swap") == "reported_snp_alleles"
+    study = annotate_study_snp_alleles(study, sample_column_dict, pol)
     if not has_canonical_variant_columns(df, sample_column_dict):
         study, _normalization = canonicalize_variant_frame(
             study,
@@ -1007,7 +1025,7 @@ def harmonise_strand_orientation(
         candidates = study.join(matched, on=row_col, how="inner")
     else:
         candidates = _reference_orientation_candidates(
-            study, reference, sample_column_dict, row_col, mode,
+            study, reference, sample_column_dict, row_col, mode, pol,
         )
     candidate_counts = candidates.select([
         row_col, "__strand_candidates",
@@ -1090,6 +1108,12 @@ def harmonise_strand_orientation(
     )
     candidates = candidates.with_columns(candidate_strand.alias("__strand_basis"))
 
+    reported_two_alleles = (
+        ((pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) == 2)
+         | ((pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2) & ~pl.col("__strand_study_multiallelic")))
+        if native_frequency_accepted and reported_snp_policy else pl.lit(False)
+    )
+    reported_multiple_alleles = pl.col("__strand_study_multiallelic")
     pal_candidates = candidates.filter(pl.col("__strand_palindromic"))
     if (
         mode == "auto"
@@ -1100,7 +1124,12 @@ def harmonise_strand_orientation(
         candidate_eaf_col = "__strand_candidate_eaf"
         candidate_eaf = pl.col(eaf_col).cast(pl.Float64, strict=False)
         pal_candidates = pal_candidates.with_columns(
-            pl.when(pl.col("__strand_swapped"))
+            # At a true study-multiallelic site, 1-EAF is all other
+            # alleles, not this competing ALT. Missing evidence prevents a
+            # false frequency-only palindrome decision; consensus is separate.
+            pl.when(pl.col("__strand_swapped") & reported_multiple_alleles)
+            .then(None)
+            .when(pl.col("__strand_swapped"))
             .then(1.0 - candidate_eaf)
             .otherwise(candidate_eaf)
             .alias(candidate_eaf_col)
@@ -1206,6 +1235,8 @@ def harmonise_strand_orientation(
         maintain_order=True,
     )
     eligible_counts = eligible.group_by(row_col).len().rename({"len": "__strand_eligible"})
+    unsupported_effect_column = unused_column_name("__postgwas_multiallelic_effect_orientation", study, candidates)
+    rescued_swap_column = unused_column_name("__postgwas_reported_biallelic_swap", study, candidates)
     native_multiallelic_swap_column = unused_column_name("__postgwas_native_multiallelic_eaf_swap", study, candidates)
     resolved = eligible.join(
         eligible_counts, on=row_col, how="left", coalesce=True
@@ -1220,7 +1251,13 @@ def harmonise_strand_orientation(
         pl.col("__strand_af").alias(REFERENCE_AF_COLUMN),
         "__strand_resolution_basis",
         (pl.lit(native_frequency_accepted) & pl.col("__strand_swapped")
-         & ~pl.col("__strand_biallelic").fill_null(False)).fill_null(False).alias(native_multiallelic_swap_column),
+         & ~pl.col("__strand_biallelic").fill_null(False) & ~reported_two_alleles
+         & ~reported_multiple_alleles).fill_null(False).alias(native_multiallelic_swap_column),
+        (pl.col("__strand_swapped") & reported_multiple_alleles)
+        .fill_null(False).alias(unsupported_effect_column),
+        (pl.lit(native_frequency_accepted) & pl.col("__strand_swapped")
+         & ~pl.col("__strand_biallelic").fill_null(False) & reported_two_alleles)
+        .fill_null(False).alias(rescued_swap_column),
     ])
     pal_rows = (
         study.filter(palindromic_snp_expression(
@@ -1311,6 +1348,7 @@ def harmonise_strand_orientation(
         # final reference-genome contract.
         retained_unmatched = (
             unmatched & ~unmatched_palindromic_orientation_unavailable
+            & ~(pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2)
         ).fill_null(False)
         study_snv = (
             (pl.col(ea_col).str.len_chars() == 1)
@@ -1391,17 +1429,37 @@ def harmonise_strand_orientation(
             "Unsupported strand.unmatched_action value %r." % unmatched_action
         )
     ambiguous_action = str(pol.get("strand.ambiguous_action"))
+    # Population AF supplies a frequency, never a regression model. This guard
+    # therefore precedes the native-EAF-only guard and is source independent.
+    # Known multiallelic rows without a panel orientation must not reach the
+    # adapter's fallback effect swap through unmatched_action=retain either.
+    unsupported_effect = pl.col(unsupported_effect_column).fill_null(False) | (
+        unmatched & (pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2) & pl.lit(unmatched_action == "retain")
+    )
+    tagged, n_unsupported_effect = reject_rows(
+        tagged, unsupported_effect, step_label=STEP_LABEL,
+        reason="multiallelic_effect_orientation_unsupported", context=ctx, collector=rejects,
+        detail="reported study SNP site has more than two alleles and requires an effect swap or lacks a verified reference orientation; external AF cannot establish the association model",
+        warn_on_remove=True, warn_without_collector=True,
+    )
+    if n_unsupported_effect and ambiguous_action == "fail":
+        raise StrandOrientationError(
+            "Chromosome %s contains %s unsupported multiallelic effect orientation(s). "
+            "No frequency source establishes a safe BETA/Z transformation for these rows. "
+            "Original values were preserved; strand.ambiguous_action is 'fail'."
+            % (chromosome, n_unsupported_effect)
+        )
     n_native_multiallelic_swaps = 0
     if native_frequency_accepted:
-        # A native frequency measures one allele. At a multiallelic site its
-        # complement includes other ALTs, so it cannot become the frequency of
-        # the particular ALT selected by strand orientation. Reference AF is
-        # not a substitute for that missing native measurement.
+        # The source-independent effect guard above has removed unsupported
+        # true study-multiallelic rows. Here only the native-frequency rule
+        # remains: do not complement a mixed/unsupported allele set, or bypass
+        # the configured conservative reference-site restriction.
         tagged, n_native_multiallelic_swaps = reject_rows(
             tagged, pl.col(native_multiallelic_swap_column).fill_null(False),
             step_label=STEP_LABEL, reason="native_multiallelic_eaf_swap_unsupported",
             context=ctx, collector=rejects,
-            detail="native study EAF cannot be inverted to a particular multiallelic ALT; no panel AF was substituted",
+            detail="native study allele set does not support this specific ALT frequency/effect swap; no panel AF was substituted",
             warn_on_remove=True, warn_without_collector=True,
         )
         if n_native_multiallelic_swaps and ambiguous_action == "fail":
@@ -1475,6 +1533,7 @@ def harmonise_strand_orientation(
         detail="more than one reference orientation remained valid",
     )
 
+    n_reported_biallelic_swaps = int(tagged.select(pl.col(rescued_swap_column).sum()).item() or 0)
     swap = pl.col("__strand_swapped").fill_null(False)
     updates = [
         pl.col("__strand_output_ea").alias(ea_col),
@@ -1512,7 +1571,8 @@ def harmonise_strand_orientation(
         "__strand_frequency_conflict", "__strand_resolution_basis",
         "palindromic_frequency_state", "palindromic_frequency_candidate",
         "palindromic_frequency_value", "palindromic_frequency_error",
-        native_multiallelic_swap_column,
+        native_multiallelic_swap_column, rescued_swap_column, unsupported_effect_column,
+        *STUDY_SNP_METADATA_COLUMNS,
     ]
     output = output.drop([column for column in internal if column in output.columns])
     action_counts = {
@@ -1546,7 +1606,12 @@ def harmonise_strand_orientation(
         "palindromic_frequency_discordant": n_frequency_discordant,
         "palindromic_ambiguous": n_palindromic,
         "reference_ambiguous": n_ambiguous,
+        "multiallelic_effect_orientation_unsupported": n_unsupported_effect,
         "native_multiallelic_eaf_swap_unsupported": n_native_multiallelic_swaps,
+        "native_reported_biallelic_snp_swaps": n_reported_biallelic_swaps,
+        "native_frequency_swap_policy": pol.get("strand.native_frequency_swap"),
+        "reported_study_allele_scope": sample_column_dict.get("_study_snp_allele_scope", "supplied library frame before orientation"),
+        "reported_biallelic_assumption": "two reported SNP alleles define the study contrast; unreported alleles cannot be ruled out",
     }
     qc.update(reference_duplicate_stats)
     if ctx is not None:
@@ -1554,6 +1619,10 @@ def harmonise_strand_orientation(
             "Reference orientation retained %s of %s variants; actions: %s."
             % ("{:,}".format(output.height), "{:,}".format(initial), action_counts)
         )
+        if n_reported_biallelic_swaps:
+            ctx.info("Native EAF inverted for %s reported two-allele SNP contrasts at multiallelic panel sites; "
+                     "no population AF substituted. Two reported alleles do not prove biological biallelicity."
+                     % n_reported_biallelic_swaps)
         ctx.extra["strand_orientation"] = dict(qc)
     mark_canonical_variant_columns(sample_column_dict)
     return output, qc, sample_column_dict

@@ -109,6 +109,7 @@ from .strand import (
     validate_prepared_reference_matches,
     unpack_prepared_reference_matches,
 )
+from .shared.allele_join import annotate_study_snp_alleles, STUDY_SNP_METADATA_COLUMNS
 from .chromosome_partition import _validate_source_row_ids, _write_parquet_atomically
 
 __all__ = [
@@ -223,6 +224,7 @@ def validate_study_allele_frequency(
     if any(key in df.columns for key in (PREPARED_MATCHES_COLUMN, PREPARED_INPUT_COLUMN)):
         raise StudyAlleleFrequencyError("Study input contains reserved reference-preparation columns.")
     column = decisions.get("eaf_column")
+    df = annotate_study_snp_alleles(df, sample_columns, pol)
     initial = decisions.get("eaf_is_maf")
     evidence = {"status": "not_applicable", "decision_reason": "no_study_frequency"}
     decisions["eaf_selected_source"] = "study_supplied" if column is not None else "external_eaf"
@@ -263,7 +265,7 @@ def validate_study_allele_frequency(
             prepared_references = {}
             projected = df.select([SOURCE_INPUT_ROW_COLUMN] + [
                 sample_columns[key + "_col"] for key in ("chr", "pos", "ea", "oa")
-            ] + [column])
+            ] + [column] + [name for name in STUDY_SNP_METADATA_COLUMNS if name in df.columns])
             for (path, population), chromosomes in references.items():
                 emit.info(
                     "Study AF preflight: reference %s; population %s; chromosomes %s."
@@ -884,9 +886,11 @@ def _prepare_selected_allele_frequency(
             for chromosome, path in paths.items():
                 prepared = decisions.get("eaf_prepared_references", {}).get(chromosome)
                 original_partition = prepared_work_fingerprint(path, error_type=StudyAlleleFrequencyError)
+                partition_schema = pl.scan_parquet(path).schema
+                partition_projection = projection + [name for name in STUDY_SNP_METADATA_COLUMNS if name in partition_schema]
                 if initial_external:
-                    frame = pl.read_parquet(original_partition["path"], columns=projection)
-                    if any(name in pl.scan_parquet(path).schema for name in (PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN)):
+                    frame = pl.read_parquet(original_partition["path"], columns=partition_projection)
+                    if any(name in partition_schema for name in (PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN)):
                         raise StudyAlleleFrequencyError("Initial external AF input contains reserved preparation columns.")
                     _, packed, prepared = prepare_study_reference_matches(frame, sample_columns, None,
                         resource_maps[chromosome]["default_eaf_file"],
@@ -918,7 +922,7 @@ def _prepare_selected_allele_frequency(
                     binding["source_mode"] = "external_eaf"
                 _require_unchanged_replacement_binding(binding)
                 if not initial_external:
-                    frame = pl.read_parquet(binding["partition"]["path"], columns=projection)
+                    frame = pl.read_parquet(binding["partition"]["path"], columns=partition_projection)
                 if frame.height != rows[chromosome]:
                     raise StudyAlleleFrequencyError((label + " partition row count changed for chromosome %s.") % chromosome)
                 validate_prepared_reference_matches(frame, sample_columns, prepared,

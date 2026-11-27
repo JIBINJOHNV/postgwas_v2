@@ -580,6 +580,25 @@ counts for palindromic and non-palindromic variants. The packaged policy warns
 for non-palindromic discordance and rejects palindromic discordance after
 consensus orientation. Strand-reference duplicate counts report exact groups,
 conflicting-value groups, discarded groups, and removed reference rows.
+The strand QC object records `native_frequency_swap_policy`,
+`native_reported_biallelic_snp_swaps`, the scope of reported study allele evidence,
+and the explicit two-reported-allele assumption. These counts describe strand
+orientation before later frequency/statistical QC. The source-independent
+`multiallelic_effect_orientation_unsupported` counter records rejected effect
+swaps or unverified unmatched-retention orientations at study-multiallelic SNP
+sites. `native_multiallelic_eaf_swap_unsupported` separately records remaining
+native-frequency restrictions. Both counters contribute once to total strand
+removals and row reconciliation, and appear in chromosome reports and run
+CSV/HTML as `strand_multiallelic_effect_orientation_unsupported` and
+`strand_native_multiallelic_eaf_swap_unsupported`.
+
+Reported SNP counts and complete possible strand-equivalent pair sets are
+internal row-bound evidence captured for all AF sources before input filtering.
+Unique reference-supported automatic alignment must verify pair equivalence;
+frequency does not select it. This evidence survives prepared-file reuse and is
+removed before adapter export. Unswapped per-allele associations remain eligible
+for normal QC. Neither native nor external frequencies establish a missing
+multiallelic association-model transformation.
 The strand section also distinguishes the number of population-reference
 unmatched variants detected, retained by explicit opt-in, and removed under the
 default policy. Retained rows use the auditable actions

@@ -7,7 +7,11 @@ from typing import Callable, Mapping, Sequence, Type
 import polars as pl
 
 from .statistics import frequency_maf_screen
-from .variant_columns import canonicalize_variant_frame
+from .variant_columns import (
+    canonicalize_variant_frame, canonical_allele_expression,
+    canonical_chromosome_expression, canonical_position_expression,
+    combined_coordinate_expressions,
+)
 
 
 def unused_column_name(
@@ -20,6 +24,89 @@ def unused_column_name(
     while name in occupied:
         name += "_"
     return name
+
+
+# Internal row-bound evidence, captured before read-stage missingness/duplicate
+# filtering. Zero denotes a non-SNP, mixed, identical or unusable allele set.
+STUDY_SNP_ALLELE_COUNT_COLUMN = "__postgwas_study_snp_allele_count"
+STUDY_SNP_STRAND_EQUIVALENT_COLUMN = "__postgwas_study_snp_strand_equivalent_pairs"
+STUDY_SNP_METADATA_COLUMNS = (STUDY_SNP_ALLELE_COUNT_COLUMN, STUDY_SNP_STRAND_EQUIVALENT_COLUMN)
+
+
+def annotate_study_snp_alleles(frame, columns, policies):
+    """Count the reported SNP alleles at each input coordinate, not in a panel.
+
+    Two *reported* alleles are not proof of biological biallelicity. Under the
+    configured two-allele study-contrast convention only, the other study AF is
+    1-EAF. Three/four aligned bases, a collocated indel, or an unusable pair
+    prevent that inference. Opposite-strand pair sets are recorded separately;
+    only later unique reference alignment can establish their equivalence.
+    Repeated/reordered pairs count once. No frequency,
+    association estimate, source row or source file is changed here.
+    """
+    if any(name in frame.columns for name in STUDY_SNP_METADATA_COLUMNS):
+        if not all(name in frame.columns for name in STUDY_SNP_METADATA_COLUMNS):
+            raise ValueError("Incomplete internal reported-SNP evidence; restart from the original study input.")
+        if (frame.schema[STUDY_SNP_ALLELE_COUNT_COLUMN] != pl.UInt8
+                or frame.schema[STUDY_SNP_STRAND_EQUIVALENT_COLUMN] != pl.Boolean or frame.select(
+            (~pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN).is_in([0, 2, 3, 4])
+             | pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN).is_null()
+             | pl.col(STUDY_SNP_STRAND_EQUIVALENT_COLUMN).is_null()
+             | (pl.col(STUDY_SNP_STRAND_EQUIVALENT_COLUMN)
+                & (pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) != 4))).any()
+        ).item()):
+            raise ValueError("Invalid internal reported-SNP allele evidence; restart from the original study input.")
+        return frame
+    chromosome, position = columns.get("chr_col"), columns.get("pos_col")
+    if not chromosome or not position:
+        combined = columns.get("chr_pos_col")
+        if not combined or combined not in frame.columns:
+            raise ValueError("Reported SNP allele assessment requires the configured chromosome/position or combined coordinate column.")
+        derived_chr, derived_pos = combined_coordinate_expressions(pl.col(combined), policies, require_position=False)
+    projection = frame.select(
+        canonical_chromosome_expression(pl.col(chromosome) if chromosome else derived_chr, policies).alias("chr"),
+        canonical_position_expression(pl.col(position) if position else derived_pos).alias("pos"),
+        canonical_allele_expression(pl.col(columns["ea_col"])).alias("ea"),
+        canonical_allele_expression(pl.col(columns["oa_col"])).alias("oa"),
+    ).with_row_index("row")
+    ea, oa = pl.col("ea"), pl.col("oa")
+    projection = projection.with_columns(
+        (ea.str.contains(r"^[ACGT]$") & oa.str.contains(r"^[ACGT]$") & (ea != oa)
+         & pl.col("chr").is_not_null() & pl.col("pos").is_not_null())
+        .fill_null(False).alias("snp"),
+        pl.struct("chr", "pos").is_duplicated().alias("repeated"),
+        # These are the two non-palindromic SNP-pair complement classes,
+        # a DNA invariant. The full site flag is only evidence of *possible*
+        # strand equivalence; later unique reference alignment is required.
+        pl.when((ea + oa).is_in(["AG", "GA", "CT", "TC"])).then(1)
+        .when((ea + oa).is_in(["AC", "CA", "GT", "TG"])).then(2)
+        .otherwise(0).alias("strand_class"),
+    )
+    # Ordinary GWAS sites have one row: aggregate only repeated coordinates,
+    # rather than materialising two allele rows for the full study.
+    singles = projection.filter(~pl.col("repeated")).select(
+        "row", pl.when(pl.col("snp")).then(2).otherwise(0).cast(pl.UInt8).alias("count"),
+        pl.lit(False).alias("strand_equivalent"),
+    )
+    repeats = projection.filter(pl.col("repeated"))
+    if repeats.is_empty():
+        return frame.with_columns(singles["count"].alias(STUDY_SNP_ALLELE_COUNT_COLUMN),
+            singles["strand_equivalent"].alias(STUDY_SNP_STRAND_EQUIVALENT_COLUMN))
+    sites = repeats.group_by("chr", "pos").agg(
+        pl.concat_list("ea", "oa").flatten().n_unique().alias("count"),
+        pl.col("snp").all().alias("snp"),
+        ((pl.col("strand_class").n_unique() == 1) & (pl.col("strand_class").first() != 0))
+        .alias("strand_equivalent"),
+    ).with_columns(
+        (pl.col("strand_equivalent") & pl.col("snp") & (pl.col("count") == 4)).alias("strand_equivalent"),
+        pl.when(pl.col("snp")).then(pl.col("count")).otherwise(0).cast(pl.UInt8).alias("count"),
+    )
+    repeated_counts = repeats.join(sites.select("chr", "pos", "count", "strand_equivalent"),
+        on=["chr", "pos"], how="left", coalesce=True).select("row",
+            pl.col("count").fill_null(0).cast(pl.UInt8), pl.col("strand_equivalent").fill_null(False))
+    evidence = pl.concat([singles, repeated_counts], how="vertical").sort("row")
+    return frame.with_columns(evidence["count"].alias(STUDY_SNP_ALLELE_COUNT_COLUMN),
+        evidence["strand_equivalent"].alias(STUDY_SNP_STRAND_EQUIVALENT_COLUMN))
 
 
 def biallelic_reference_site_expression(columns):

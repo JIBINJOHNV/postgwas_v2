@@ -132,10 +132,15 @@ _REASONS = {
     "reference_ambiguous":
         "More than one reference allele orientation remains possible, so the "
         "effect allele cannot be selected safely.",
+    "multiallelic_effect_orientation_unsupported":
+        "The reported study SNP site has more than two alleles and requires an "
+        "effect-allele swap, or lacks a verified reference orientation. Native "
+        "or external frequencies cannot establish a safe BETA/Z transformation; "
+        "original study values are preserved in rejection provenance.",
     "native_multiallelic_eaf_swap_unsupported":
-        "A reference-aligned allele swap at a multiallelic site cannot recover "
-        "the opposite allele frequency from one native study EAF. The original "
-        "study frequency is preserved in rejection provenance.",
+        "The configured native-EAF swap policy and reported study allele set "
+        "do not support this specific ALT frequency/effect swap. Reference AF "
+        "was not substituted; original study values remain in rejection provenance.",
 
     # -- step 04, sample size --------------------------------------------------
     "neff_invalid":
@@ -252,6 +257,7 @@ _REASON_STEPS = {
     "reference_unmatched": "03",
     "reference_ambiguous": "03",
     "native_multiallelic_eaf_swap_unsupported": "03",
+    "multiallelic_effect_orientation_unsupported": "03",
     "neff_invalid": "04",
     "sample_size_invalid": "04",
     "effect_non_positive_or": "05",

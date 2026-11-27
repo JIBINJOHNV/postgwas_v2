@@ -136,6 +136,8 @@ _RUN_SUMMARY_FIELDS = (
     "strand_palindromic_frequency_discordant",
     "strand_palindromic_ambiguous",
     "strand_reference_ambiguous",
+    "strand_multiallelic_effect_orientation_unsupported",
+    "strand_native_multiallelic_eaf_swap_unsupported",
     "strand_removed_total",
     "strand_accounting_balanced",
     # Chromosome processing and GWAS-to-VCF export.
@@ -1079,6 +1081,8 @@ def _run_summary_record(
         ),
         "strand_palindromic_ambiguous": strand.get("palindromic_ambiguous"),
         "strand_reference_ambiguous": strand.get("reference_ambiguous"),
+        "strand_multiallelic_effect_orientation_unsupported": strand.get("multiallelic_effect_orientation_unsupported"),
+        "strand_native_multiallelic_eaf_swap_unsupported": strand.get("native_multiallelic_eaf_swap_unsupported"),
         "strand_removed_total": strand.get("removed_total"),
         "strand_accounting_balanced": strand.get("accounting_balanced"),
         "closest_population": population.get("closest_population"),

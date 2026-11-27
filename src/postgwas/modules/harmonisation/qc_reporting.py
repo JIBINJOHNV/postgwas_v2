@@ -62,6 +62,8 @@ def summarise_strand_orientation(
         "palindromic_frequency_discordant": 0,
         "palindromic_ambiguous": 0,
         "reference_ambiguous": 0,
+        "multiallelic_effect_orientation_unsupported": 0,
+        "native_multiallelic_eaf_swap_unsupported": 0,
     }
     evaluated = 0
     retained = 0
@@ -120,6 +122,8 @@ def summarise_strand_orientation(
                     "palindromic_frequency_conflict",
                     "palindromic_orientation_unavailable",
                     "palindromic_frequency_discordant",
+                    "multiallelic_effect_orientation_unsupported",
+                    "native_multiallelic_eaf_swap_unsupported",
                 )
                 else None
             )
@@ -248,6 +252,8 @@ def summarise_strand_orientation(
         ],
         "palindromic_ambiguous": removed["palindromic_ambiguous"],
         "reference_ambiguous": removed["reference_ambiguous"],
+        "multiallelic_effect_orientation_unsupported": removed["multiallelic_effect_orientation_unsupported"],
+        "native_multiallelic_eaf_swap_unsupported": removed["native_multiallelic_eaf_swap_unsupported"],
         "removed_total": removed_total if counts_complete and summarized else None,
         "accounting_balanced": accounting_balanced,
     }
@@ -498,7 +504,8 @@ def harmonisation_qc_takeaway_lines(
                 "Strand removed",
                 "%s total · unmatched %s%s · palindrome orientation unavailable %s · "
                 "palindrome frequency-discordant %s · palindromic ambiguous %s · "
-                "reference ambiguous %s"
+                "reference ambiguous %s · unsupported multiallelic effects %s · "
+                "unsupported native frequency swaps %s"
                 % (
                     format_metric_count(orientation["removed_total"]),
                     format_metric_count(orientation["reference_unmatched"]),
@@ -511,6 +518,8 @@ def harmonisation_qc_takeaway_lines(
                     ),
                     format_metric_count(orientation["palindromic_ambiguous"]),
                     format_metric_count(orientation["reference_ambiguous"]),
+                    format_metric_count(orientation["multiallelic_effect_orientation_unsupported"]),
+                    format_metric_count(orientation["native_multiallelic_eaf_swap_unsupported"]),
                 ),
             ),
             (

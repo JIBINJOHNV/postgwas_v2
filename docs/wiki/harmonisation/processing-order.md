@@ -658,6 +658,45 @@ See [Authoritative input mappings](sample-sheet.md#authoritative-input-mappings)
    constant, or near-0.5 evidence remains inconclusive and the user's EAF
    declaration remains authoritative. This adds no reference read or join.
 
+   The reader captures reported SNP allele membership before mandatory-value
+   and duplicate filtering for **every frequency source**, including absent
+   native AF and later replacement AF. Repeated/reordered pairs count once.
+   Complete opposite-strand pair sets such as A/G plus C/T are also recorded;
+   automatic mode treats them as one physical SNP only with a unique
+   reference-supported alignment. Letters on different strands are not counted
+   as distinct biological alleles merely because their spellings differ.
+   Palindromic or reference-ambiguous pairs cannot use this exemption.
+
+   With `strand.native_frequency_swap: reported_snp_alleles` (default), a
+   supported two-allele study contrast uses native `1-EAF` on a unique effect
+   swap even if the reference population lists another allele. This is a
+   study-contrast assumption, not proof that unreported biological alleles are
+   absent. No allele-model input column is required. Mixed SNP/indel sites and
+   unsupported pairs are not rescued; indel rules are unchanged. The alternative
+   `reference_biallelic_only` retains the previous native reference-site
+   frequency restriction; it cannot disable the effect-model safeguard below.
+
+   After supported strand alignment, study sites with more than two SNP alleles
+   cannot undergo an unestablished effect swap for **any** native, external,
+   replacement or library-declared frequency source. Reject them as
+   `multiallelic_effect_orientation_unsupported`, preserving original values;
+   `strand.ambiguous_action: fail` stops instead. Under unmatched retention,
+   known multiallelic rows without reference orientation are also rejected so
+   the adapter cannot later perform an unverified fallback effect swap.
+   Unswapped, uniquely oriented per-allele associations keep their own effects
+   and supplied/approved frequencies, subject to normal QC. A true multiallelic
+   study palindrome cannot use a fictitious `1-EAF` competitor in automatic
+   mode; study-wide consensus is required. External population AF is not
+   independent evidence of the missing study strand or association model.
+
+   Reference REF AF remains `1-sum(all ALT AFs)` only for complete, compatible
+   reference components. Native study AF is never silently replaced. Older
+   prepared orientation proofs are invalidated by the updated protocol;
+   recorded study-allele evidence remains bound to original input rows.
+   These decisions follow [GWAS-SSF](https://www.ebi.ac.uk/gwas/docs/summary-statistics-format/),
+   the [VCF AF specification](https://samtools.github.io/hts-specs/VCFv4.5.pdf),
+   and [multiallelic regression semantics](https://www.cog-genomics.org/plink/2.0/assoc).
+
    A palindromic A/T or C/G SNP first follows strong whole-study consensus. When consensus is
    mixed, unresolved, or insufficient, an internal EAF tied to the study effect
    allele may resolve the row only when both frequencies are outside the

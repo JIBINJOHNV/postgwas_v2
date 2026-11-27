@@ -892,6 +892,7 @@ common:
   - build.min_match_fraction
   - build.low_coverage_fallback_enabled
   - strand.mode
+  - strand.native_frequency_swap
   - strand.consensus_threshold
   - strand.min_informative_variants
   - strand.palindromic_af_ambiguity_lower
@@ -1195,6 +1196,7 @@ group_order:
     stage: dataset 06 / chromosome 04   strand consensus and allele orientation
     keys:
       - mode
+      - native_frequency_swap
       - consensus_threshold
       - min_informative_variants
       - palindromic_af_ambiguity_lower
@@ -2638,6 +2640,33 @@ policies:
         members:
         - auto
         - reference_aligned
+    native_frequency_swap:
+      default: reported_snp_alleles
+      help: |-
+        What it does: Selects the native-EAF inversion rule when a panel lists extra alleles.
+        When it applies: chromosome strand orientation, after whole-study native EAF acceptance.
+        Values: reported_snp_alleles inspects all supplied GWAS allele pairs at each coordinate
+          before row QC. A supported two-allele SNP contrast uses native 1-EAF even if the panel
+          is multiallelic. Complete opposite-strand pair sets also require unique reference
+          alignment in auto mode. This is a study-contrast assumption, not proof that unreported
+          biological alleles are absent. reference_biallelic_only retains the previous native
+          reference-site frequency restriction; it cannot disable the shared effect-model guard.
+        Scientific safeguards: study allele evidence is captured for every AF source. After
+          supported strand alignment, three/four-allele study effect swaps are rejected for
+          native, external and replacement AF alike; unverified multiallelic unmatched retention
+          is also rejected. Mixed/unsupported sites are not rescued. Frequencies alone do not
+          establish a multiallelic regression model or another allele's effect.
+          In automatic mode, a true study-multiallelic palindrome requires independent strand
+          consensus, not an invented 1-EAF competitor. Indel rules and unique allele matching are unchanged.
+          Existing palindrome frequency thresholds and AF QC still apply. No study allele-model
+          declaration is required; no panel AF replaces a native measurement.
+      origin: strand.py:harmonise_strand_orientation
+      recommendation: null
+      type: enum
+      validator:
+        allow_none: false
+        kind: enum
+        members: [reported_snp_alleles, reference_biallelic_only]
     consensus_threshold:
       default: 0.99
       help: |-

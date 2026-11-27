@@ -213,7 +213,8 @@ def test_diagnostic_exclusion_reasons_are_disjoint_and_reconcile_to_source_rows(
     assert statistics["excluded_non_biallelic_rows"] == (3 if require_biallelic else 0)
 
 
-def _native_multiallelic_swap_fixture(tmp_path, *, action="reject", replacement=False):
+def _native_multiallelic_swap_fixture(tmp_path, *, action="reject", replacement=False,
+                                     native_swap_policy="reported_snp_alleles"):
     from postgwas.modules.harmonisation import allele_frequency as af
     from postgwas.modules.harmonisation.shared.runtime import NullStepContext
     from postgwas.modules.harmonisation.study_properties import _decide_eaf_is_maf
@@ -226,7 +227,7 @@ def _native_multiallelic_swap_fixture(tmp_path, *, action="reject", replacement=
                 handle.writelines("%s\t%d\tA\tG\t.1\n" % (1 + i % 2, 100 + i) for i in range(1200))
         return source
     parts = external_fixture(tmp_path, study_swap=True, values=raw, default_values=raw,
-        modify=add_population_alternates, policies={"strand.ambiguous_action": action})
+        modify=add_population_alternates, policies={"strand.ambiguous_action": action, "strand.native_frequency_swap": native_swap_policy})
     values = [(.15 + i % 20 / 100) if replacement else (.35 - i % 20 / 100) for i in range(1200)]
     source = parts[0].with_columns(pl.Series("INPUT_AF", values))
     columns = dict(parts[1], eaf_col="INPUT_AF")
@@ -247,7 +248,8 @@ def test_accepted_native_multiallelic_ref_eaf_is_not_inverted_as_an_alt_frequenc
     from postgwas.modules.harmonisation.shared.runtime import NullStepContext
     from test_harmonisation_external_af_preflight import MAPPING
 
-    parts, raw, source, columns, selected, prepared = _native_multiallelic_swap_fixture(tmp_path, action=action)
+    parts, raw, source, columns, selected, prepared = _native_multiallelic_swap_fixture(tmp_path, action=action,
+        native_swap_policy="reference_biallelic_only")
     evidence = selected["eaf_reference_validation"]
     assert evidence["status"] == "passed"
     assert evidence["comparable_variants"] == evidence["study_variant_count"] == 1200

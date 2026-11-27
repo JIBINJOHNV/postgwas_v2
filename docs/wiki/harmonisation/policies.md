@@ -593,11 +593,12 @@ documentation rather than generated policy descriptions.
 </details>
 
 <details>
-<summary><code>strand</code> — dataset 06 / chromosome 04 strand consensus and allele orientation (12 settings)</summary>
+<summary><code>strand</code> — dataset 06 / chromosome 04 strand consensus and allele orientation (13 settings)</summary>
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
 | `strand.mode` | `auto` | `auto`, `reference_aligned` | Selects how study alleles are oriented, while always validating every retained row against the selected build's configured CHROM/POS/REF/ALT/AF reference. Applies: dataset step 06 either calculates consensus from non-palindromic matches or records an explicit reference-aligned declaration; chromosome step 04 performs the configured row-level reference checks before allele-frequency harmonisation. |
+| `strand.native_frequency_swap` | `reported_snp_alleles` | `reported_snp_alleles`, `reference_biallelic_only` | Selects the native-EAF inversion rule when a panel lists extra alleles. Applies: chromosome strand orientation, after whole-study native EAF acceptance. |
 | `strand.consensus_threshold` | `0.99` | Number ≥ `0.5` and ≤ `1.0` | Sets the minimum dominant forward- or reverse-strand fraction required for a study-wide consensus call. Applies: dataset step 06, among uniquely classified non-palindromic variants for the selected genome build. Palindromic variants never contribute to this calculation. |
 | `strand.min_informative_variants` | `1000` | Integer ≥ `0` | Requires this many uniquely forward- or reverse-matched non-palindromic variants before a study-wide strand consensus is trusted. Applies: dataset step 06. A smaller evidence set is labelled unresolved; ordinary non-palindromic variants can still be oriented individually. A palindromic variant then requires decisive internal study-EAF evidence under all four configured palindromic AF rules or is rejected. |
 | `strand.palindromic_af_ambiguity_lower` | `0.4` | Number > `0.0` and ≤ `0.5` | Sets the inclusive lower edge of the uninformative frequency interval used when distinguishing the two orientations of an A/T or C/G variant. Applies: chromosome step 04. A study effect-allele frequency and the aligned population-reference AF must both lie outside the configured lower/upper interval before frequency may resolve an otherwise ambiguous internal-EAF palindrome. An independent external-panel AF is aligned only after study orientation and never supplies this evidence. |

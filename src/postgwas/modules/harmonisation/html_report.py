@@ -334,6 +334,8 @@ def _strand_section(record: Mapping[str, Any]) -> str:
         ("Palindromic frequency discordant", record.get("strand_palindromic_frequency_discordant")),
         ("Palindromic ambiguous", record.get("strand_palindromic_ambiguous")),
         ("Reference ambiguous", record.get("strand_reference_ambiguous")),
+        ("Unsupported multiallelic effect orientations", record.get("strand_multiallelic_effect_orientation_unsupported")),
+        ("Unsupported native frequency swaps", record.get("strand_native_multiallelic_eaf_swap_unsupported")),
         ("Total removed during orientation", record.get("strand_removed_total")),
         ("Orientation accounting balanced", record.get("strand_accounting_balanced")),
     )
@@ -924,6 +926,8 @@ def _overview_alignment(record: Mapping, manifest: Mapping, evidence: Mapping) -
         ("Palindromic consensus/AF conflict — removed", "strand_palindromic_frequency_conflict"),
         ("Palindromic ambiguous — removed", "strand_palindromic_ambiguous"),
         ("Reference ambiguous — removed", "strand_reference_ambiguous"),
+        ("Unsupported multiallelic effect orientations — removed", "strand_multiallelic_effect_orientation_unsupported"),
+        ("Unsupported native frequency swaps — removed", "strand_native_multiallelic_eaf_swap_unsupported"),
         ("Total removed at strand alignment", "strand_removed_total"),
     ))
     frequency = evidence.get("frequency") or {}

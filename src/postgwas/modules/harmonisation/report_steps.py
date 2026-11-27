@@ -167,7 +167,10 @@ def _chromosome_groups(number: int, payload: Mapping, actions: list) -> list[dic
             ("palindromic_orientation_unavailable", "Palindromic orientation unavailable"),
             ("palindromic_frequency_discordant", "Palindromic frequency failures removed"),
             ("palindromic_ambiguous", "Palindromic ambiguous removed"),
-            ("reference_ambiguous", "Reference ambiguous removed"), ("final_variants", "Retained after strand alignment"),
+            ("reference_ambiguous", "Reference ambiguous removed"),
+            ("multiallelic_effect_orientation_unsupported", "Unsupported multiallelic effect orientations removed"),
+            ("native_multiallelic_eaf_swap_unsupported", "Unsupported native frequency swaps removed"),
+            ("final_variants", "Retained after strand alignment"),
         ), "Palindromic conflicts mean study-wide strand and allele-frequency evidence supported opposite orientations.")
         fields = [("final_eaf_col", "Final EAF column"), ("strand_af_tolerance", "Maximum absolute AF difference"),
                   ("eaf_replacement_rows", "Reference EAF values retained"),

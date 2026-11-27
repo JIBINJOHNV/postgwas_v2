@@ -29,6 +29,7 @@ from .sample_size import (
     effective_sample_size_expression,
     normalise_sample_count_column,
 )
+from .shared.allele_join import annotate_study_snp_alleles
 from .shared.runtime import emit_message, reject_rows, resolve_policies
 from .shared.column_mapping import (
     COLUMN_CONFIG_KEYS,
@@ -1737,6 +1738,14 @@ def read_summary_statistics(
             "Sumstat reading successful: rows loaded %d, columns %s"
             % (df.height, df.columns),
         )
+
+        # Effect-allele transformations need full reported membership for ALL
+        # frequency sources, including no native AF and later replacement AF.
+        # Capture before a missing statistic/duplicate can hide another allele.
+        df = annotate_study_snp_alleles(df, sample_column_dict, policies)
+        sample_column_dict["_study_snp_allele_scope"] = "all supplied rows after explicit chromosome exclusion, before read-stage mandatory QC"
+        _emit(logger, "Reported SNP allele membership captured before row QC for every frequency source; indels/mixed sites are separate. "
+              "Two reported alleles imply the configured two-allele contrast, not biological completeness.")
 
         # =========================================================
         # EARLY MISSINGNESS FILTER
