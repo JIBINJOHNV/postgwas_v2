@@ -223,28 +223,62 @@ Use your actual existing environment name, for example `postgwas-v2-clean`.
 The same `--work-directory PATH` option can place temporary caches and builds
 on a filesystem with enough free space. No separate pip command is needed.
 
-The update installs the current checkout into the main environment and the
-private enrichment runtime, and resolves the canonical requirements in
-`environment.yml` and `tools/setup/environments/`. Existing private runtimes
-are updated; missing ones are created. Native tool versions and checksums
-continue to come from `tools/setup/software_versions.env`. This is an update
-to the repository's requirements, not an unrestricted upgrade to every
-upstream latest version. Exact pins remain pinned; dependency solves may
-change packages within declared ranges. Pip keeps already satisfied
-requirements unless installation requires a change; see the official
-[Conda environment update](https://docs.conda.io/projects/conda/en/stable/commands/env/update.html)
-and [pip install](https://pip.pypa.io/en/stable/cli/pip_install/) documentation.
+Updates are incremental. For each existing runtime, the installer checks the
+canonical Conda constraints, pip requirements (including extras and pinned Git
+revisions), requested architecture and declared environment variables. A satisfied
+runtime skips the dependency solver. A changed or missing requirement invokes
+the normal environment update; a missing runtime is created. This targets the
+repository's requirements, not every upstream latest version. Exact pins remain
+pinned; a required solve can change packages within declared ranges. If Conda's
+base Python is unavailable in portable mode, the installer conservatively falls
+back to the normal solver. See the official
+[Conda MatchSpec reference](https://docs.conda.io/projects/conda/en/stable/dev-guide/api/conda/models/match_spec/index.html).
 
-Native components are reused only when their recipe, required dependency
-records and installed content match their saved SHA-256 build record.
-Missing or changed files, versions or recipes cause the affected component
-to be installed again. Shared recipe or dependency changes can conservatively
-rebuild several components. An older installation without build records needs
-a one-time rebuild. Records are saved under
-`$CONDA_PREFIX/share/postgwas/install-state` only after the complete installer
-verification succeeds. Every update still runs the software verifier.
-Changed CALDERA trees are retained beside the replacement as
-`caldera.previous.*`; scientific reference data are not rebuilt.
+PostGWAS itself is checked by source bytes, packaged data and metadata rather
+than the `1.0.0` label alone. Unchanged code skips pip installation. Changed code
+builds one content-keyed wheel, shared by the main and enrichment runtimes;
+only PostGWAS is reinstalled with `--no-deps`. Editable mode verifies the checkout
+location and packaging inputs. Native versions and artifact checksums remain in
+`tools/setup/software_versions.env`; focused build functions live in
+`tools/setup/recipes/`. No scientific algorithms or reference data are updated
+by these reuse checks.
+
+Native components require matching per-tool recipes, relevant dependency records,
+build settings and installed output bytes. Unrelated orchestration/helper changes
+and moving an identical checkout do not trigger native rebuilds. Missing or
+changed declared outputs, relevant dependencies, recipes or pinned artifacts
+invalidate the affected component. Older records migrate only for explicitly
+reviewed equivalent recipes with unchanged dependencies and outputs; unknown
+records require a rebuild. The migration fingerprints in
+`tools/setup/component_recipes.json` are compatibility evidence, not version pins.
+
+Completed native builds survive a later installation failure in
+`$CONDA_PREFIX/share/postgwas/install-pending`. A retry verifies their bytes before
+reuse and labels them **final verification pending**. Installed component records
+are published to `install-state` only after the complete software verifier passes.
+Package-only receipts describe package content and do not establish overall
+installation success. Every update retains full final verification; the dependency
+preflight does not audit every Conda-owned file. A damaged dependency can therefore
+still fail the final verifier and require repair before retrying.
+
+Verified native downloads and built wheels persist separately from the temporary
+Conda extraction cache. The default is
+`${XDG_CACHE_HOME:-$HOME/.cache}/postgwas/downloads`; `POSTGWAS_DOWNLOAD_CACHE` or
+`--cache-directory PATH` can select another location. Every cached artifact is
+SHA-256 checked before reuse; corrupt downloads are fetched again. Source checkouts
+and mutable build trees are not cached. To deliberately bypass matching native
+records, add `--rebuild-tools`:
+
+```console
+bash tools/setup/install_postgwas.sh --all-tools --update --name postgwas --jobs 8 \
+  --cache-directory "$HOME/.cache/postgwas/downloads"
+# Explicit native rebuild, only when required:
+bash tools/setup/install_postgwas.sh --all-tools --update --name postgwas --rebuild-tools
+```
+
+The installer prints reuse/update reasons. Changed CALDERA trees are retained
+beside the replacement as `caldera.previous.*`; scientific reference data are
+not rebuilt. Do not run concurrent installers against the same environment.
 
 The installer does not run scientific analyses, rewrite sample sheets, change
 run configurations, or remove analysis results. After updating, rerun your
@@ -282,10 +316,12 @@ bash tools/setup/install_postgwas.sh \
   --update
 ```
 
-The bootstrap installs the checkout with the target environment's
-`python -m pip install` (or `-e` with `--editable`), using the absolute repository
-path. Pip resolves declared dependencies and builds the package using its normal
-build isolation. Before native-tool builds, the installer runs the installed
+The bootstrap installs canonical requirements first, then uses the target
+environment's `python -m pip` to install a verified wheel (or `-e` with
+`--editable`). Builds use the environment's declared build dependencies with
+`--no-build-isolation`; package installation uses `--no-deps` because requirements
+have already been handled. Absolute checkout paths avoid working-directory
+ambiguity. Before native-tool builds, the installer runs the installed
 sample-sheet generator's help through isolated Python (`-I`); a package-install
 or module-import failure stops installation immediately.
 
@@ -454,15 +490,14 @@ Every command must resolve inside the activated environment and exit
 successfully. `postgwas --help` only proves that the public interface imports;
 it does not prove that scientific resources for a selected module are ready.
 
-The test suite is retained locally in maintainer copies and is not included in
-a public Git clone. If your development checkout has that local-only suite,
-you can also run the focused installation contracts below. Users without it
-should use the shipped verification scripts and manual checks above; a missing
-`tests/` directory is not an installation failure.
+The repository includes focused installer regressions. Additional historical
+tests may exist only in maintainer copies. Run the published checks with pytest
+installed in a development environment; tests requiring Conda skip when it is
+unavailable. These checks complement the real installed-software verifier.
 
 ```console
 PYTHONDONTWRITEBYTECODE=1 \
-python -m pytest -q -p no:cacheprovider tests/test_installation_script.py
+python -m pytest -q -p no:cacheprovider tests/test_incremental_installer.py tests/test_installer_platform.py
 ```
 
 If scanpy reports that a Numba cache has no writable locator on a restricted

@@ -1,0 +1,87 @@
+{
+  "bcftools": {
+    "recipe": "recipes/bcftools.sh",
+    "legacy_script": "install_bcftools_liftover.sh",
+    "legacy_script_sha256": "e1609f645057a72d3c2dfbc5a4e80fb895d5ea2914a71de20abb21943831a4d0",
+    "legacy_recipe_sha256": "4d9e04ed368e54fef268ab50a6e83631cb657f60aed911c5bcb42d09b3663769",
+    "main_dependencies": {
+      "all": [
+        "htslib",
+        "c-compiler",
+        "cxx-compiler",
+        "make"
+      ]
+    }
+  },
+  "binary-archives": {
+    "recipe": "recipes/binary-archives.sh",
+    "legacy_script": "install_external_tools.sh",
+    "legacy_script_sha256": "f5717af6b37017b6ff199b856350a6eb560c2d8af170c943f0f41ce60767d3f8",
+    "legacy_recipe_sha256": "a6997dce663e59265a0a7608f2e797b78444de2261bb6b00733c66cf35e6ad65"
+  },
+  "gcta": {
+    "recipe": "recipes/gcta.sh",
+    "legacy_script": "install_external_tools.sh",
+    "legacy_script_sha256": "f5717af6b37017b6ff199b856350a6eb560c2d8af170c943f0f41ce60767d3f8",
+    "legacy_recipe_sha256": "ddb3287ac11a3b1d679dcda8d62c9f130110d241da040284899b3249869dfd09"
+  },
+  "ldsc": {
+    "recipe": "recipes/ldsc.sh",
+    "legacy_script": "install_external_tools.sh",
+    "legacy_script_sha256": "f5717af6b37017b6ff199b856350a6eb560c2d8af170c943f0f41ce60767d3f8",
+    "legacy_recipe_sha256": "4de1ec215a0cd7536d3b0d2adb860ac8c3453d7474d4a44519a1ed84bd5a0b22"
+  },
+  "mixer-venn": {
+    "recipe": "recipes/mixer-venn.sh",
+    "legacy_script": "install_external_tools.sh",
+    "legacy_script_sha256": "f5717af6b37017b6ff199b856350a6eb560c2d8af170c943f0f41ce60767d3f8",
+    "legacy_recipe_sha256": "8f434fe2c9d513a26f780ef67ee375e26bebf50240a391df696d05c529d274f8"
+  },
+  "bgenix": {
+    "recipe": "recipes/bgenix.sh",
+    "legacy_script": "install_external_tools.sh",
+    "legacy_script_sha256": "f5717af6b37017b6ff199b856350a6eb560c2d8af170c943f0f41ce60767d3f8",
+    "legacy_recipe_sha256": "19061c994cbf303731499c7d88f7130f20131f38f483f082c300561e1129ee72",
+    "main_dependencies": {
+      "all": [
+        "cxx-compiler",
+        "make",
+        "libzlib",
+        "zlib",
+        "bzip2",
+        "xz"
+      ]
+    }
+  },
+  "kpops-caldera": {
+    "recipe": "recipes/kpops-caldera.sh",
+    "legacy_script": "install_external_tools.sh",
+    "legacy_script_sha256": "f5717af6b37017b6ff199b856350a6eb560c2d8af170c943f0f41ce60767d3f8",
+    "legacy_recipe_sha256": "f4fba018324333044638a34cbecc8512705742f15aead5d02bef58ccdbca7baa"
+  },
+  "mixer": {
+    "recipe": "recipes/mixer.sh",
+    "legacy_script": "install_external_tools.sh",
+    "legacy_script_sha256": "f5717af6b37017b6ff199b856350a6eb560c2d8af170c943f0f41ce60767d3f8",
+    "legacy_recipe_sha256": "f65c0d3e5e9b7f9955b2dabff21070df5c38c3b5d7c10a0ea86438bb8b0ae4d9",
+    "main_dependencies": {
+      "Darwin": [
+        "c-compiler",
+        "cxx-compiler",
+        "cmake",
+        "make"
+      ],
+      "Linux": [
+        "c-compiler",
+        "cxx-compiler",
+        "cmake",
+        "make",
+        "mkl",
+        "mkl-include",
+        "sysroot_linux-64",
+        "gcc_linux-64",
+        "gxx_linux-64"
+      ]
+    }
+  }
+}

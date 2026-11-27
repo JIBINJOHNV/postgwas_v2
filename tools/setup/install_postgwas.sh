@@ -13,6 +13,8 @@ environment_file="$repository_root/environment.yml"
 editable=false
 update=false
 all_tools=false
+rebuild_tools=false
+cache_directory="${POSTGWAS_DOWNLOAD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/postgwas/downloads}"
 build_jobs="${POSTGWAS_INSTALL_JOBS:-2}"
 work_directory="${TMPDIR:-$repository_root}"
 
@@ -32,6 +34,9 @@ Options:
   --work-directory PATH
                     Parent for temporary caches and builds; created if needed.
                     Default: TMPDIR when set, otherwise the checkout directory.
+  --cache-directory PATH
+                    Reuse checksum-verified downloads and built wheels here.
+  --rebuild-tools   Rebuild selected native tools even when their records match.
   --editable        Install the checkout in editable development mode.
   --update          Update an existing environment, reusing verified native tools.
   -h, --help        Show this help message.
@@ -56,6 +61,18 @@ while (($#)); do
                 exit 2
             fi
             environment_name="$2"
+            shift 2
+            ;;
+        --rebuild-tools)
+            rebuild_tools=true
+            shift
+            ;;
+        --cache-directory)
+            if (($# < 2)) || [[ -z "$2" || "$2" == --* ]]; then
+                printf 'ERROR: --cache-directory requires a directory path.\n' >&2
+                exit 2
+            fi
+            cache_directory="$2"
             shift 2
             ;;
         --editable)
@@ -214,6 +231,19 @@ cleanup_installation() {
 trap cleanup_installation EXIT
 export POSTGWAS_SETUP_DIRECTORY="$script_directory"
 export POSTGWAS_INSTALL_UPDATE="$update"
+export POSTGWAS_REBUILD_TOOLS="$rebuild_tools"
+if ! mkdir -p -- "$cache_directory" || [[ ! -w "$cache_directory" ]]; then
+    printf 'ERROR: --cache-directory must name a writable directory: %s\n' "$cache_directory" >&2
+    exit 2
+fi
+export POSTGWAS_DOWNLOAD_CACHE="$(cd "$cache_directory" && pwd -P)"
+export POSTGWAS_WHEEL_DIRECTORY="$POSTGWAS_DOWNLOAD_CACHE/wheels"
+if command -v conda >/dev/null 2>&1; then
+    setup_base="$(conda info --base)"
+    if [[ -x "$setup_base/bin/python" ]]; then
+        export POSTGWAS_SETUP_PYTHON="$setup_base/bin/python"
+    fi
+fi
 export POSTGWAS_INSTALL_STATE_STAGE="$installation_workspace/receipts"
 # Propagate the chosen filesystem to Python/pip, Conda launchers and all native
 # build helpers, not just the package extraction cache.
@@ -231,7 +261,18 @@ postgwas_render_environment "$environment_file" "$host_os" > "$resolved_environm
 printf '  Build workspace: %s\n' "$installation_workspace"
 printf '  Package cache: %s (isolated for this installation)\n' "$CONDA_PKGS_DIRS"
 
-if $environment_exists; then
+requirements_satisfied=false
+if $environment_exists && [[ -x "${POSTGWAS_SETUP_PYTHON:-}" ]]; then
+    target_prefix="$("$environment_runner_path" run -n "$environment_name" \
+        python -I -c 'import sys; print(sys.prefix)')"
+    if [[ -n "$target_prefix" ]] && "$POSTGWAS_SETUP_PYTHON" -I "$script_directory/environment_health.py" \
+        --prefix "$target_prefix" --manifest "$resolved_environment_file"; then
+        requirements_satisfied=true
+    fi
+fi
+if $requirements_satisfied; then
+    printf 'Main environment requirements satisfied; skipping dependency solve.\n'
+elif $environment_exists; then
     postgwas_environment "$environment_manager" update \
         --name "$environment_name" \
         --file "$resolved_environment_file"
@@ -266,16 +307,12 @@ printf 'Installing canonical Python analysis dependencies into %s\n' "$environme
 run_target_python -I "$script_directory/python_runtime.py" install \
     --environment-file "$environment_file"
 
-printf 'Installing PostGWAS Python package into %s\n' "$environment_name"
-# Absolute checkout path makes this equivalent to `python -m pip install .`
-# from the repository root, regardless of the caller's current directory.
-pip_arguments=(-I -m pip --isolated install)
+printf 'Checking PostGWAS Python package in %s\n' "$environment_name"
+package_arguments=(package --repository-root "$repository_root" --wheel-directory "$POSTGWAS_WHEEL_DIRECTORY")
 if $editable; then
-    pip_arguments+=(-e)
+    package_arguments+=(--editable)
 fi
-pip_arguments+=("$repository_root")
-
-run_target_python "${pip_arguments[@]}"
+run_target_python -I "$script_directory/python_runtime.py" "${package_arguments[@]}"
 # Isolated Python cannot accidentally import a checkout via the working directory.
 # Check the reported failing module before beginning lengthy external builds.
 run_target_python -I -m postgwas sample_sheet_generator --help >/dev/null

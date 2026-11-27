@@ -80,16 +80,14 @@ postgwas_install_state() {
 postgwas_component() {
     local component="$1"
     shift
-    local arguments=(--component "$component"
-        --input "$POSTGWAS_SETUP_DIRECTORY/environment_manager.sh"
-        --input "$POSTGWAS_SETUP_DIRECTORY/installation_state.py")
+    local arguments=(--component "$component")
     while [[ "${1:-}" != -- ]]; do
         [[ $# -gt 0 ]] || { printf 'ERROR: missing component command.\n' >&2; return 2; }
         arguments+=("$1")
         shift
     done
     shift
-    if [[ "${POSTGWAS_INSTALL_UPDATE:-false}" == true && -n "${POSTGWAS_INSTALL_STATE_STAGE:-}" ]]; then
+    if [[ "${POSTGWAS_INSTALL_UPDATE:-false}" == true && "${POSTGWAS_REBUILD_TOOLS:-false}" != true && -n "${POSTGWAS_INSTALL_STATE_STAGE:-}" ]]; then
         if postgwas_install_state check "${arguments[@]}"; then
             return 0
         fi
@@ -110,6 +108,7 @@ postgwas_runtime_environment() (
         return 2
     fi
     local arguments=()
+    local target_platform=""
     while (($#)); do
         case "$1" in
             --platform)
@@ -117,6 +116,7 @@ postgwas_runtime_environment() (
                     printf 'ERROR: --platform requires a value.\n' >&2
                     return 2
                 fi
+                target_platform="$2"
                 if [[ "$operation" == update ]]; then
                     # Mamba env update rejects the create-only --platform flag.
                     # Keep the requested architecture scoped to this runtime.
@@ -129,6 +129,14 @@ postgwas_runtime_environment() (
             *) arguments+=("$1"); shift ;;
         esac
     done
+    if [[ "$operation" == update && -x "${POSTGWAS_SETUP_PYTHON:-}" ]]; then
+        local target_arguments=()
+        [[ -z "$target_platform" ]] || target_arguments=(--platform "$target_platform")
+        if "$POSTGWAS_SETUP_PYTHON" -I "$POSTGWAS_SETUP_DIRECTORY/environment_health.py" \
+            --prefix "$prefix" --manifest "$manifest" ${target_arguments[@]+"${target_arguments[@]}"}; then
+            return 0
+        fi
+    fi
     postgwas_environment "$manager" "$operation" ${arguments[@]+"${arguments[@]}"} \
         --prefix "$prefix" --file "$manifest"
 )
@@ -157,3 +165,14 @@ postgwas_replace_directory() (
     fi
     [[ -z "$backup" ]] || printf 'Previous software directory retained: %s\n' "$backup"
 )
+
+# Build/download transport is separate from the per-tool build recipe identity.
+postgwas_download() {
+    local expected="$1" destination="$2"
+    shift 2
+    local cache_arguments=()
+    [[ -z "${POSTGWAS_DOWNLOAD_CACHE:-}" ]] || cache_arguments=(--cache-directory "$POSTGWAS_DOWNLOAD_CACHE")
+    "${POSTGWAS_SETUP_PYTHON:-${CONDA_PREFIX:?}/bin/python}" -I \
+        "$POSTGWAS_SETUP_DIRECTORY/download_cache.py" \
+        ${cache_arguments[@]+"${cache_arguments[@]}"} --sha256 "$expected" --output "$destination" -- "$@"
+}
