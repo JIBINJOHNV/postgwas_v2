@@ -99,7 +99,7 @@ postgwas_component() {
     postgwas_install_state record "${arguments[@]}"
 }
 
-postgwas_runtime_environment() {
+postgwas_runtime_environment() (
     local manager="$1" prefix="$2" manifest="$3"
     shift 3
     local operation=create
@@ -109,8 +109,29 @@ postgwas_runtime_environment() {
         printf 'ERROR: existing runtime is not a Conda environment: %s\n' "$prefix" >&2
         return 2
     fi
-    postgwas_environment "$manager" "$operation" "$@" --prefix "$prefix" --file "$manifest"
-}
+    local arguments=()
+    while (($#)); do
+        case "$1" in
+            --platform)
+                if (($# < 2)) || [[ -z "$2" || "$2" == --* ]]; then
+                    printf 'ERROR: --platform requires a value.\n' >&2
+                    return 2
+                fi
+                if [[ "$operation" == update ]]; then
+                    # Mamba env update rejects the create-only --platform flag.
+                    # Keep the requested architecture scoped to this runtime.
+                    export CONDA_SUBDIR="$2"
+                else
+                    arguments+=("$1" "$2")
+                fi
+                shift 2
+                ;;
+            *) arguments+=("$1"); shift ;;
+        esac
+    done
+    postgwas_environment "$manager" "$operation" ${arguments[@]+"${arguments[@]}"} \
+        --prefix "$prefix" --file "$manifest"
+)
 
 # Replace a complete installed source/library tree so removed upstream files
 # cannot survive an update. Retain the old tree, including any local additions.

@@ -119,6 +119,14 @@ channels, environment variables and pip requirements still come from the same
 canonical YAML. Unknown selector syntax fails before environment creation.
 See the [CEP-24 selector specification](https://conda.org/learn/ceps/cep-0024/#dictionary-based-selectors).
 
+Existing isolated runtimes are updated without the create-only `--platform`
+argument. When a recipe requests an architecture, the shared helper passes it
+through `CONDA_SUBDIR` for that update process only. The setting does not change
+the caller's shell or other runtimes. New runtimes retain the explicit
+`--platform` creation argument. This preserves the Intel runtime on Apple silicon
+while supporting Mamba versions whose `env update` rejects that flag. See
+[Conda platform selection](https://conda-forge.org/docs/user/tipsandtricks/).
+
 Each installation uses a fresh temporary Conda/Mamba package cache shared by
 its main and private runtimes. It does not reuse or delete the caller's shared
 cache, including corrupted cached packages. Package safety checks remain enabled,
