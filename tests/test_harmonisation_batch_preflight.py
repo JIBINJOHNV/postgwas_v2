@@ -1,6 +1,8 @@
 """Structural startup and immutable per-study preparation contracts."""
 import csv
 import json
+import subprocess
+import sys
 from argparse import Namespace
 from pathlib import Path
 from unittest.mock import Mock
@@ -79,6 +81,41 @@ def report(cfg):
     path = cfg.run.output_directory / cfg.modules.harmonisation.runtime.top_metadata_directory / cfg.modules.harmonisation.runtime.preflight_report_file
     with path.open() as handle:
         return list(csv.DictReader(handle))
+
+
+@pytest.mark.parametrize('hidden', [False, True])
+def test_unknown_public_dataset_id_stops_before_checkpoints(tmp_path, hidden):
+    cfg = config(tmp_path)
+    records = sheet(tmp_path)
+    if hidden:
+        records[0]['config_version'] = 99
+    path = write_sheet(tmp_path / 'studies.csv', records)
+    args = [
+        sys.executable, '-B', '-m', 'postgwas', 'harmonisation', '--sample-sheet', str(path),
+        '--resource-directory', str(cfg.resources.root),
+        '--output-directory', str(cfg.run.output_directory),
+        '--validate',
+    ]
+    args += ['--dataset-id=unknown', '--hide-screen', '--overwrite'] if hidden else [
+        '--dataset-id', 'unknown',
+    ]
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
+    assert result.returncode == 2
+    message = "dataset_id 'unknown' is not present in sample sheet"
+    if hidden:
+        assert result.stdout == result.stderr == ''
+    else:
+        assert message in ' '.join((result.stdout + result.stderr).split())
+    metadata = cfg.run.output_directory / cfg.modules.harmonisation.runtime.top_metadata_directory
+    log = (metadata / cfg.logging.filename).read_text()
+    assert message in log
+    assert 'Use an exact dataset_id from the sheet as --dataset-id.' in ' '.join(log.split())
+    screen = (cfg.run.output_directory / cfg.logging.screen_log_file).read_text()
+    assert message in ' '.join(screen.split())
+    assert 'Failed 1/1' in screen
+    assert not (cfg.run.output_directory / cfg.run.resume_policy.checkpoint_directory).exists()
+    assert not (metadata / cfg.modules.harmonisation.runtime.preflight_report_file).exists()
+    assert not list(cfg.run.output_directory.rglob('*.vcf*'))
 
 
 def test_all_schema_rows_and_independent_fields_are_reported(tmp_path):

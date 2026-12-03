@@ -94,8 +94,10 @@ harmonisation reference tree for you.
 
 ## Parameters
 
-`--sample-sheet` is required. `--dataset-id` selects one row; otherwise all
-rows are processed. `--run-config` supplies YAML overrides.
+`--sample-sheet` is required. `--dataset-id` selects one row by its exact ID.
+An unknown ID exits with a configuration error before checkpoint or reference
+processing. Omitting `--dataset-id` processes all rows.
+`--run-config` supplies YAML overrides.
 `--resource-directory` is required unless `resources.root` is set in YAML.
 `--output-directory`, comparison AF source/column, compute limits, seed, and
 concordance validation are overrideable.

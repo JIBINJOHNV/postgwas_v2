@@ -51,6 +51,7 @@ class ModuleSpec:
         "orchestrated", "native", "not_applicable"
     ] = "orchestrated"
     direct_configuration_resolver: str | None = None
+    # A discovery callback may report a preflight error and return its exit status.
     direct_input_discovery: str | None = None
 
 

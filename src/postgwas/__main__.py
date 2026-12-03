@@ -201,6 +201,8 @@ def main():
             additional_inputs = resolve_reference(spec.direct_input_discovery)(
                 arguments, screen_settings.configuration,
             )
+            if isinstance(additional_inputs, int):
+                return additional_inputs
         return run_direct_with_checkpoint(
             entrypoint,
             module_name=spec.name,

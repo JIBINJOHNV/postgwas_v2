@@ -685,10 +685,21 @@ def resolve_harmonisation_configuration(arguments):
     return _load_harmonisation_configuration(args)
 
 
-def harmonisation_checkpoint_inputs(arguments, configuration) -> dict[str, Path]:
-    """Expand replacement dependencies from the effective resolved configuration."""
+def harmonisation_checkpoint_inputs(arguments, configuration) -> dict[str, Path] | int:
+    """Discover dependencies only when the selected dataset can enter preflight."""
     if not arguments or "--help" in arguments or "-h" in arguments:
         return {}
+    args = get_harmonisation_parser().parse_args(arguments)
+    if hasattr(args, "dataset_id") and hasattr(args, "sample_sheet"):
+        issues = []
+        try:
+            _load_selected_sample_sheet(args, issues)
+        except ConfigurationError as exc:
+            _assert_safe_reporting(
+                configuration, (), issues,
+                source_files=(args.sample_sheet, getattr(args, "run_config", None)),
+            )
+            return _report_configuration_error(args, configuration, exc)
     try:
         return _eaf_replacement_input_files(configuration)
     except ConfigurationError as exc:
@@ -2271,6 +2282,22 @@ def _preflight_rows(args, config, rows, issues, resolved_executables, *, unavail
         )
 
 
+def _load_selected_sample_sheet(args, issues):
+    rows = load_harmonisation_sample_sheet(
+        args.sample_sheet, issues=issues, validate_files=False,
+    )
+    if not hasattr(args, "dataset_id"):
+        return rows
+    rows = [row for row in rows if row.dataset_id == args.dataset_id]
+    if not rows and not any(issue["dataset_id"] == args.dataset_id for issue in issues):
+        raise ConfigurationError(
+            "dataset_id %r is not present in sample sheet %s. "
+            "Use an exact dataset_id from the sheet as --dataset-id."
+            % (args.dataset_id, args.sample_sheet)
+        )
+    return rows
+
+
 def run_harmonisation(
     args,
     *,
@@ -2285,15 +2312,7 @@ def run_harmonisation(
     rows: list[HarmonisationSampleSheetRow] = []
     issues = []
     try:
-        rows = load_harmonisation_sample_sheet(
-            args.sample_sheet, issues=issues, validate_files=False,
-        )
-        if hasattr(args, "dataset_id"):
-            rows = [row for row in rows if row.dataset_id == args.dataset_id]
-            if not rows and not issues:
-                raise ConfigurationError(
-                    "dataset_id %r is not present in sample sheet %s" % (args.dataset_id, args.sample_sheet)
-                )
+        rows = _load_selected_sample_sheet(args, issues)
         unavailable_tools = None
         if resolved_executables is None:
             try:
@@ -2322,6 +2341,24 @@ def run_harmonisation(
     return _run_validated_rows(
         args, config, rows, resolved_executables=resolved_executables, preflight_failures=preflight_failures,
     )
+
+
+def _report_configuration_error(args, configuration, error):
+    try:
+        fallback = configuration or load_configuration()
+        output = Path(getattr(args, "output_directory", fallback.run.output_directory))
+        _append_run_log(
+            _top_run_log(fallback, output),
+            "ERROR",
+            "Configuration error: %s" % error,
+        )
+    except Exception:
+        pass
+    print(screen_field(
+        "error", "Configuration", error,
+        indent=4, label_width=18,
+    ), file=sys.stderr)
+    return 2
 
 
 def main() -> int:
@@ -2432,21 +2469,7 @@ def main() -> int:
         ), file=sys.stderr)
         return 130
     except (ConfigurationError, ConfigError) as exc:
-        try:
-            fallback = configuration or load_configuration()
-            output = Path(getattr(args, "output_directory", fallback.run.output_directory))
-            _append_run_log(
-                _top_run_log(fallback, output),
-                "ERROR",
-                "Configuration error: %s" % exc,
-            )
-        except Exception:
-            pass
-        print(screen_field(
-            "error", "Configuration", exc,
-            indent=4, label_width=18,
-        ), file=sys.stderr)
-        return 2
+        return _report_configuration_error(args, configuration, exc)
     except Exception as exc:
         try:
             fallback = configuration or load_configuration()
