@@ -554,8 +554,10 @@ population must agree with the study.
   This avoids the lab download site's browser challenge and the older Intel
   binary's MKL failure under Rosetta. Linux retains its canonical GCTA 1.94.1
   package. BGENIX is checksum-verified and built from its official source release.
-- [MAGMA](https://cncr.nl/research/magma/) 1.10 is downloaded from the official
-  CNCR link. MAGMA states that post-v1.0 binaries and source may not be
+- [MAGMA](https://cncr.nl/research/magma/) 1.10 is downloaded from a pinned
+  commit of the [author's repository](https://github.com/cadeleeuw/MAGMA/tree/dbaa4ff9e17853a1a82131666e5a1549b28a9baf/program)
+  and verified against the platform-specific SHA-256. MAGMA states that
+  post-v1.0 binaries and source may not be
   redistributed or modified, so the repository stores only the downloader,
   version, and checksum—not the binary.
 - [LDSC](https://github.com/CBIIT/ldsc) is installed from an immutable commit in
