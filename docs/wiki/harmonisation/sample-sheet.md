@@ -1,273 +1,164 @@
-# Harmonisation Sample Sheet
+# Prepare a sample sheet and run harmonisation
 
-The sample sheet is a CSV or TSV with one dataset per row. Its header is
-normalized for case, whitespace, Unicode compatibility, and hyphens. Extra
-columns, such as `phenotype`, `pubmed_id`, or custom review notes, are allowed
-and ignored during harmonisation. They remain in your source sheet and are
-not included in the normalized analysis row. Required fields and the values
-of recognized fields are still validated. The command validates the sheet and
-shared setup first, then reads, validates and completes one dataset before
-starting the next. Input availability and content are checked when that
-dataset's turn begins.
+A sample sheet tells PostGWAS which GWAS summary-statistics file to read and what its columns mean. Save it as a CSV or TSV with a header and **one row per dataset**. If the position column in your GWAS file is called `BP`, enter `BP` in the sample sheet's `position_column` field.
 
-## Initial preflight and sequential datasets
+Start with the [sample-sheet README](../../../examples/configs/harmonisation/README.md) for step-by-step instructions to create the sheet manually or with the generator, verify every row, and run harmonisation.
 
-PostGWAS collects sample-sheet errors across all readable rows, then validates the
-expected reference inventory from YAML before any study interpretation. The default
-`modules.harmonisation.resource_preflight` scope is both `GRCh37` and `GRCh38`,
-chromosomes `1` through `22`, including when `policies.build.mode` is `auto` or a
-declared build. It expands the configured common resource templates and validates their file structures,
-columns and indexes. It does not read study variants, infer a study build, or classify
-AF values at this stage. Every file in the configured inventory is required, even
-if a later study uses fewer chromosomes or only one source build.
+## 1. Create `studies.csv`
 
-The scope is configurable through `resource_preflight.builds` and
-`resource_preflight.chromosomes`; these lists describe expected resources and do
-not filter study variants or set the study build. Reference files for additional
-observed chromosomes, such as X, are still checked during dataset preparation.
+Start with the [quantitative CSV template](../../../examples/configs/harmonisation/sample_sheet_quantitative.csv) or the [case-control CSV template](../../../examples/configs/harmonisation/sample_sheet_case_control.csv). For multiple files, you can [generate a draft from their headers](#generate-a-draft-from-gwas-headers).
 
-After the shared inventory passes, PostGWAS checks the current dataset's input
-availability, headers and content, resolves its build and study properties,
-and validates exact resource compatibility. Active external EAF/INFO files are
-checked in that dataset's turn, using the same configured inventory scope.
-The dataset then proceeds through chromosome processing, VCF creation,
-annotation, liftover, final merges and required validation before the next
-dataset is read.
-Successful unchanged reference checks are reused under the same contract.
+These two complete examples show the GWAS header and the corresponding sample sheet. The paths are illustrative. Put your summary statistics next to `studies.csv` in a folder named `raw`, or replace the paths with your own. Match the source column names, including their case and any leading `#`.
 
-The terminal reports counts; `run_metadata/harmonisation_preflight.csv` contains
-row numbers, dataset IDs, input paths, stages, status and detailed problems. Its
-filename is controlled by `modules.harmonisation.runtime.preflight_report_file`.
-The canonical log also records failures. Invalid configuration, invalid sheet
-declarations or identities, and missing shared tools or references stop the
-invocation before dataset analysis. A dataset-specific input, external-source
-or scientific validation failure remains a failure for that dataset; later
-independent datasets still run. Mandatory report failures and user interruption
-stop the batch. The final terminal summary names unsuccessful datasets, with
-the recorded stage, reason and dataset log where available. The run-summary
-CSV and HTML retain every selected dataset, including those not reached.
-After all independent datasets have been attempted, any failure or partial
-result makes the command exit nonzero; successful dataset outputs are retained.
-The incomplete batch is not checkpointed as completed.
-Prepared work files alone do not indicate a completed analysis.
+### Quantitative trait with per-variant N
 
-Successful preparation is reused within the same invocation. Full study frames are
-released after partitioning, and only the current dataset's preparation is
-retained for execution. Work files follow the existing cleanup policy.
-Configuration and input identities are checked again
-before execution. Prepared work files must retain their SHA-256 content fingerprints;
-metadata-only changes do not establish a data change. Successful read-only reference checks are reused only for unchanged
-files under the same validation contract. Runtime scientific and output checks remain
-active; preflight is not a guarantee against later I/O or external-tool failures.
+Suppose `raw/height.tsv.gz` is tab-delimited with these columns:
 
-## Required identity and file fields
+```text
+CHR  BP  A1  A2  BETA  SE  P  EAF  N  INFO
+```
 
-| Field | Requirement |
-|---|---|
-| `config_version` | Must be `2`. |
-| `dataset_id` | Unique; letters, numbers, `.`, `_`, `+`, and `-`, beginning with a letter or number. |
-| `input_file` | Existing, non-empty regular file. Relative paths are resolved from the sample-sheet directory. |
-| `trait_type` | `quantitative`, `case_control`, or `auto`. |
-| `delimiter` | `tab`, `comma`, `semicolon`, `space`, `whitespace`, or `auto`. |
+Here `BETA` and `EAF` are both reported for `A1`, and `N` is the total sample size for each variant. Save this as `studies.csv`:
 
-## Coordinate and allele mappings
+```csv
+config_version,dataset_id,input_file,trait_type,delimiter,chromosome_column,position_column,effect_allele_column,other_allele_column,effect_column,effect_type,standard_error_column,p_value_column,p_value_type,effect_allele_frequency_column,control_count_column,imputation_info_column
+2,height,raw/height.tsv.gz,quantitative,tab,CHR,BP,A1,A2,BETA,beta,SE,P,raw,EAF,N,INFO
+```
 
-Provide either `chromosome_column` plus `position_column`, or
-`chromosome_position_column`. `effect_allele_column` and
-`other_allele_column` are required. `variant_id_column` is optional because an
-identifier can be constructed after validation.
+If the study documents one fixed total N for all variants, use `control_count` with that number in place of the `control_count_column` mapping.
 
-Positions are ordinary 1-based GWAS coordinates and must resolve to finite
-whole numbers of at least 1. Integer-valued representations such as `100`,
-`100.0`, and `1e2` are accepted without changing their value. Fractional,
-non-finite, zero, negative, and unreadable positions are rejected as
-`invalid_position`; PostGWAS never truncates a fractional coordinate.
+### Case-control trait with per-variant case and control counts
 
-Allele order is scientifically meaningful: the effect estimate and effect
-allele frequency refer to `effect_allele_column`.
+Suppose `raw/t2d.tsv.gz` is tab-delimited with these columns:
 
-Before running a generated or copied sheet, compare its declarations with the
-study's data dictionary: trait design, effect type and scale, P-value scale,
-allele order, frequency meaning and sample-size definition. Set known
-`trait_type`, `effect_type` and `p_value_type` explicitly; retain `auto` only
-when inference is actually needed. An automatically recognized column name is
-not evidence that its values have the intended meaning.
+```text
+CHR  BP  EA  OA  LOG_ODDS  SE  P  EAF  N_CASE  N_CONTROL  INFO
+```
 
-## Effect and P-value mappings
+Here `LOG_ODDS` is the log-odds coefficient for `EA`, and `SE` is on the same scale. Save this as `studies.csv`:
 
-Provide `effect_column` or `z_score_column`. `effect_type` accepts `beta`,
-`odds_ratio`, or `auto`; odds ratios are converted to the log scale during
-harmonisation. `standard_error_column` is optional because PostGWAS can derive a
-standard error from valid statistics under configured policies.
+```csv
+config_version,dataset_id,input_file,trait_type,delimiter,chromosome_column,position_column,effect_allele_column,other_allele_column,effect_column,effect_type,standard_error_column,p_value_column,p_value_type,effect_allele_frequency_column,control_count_column,imputation_info_column,case_count_column
+2,t2d,raw/t2d.tsv.gz,case_control,tab,CHR,BP,EA,OA,LOG_ODDS,beta,SE,P,raw,EAF,N_CONTROL,INFO,N_CASE
+```
 
-`p_value_column` is required. Declare `p_value_type` as `raw`, `neglog10`, or
-`auto` so transformed P values are not treated as raw values. Convert signed
-logarithms and natural-log representations to raw P or non-negative -log10 P
-before harmonisation.
+If the source instead reports raw odds ratios in `OR`, use `effect_column=OR` and `effect_type=odds_ratio`. Check the study documentation for the SE scale. PostGWAS converts the effect to log odds and handles the SE according to the [harmonisation policies](policies.md). For one sheet containing both datasets, use the second CSV header and place the quantitative row under it with a final `NA` for `case_count_column`.
+
+## 2. Check the required columns and choices
+
+### Required on every row
+
+| Sample-sheet column | What to enter |
+| --- | --- |
+| `config_version` | `2`. |
+| `dataset_id` | A unique study name such as `height`. Start with an ASCII letter or digit. Use only ASCII letters, digits, `.`, `_`, `+` and `-`. IDs that differ only by case count as duplicates. |
+| `input_file` | Path to a readable, non-empty GWAS file. Relative paths in the sheet start from the folder containing the sheet. Each resolved `input_file` must be unique. |
+| `effect_allele_column` | GWAS column containing the allele the effect refers to, for example `EA`. |
+| `other_allele_column` | GWAS column containing the other allele, for example `OA`. |
+| `p_value_column` | GWAS column containing the P value or its declared transformation, for example `P`. |
+
+### Required choices
+
+| What PostGWAS needs | Sample-sheet columns or CLI option |
+| --- | --- |
+| Chromosome and base-pair position | Map both `chromosome_column` and `position_column`, or map one `chromosome_position_column` containing both. Positions are 1-based positive whole numbers. |
+| Effect estimate or signed Z score | Map `effect_column` or `z_score_column`. You can map both if supplied. A Z-only effect is a standardized approximation under the [harmonisation policies](policies.md). |
+| Sample size for a quantitative trait | Map the total analyzed N using `control_count_column`, or provide a fixed `control_count`. Leave both case-count fields empty or `NA`. |
+| Sample sizes for a case-control trait | Supply controls through `control_count_column` or `control_count`, and cases through `case_count_column` or `case_count`. Use actual counts. Effective N is calculated as `4 / (1/Ncase + 1/Ncontrol)`. Total N alone cannot supply these two counts. |
+| Study allele frequency | Choose exactly one source. Map `effect_allele_frequency_column`, or supply both `external_eaf_file` and `external_eaf_column`. See [EAF and INFO mappings](#eaf-and-info-mappings). |
+| Imputation quality (INFO) | Map `imputation_info_column`, or supply both `external_info_file` and `external_info_column`. With neither source, use an explicit `--fixed-info VALUE` if a user-assigned constant is appropriate. |
+
+Enter a fixed sample count as a positive whole number such as `500000`. A column field takes a GWAS header such as `N`, while a fixed-value field takes the number itself. If a binary study supplies only effective N, see the [Neff-only limitation](#a-case-control-file-containing-only-precomputed-neff) before mapping it.
+
+### Optional columns and declarations
+
+| Sample-sheet column | What to enter |
+| --- | --- |
+| `trait_type` | `quantitative`, `case_control`, or `auto`. Use the documented study design when known. |
+| `effect_type` | `beta` for a regression coefficient, including log odds, `odds_ratio` for raw OR, or `auto`. |
+| `p_value_type` | `raw` for ordinary P values, `neglog10` for non-negative −log₁₀(P), or `auto`. Convert signed or natural logarithms to a supported representation before mapping them. |
+| `delimiter` | Separator used by the **GWAS file**. Choose `tab`, `comma`, `semicolon`, `space`, `whitespace`, or `auto`. |
+| `standard_error_column` | Map the supplied SE when available. Recovery of missing SE depends on valid statistics and the configured policies. |
+| `variant_id_column` | Map a variant identifier such as `SNP` or `RSID` when available. PostGWAS can construct an identifier after validation. |
+
+Omitted, blank, or `NA` values in the four declaration fields default to `auto`. For optional column mappings, blank or `NA` means the source column was not supplied. Extra columns such as `phenotype` or `pubmed_id` are ignored during harmonisation and stay in your original sheet.
 
 ### Authoritative input mappings
 
-The sheet selects the raw scientific input columns. An empty or `NA` mapping
-declares that the statistic was not supplied; harmonisation does not select a
-column merely because its header resembles `BETA`, `SE`, `Z`, or `Neff`.
-Header matching in the optional draft generator happens before this contract:
-review and complete its CSV before running harmonisation.
+Check the study's data dictionary before accepting a mapping. The effect estimate, signed Z and study EAF must refer to the effect allele you map. Confirm that `N` is total N for a quantitative trait, and verify the P-value and SE scales. An unmapped GWAS column is excluded from the selected statistics even if its name resembles `BETA`, `Z`, `SE`, or `Neff`. Rename any raw input header beginning with `__` or exactly equal to `_pval_safe` and update the mapping.
 
-Generated BETA, SE, Z, fixed sample counts, and effective N use collision-free
-working names, recorded in the resolved mapping and followed through numerical
-validation and adapter export. Unselected raw statistic columns are preserved
-and cannot become calculation inputs through their names. During missing-SE
-recovery, populated cells in the selected SE column remain authoritative; only
-null cells are eligible for the configured recovery. Existing scale conversions,
-BETA/Z sign checks, P-value policies, and calculation defaults still apply.
+### EAF and INFO mappings
 
-Raw study headers beginning with `__`, and the exact header `_pval_safe`, are
-reserved for internal working values and provenance. Surrounding header
-whitespace does not bypass this restriction. The reader names offending columns
-and stops before scientific processing; rename them in the input file and
-update any corresponding CSV mappings before rerunning.
+**Effect-allele frequency (EAF)** is the frequency of the reported effect allele. Use the study's EAF column when available. If you use an external table, confirm its build, population and counted allele. A minor-allele frequency (MAF) or ALT frequency can refer to a different allele. The configured comparison panel does not automatically fill missing study EAF.
 
-## EAF and INFO mappings
+**INFO** has a separate priority rule. PostGWAS uses the internal study INFO column first, then a complete external INFO pair, then `--fixed-info` if supplied. External INFO is a reference proxy. Fixed INFO is a user-assigned value. Only internal study INFO reports the study's own imputation quality.
 
-Choose exactly one source for study EAF. INFO uses the explicit priority shown
-below:
+## 3. Run harmonisation from the command line
 
-| Concept | Internal source | External source | Resolution rule |
-|---|---|---|---|
-| Study effect-allele frequency | `effect_allele_frequency_column` | `external_eaf_file` plus `external_eaf_column` | Exactly one source is required. |
-| INFO value and provenance | `imputation_info_column` | `external_info_file` plus `external_info_column` | Internal INFO takes priority when both are listed; otherwise use external INFO. With neither, explicitly supply `--fixed-info VALUE` or preflight fails. |
+Complete the [installation](../getting-started/installation.md) and [reference setup](../getting-started/resource-setup.md). From the folder containing `studies.csv`, run the following. Replace `reference/harmonisation` with the path to your prepared reference directory. The command processes all rows in the sheet.
 
-A selected external source needs both its path and column name. The comparison
-AF panel configured for harmonisation is not a substitute for either study
-source. An ignored external INFO source is reported rather than silently
-combined with the internal values. External INFO is a reference proxy, and
-fixed INFO is a user-assigned value; neither establishes the study's measured
-imputation quality. Read their provenance before applying an INFO filter.
-
-An external EAF or INFO source may be either one existing table containing all
-chromosomes or an explicit per-chromosome path template. Use `{chromosome}` for
-the chromosome label and optionally `{build}` for the inferred build, for
-example `/references/GRCh37_panel_chr{chromosome}.tsv.gz`. Do not enter only the
-common filename prefix: PostGWAS does not guess which matching file belongs to
-each chromosome.
-
-`external_eaf_column` declares frequency for the counted allele selected by the
-external mapping (ALT in the packaged mapping), not MAF. After staging, the
-existing join expresses selected A for the original listed GWAS effect allele.
-The common screen counts finite [0,1] values across the merged GWAS rows, before
-diagnostic exclusions. Full-panel or unrelated source rows do not contribute.
-Only a fraction strictly above `eaf.maf_decision_cutoff` (default 0.95) at or
-below 0.5 is MAF-like; equality passes and zero usable values stop.
-
-A non-MAF-like A retains the declaration and skips the additional semantic
-default-panel comparison. MAF-like A needs independent evidence from
-`modules.harmonisation.default_eaf` for the same original GWAS effect allele.
-The same physical source, including aliases or another population column,
-cannot independently confirm itself; choose an independent default source.
-Both complete whole-study rules and their retained count/coverage thresholds
-apply. Rule 1 alone retains A; rule 2 alone requires the paired
-[explicit replacement options](../../modules/harmonisation/eaf_replacement.md).
-Both/neither passing stops. No native study AF column is fabricated.
-
-Replacement B must pass the same merged-GWAS/original-EA screen before its
-separate consistency gate. MAF-like or unusable B stops without a further default
-comparison, retry or fallback. Workers reuse the saved decision; per-chromosome
-attachment coverage (default 0.80), missing-value and allele QC still apply.
-These user-selected heuristics support a source decision, not proof of semantics.
-
-## Sample-size mappings
-
-For a quantitative trait, provide `control_count_column` or `control_count`;
-this field represents total analyzed N. Do not provide a case count.
-
-For a case-control trait, provide controls using `control_count_column` or
-`control_count`, and cases using `case_count_column` or `case_count`. Counts
-must be positive whole numbers. Effective N is
-`4 / (1/Ncase + 1/Ncontrol)`.
-
-### A case-control file containing only precomputed Neff
-
-The version-2 sample sheet has no separate effective-N field. If the source
-contains a valid, already calculated Neff but does not contain case and control
-counts, mapping that Neff column to `control_count_column` preserves the number
-for downstream consumers that require effective N only. MiXeR is such a
-consumer: its
-[official input guidance](https://github.com/precimed/mixer)
-defines case-control N as effective N.
-
-Use this sample-sheet mapping only when the source column is explicitly defined
-as precomputed effective N by the study documentation:
-
-```csv
-trait_type,control_count_column,case_count_column
-auto,NEFF,NA
+```bash
+postgwas harmonisation \
+  --sample-sheet studies.csv \
+  --resource-directory reference/harmonisation \
+  --output-directory results/harmonisation
 ```
 
-Do not declare the binary source quantitative. An explicit `case_control`
-declaration requires case counts, so `auto` is the only current compatibility
-route when those counts are unavailable.
+To run just the quantitative example and request the optional comparison of the source summary statistics with the same-build final VCF, use:
 
-This mapping is a compatibility workaround, not a complete representation of
-the study design. Without a case column, downstream formatting classifies the
-study as quantitative. The resulting VCF records the supplied value as total
-sample size and control count as well as effective sample size. Consequently,
-do not use the workaround when an analysis needs any of the following:
-
-- actual total sample size;
-- separate case and control counts;
-- sample prevalence or automatic case-control classification;
-- liability-scale LDSC without separately supplied sample prevalence.
-
-The input column must already be Neff. A binary study's total N alone, or its
-actual control count alone, is not Neff and cannot determine Neff without the
-case/control ratio. When those downstream meanings matter, obtain and map both
-case and control counts instead.
-
-## Inference and aliases
-
-Missing `trait_type`, `effect_type`, `p_value_type`, and `delimiter` values
-normalize to `auto`. Common aliases such as `binary`, `OR`, `pvalue`, `-log10p`,
-and `csv` are normalized. These four declarations are case-insensitive and
-stored in lowercase: `ODDS_RATIO`, `Odds_Ratio` and `odds_ratio` all mean
-`odds_ratio`. This normalization applies to declarations; source column names,
-dataset identifiers and file paths retain their supplied case.
-
-An unknown provided declaration fails during sample-sheet input validation.
-Every independently readable row is checked. Terminal input-validation output,
-the canonical log and the preflight report name the CSV row, dataset, field,
-original value and accepted choices. For example:
-
-```text
-Row 2: Invalid declaration effect_type='ODDS_RATO'. Accepted choices: 'auto', 'beta', 'odds_ratio'. Values are case-insensitive; recognized aliases are accepted.
+```bash
+postgwas harmonisation \
+  --sample-sheet studies.csv \
+  --dataset-id height \
+  --resource-directory reference/harmonisation \
+  --output-directory results/harmonisation \
+  --validate
 ```
 
-Correct the spelling to `odds_ratio` (or a known alias such as `OR`), or choose
-`auto` explicitly when automatic interpretation is intended. An invalid
-declaration is never changed into permission to infer. Direct model validation
-and generated drafts use the same declaration contract. Later scientific
-preflight still checks whether valid automatic or explicit declarations are
-compatible with the study data.
+Use `--dataset-id t2d` for the case-control example. When running in Docker, use the paths visible inside the container.
 
-### Behavior change — 2026-10-31
+### Run when the study has no INFO column
 
-Unknown provided trait, effect, P-value and delimiter declarations now fail
-input validation instead of warning and becoming `auto`. Existing sheets with
-typos or unsupported declarations must be corrected. Known aliases, explicit
-`auto`, omitted/missing declarations and case-insensitive spelling remain
-supported. This change adds no configuration key or CLI option.
+Clear `imputation_info_column` and both external INFO fields if neither source is available. The example below uses `0.8` solely to show the syntax. Replace it with the value you intend to assign, if a constant is appropriate for your analysis. It does not establish the study's imputation quality.
+
+```bash
+postgwas harmonisation \
+  --sample-sheet studies.csv \
+  --resource-directory reference/harmonisation \
+  --output-directory results/harmonisation \
+  --fixed-info 0.8
+```
+
+### Help and configuration
+
+```bash
+postgwas harmonisation --help
+postgwas sample_sheet_generator --help
+postgwas config export --module harmonisation --style full --output harmonisation.yaml
+```
+
+Pass an edited YAML file with `--run-config harmonisation.yaml` when you need overrides. The CSV maps the studies, and the YAML controls how PostGWAS runs.
+
+## 4. Check the result and fix problems
+
+Open `results/harmonisation/run_metadata/harmonisation_run_report.html` or `harmonisation_run_summary.csv` in the same folder. Check that the dataset you want has status `OK` before choosing a build-specific VCF. See [Outputs and QC](outputs-and-qc.md) for how to interpret that VCF and the reports.
+
+| What you see | What to check |
+| --- | --- |
+| An unknown declaration such as `ODDS_RATO` | Fix the value in the reported CSV row. Use `odds_ratio` for raw OR. An unknown value fails validation. |
+| A mapped column is missing | Compare the mapping with the exact GWAS header. Check that `delimiter` describes the GWAS file. |
+| Missing study file | Check paths relative to the sample sheet and confirm the file is readable and non-empty. |
+| Missing expected references | Check the shared resource directory and the preflight CSV. The packaged inventory checks GRCh37 and GRCh38, chromosomes 1–22, even when the study is on a single build. This expected inventory is separate from study build detection and variant filtering. |
+| Some datasets completed and some failed | Check each dataset's status and failure reason. The command exits nonzero for an incomplete batch and retains successful outputs. |
+
+Shared setup failures, duplicate identities and sheet errors that prevent assigning a row to a dataset can stop the batch. When an error can be assigned safely to a single dataset, such as an invalid declaration in a uniquely identified row, other datasets can continue. Start with `run_metadata/harmonisation_preflight.csv` for initial checks and the per-dataset log for failures during processing. For the full sequence, see [Processing order](processing-order.md).
 
 ## Generate a draft from GWAS headers
 
-The configured header aliases can generate a version-2 sample-sheet draft for
-every supported summary-statistics file in one directory:
+Follow [Option B in the sample-sheet README](../../../examples/configs/harmonisation/README.md#option-b--generate-a-draft-from-your-gwas-files) for the generator command, its three output files, and the checklist to apply before saving `studies.csv`.
 
-```console
-postgwas sample_sheet_generator \
-  --input-directory /path/to/summary-statistics \
-  --output studies.csv
-```
-
-### Optional external sources for missing mappings
+<details>
+<summary>Generator options, file handling and review reports</summary>
 
 These options are opt-in; the basic generator command needs neither pair.
 
@@ -452,24 +343,81 @@ controls remain unresolved. These choices and missing INFO are listed in the
 review table. Complete the mappings or supply appropriate
 external EAF/INFO sources or `--fixed-info` before harmonisation.
 
-## Examples
+</details>
 
-Use the maintained templates:
+## Advanced sample-sheet cases
 
-```text
-examples/configs/harmonisation/sample_sheet_quantitative.csv
-examples/configs/harmonisation/sample_sheet_case_control.csv
+### External frequency and INFO files
+
+External sources can use one table or a per-chromosome template such as `/references/{build}/panel_chr{chromosome}.tsv.gz`. Use `{chromosome}` for the chromosome label and, optionally, `{build}` for the resolved build. Provide the complete path or template and the exact column name. A template selects a file for the build. It does not convert coordinates.
+
+<details>
+<summary>How PostGWAS screens external allele frequencies</summary>
+
+`external_eaf_column` declares frequency for the counted allele selected by the
+external mapping (ALT in the packaged mapping), not MAF. After staging, the
+existing join expresses selected A for the original listed GWAS effect allele.
+The common screen counts finite [0,1] values across the merged GWAS rows, before
+diagnostic exclusions. Full-panel or unrelated source rows do not contribute.
+Only a fraction strictly above `eaf.maf_decision_cutoff` (default 0.95) at or
+below 0.5 is MAF-like; equality passes and zero usable values stop.
+
+A non-MAF-like A retains the declaration and skips the additional semantic
+default-panel comparison. MAF-like A needs independent evidence from
+`modules.harmonisation.default_eaf` for the same original GWAS effect allele.
+The same physical source, including aliases or another population column,
+cannot independently confirm itself; choose an independent default source.
+Both complete whole-study rules and their retained count/coverage thresholds
+apply. Rule 1 alone retains A; rule 2 alone requires the paired
+[explicit replacement options](../../modules/harmonisation/eaf_replacement.md).
+Both/neither passing stops. No native study AF column is fabricated.
+
+Replacement B must pass the same merged-GWAS/original-EA screen before its
+separate consistency gate. MAF-like or unusable B stops without a further default
+comparison, retry or fallback. Workers reuse the saved decision; per-chromosome
+attachment coverage (default 0.80), missing-value and allele QC still apply.
+These user-selected heuristics support a source decision, not proof of semantics.
+
+</details>
+
+### A case-control file containing only precomputed Neff
+
+The version-2 sample sheet has no separate effective-N field. If the source
+contains a valid, already calculated Neff but does not contain case and control
+counts, mapping that Neff column to `control_count_column` preserves the number
+for downstream consumers that require effective N only. MiXeR is such a
+consumer: its
+[official input guidance](https://github.com/precimed/mixer)
+defines case-control N as effective N.
+
+Use this sample-sheet mapping only when the source column is explicitly defined
+as precomputed effective N by the study documentation:
+
+```csv
+trait_type,control_count_column,case_count_column
+auto,NEFF,NA
 ```
 
-These contain placeholder paths and column names. Copy one, then replace every
-study-specific value.
+Do not declare the binary source quantitative. An explicit `case_control`
+declaration requires case counts, so `auto` is the only current compatibility
+route when those counts are unavailable and the configured `policies.sample_size.controls_only` policy permits treating a lone count as total N.
 
-## Preflight failures
+This mapping is a compatibility workaround, not a complete representation of
+the study design. Without a case column, downstream formatting classifies the
+study as quantitative. The resulting VCF records the supplied value as total
+sample size and control count as well as effective sample size. Consequently,
+do not use the workaround when an analysis needs any of the following:
 
-The sheet is rejected for wrong version, duplicate dataset IDs, invalid IDs,
-missing required fields or alternative mappings, invalid trait/count
-combinations, or missing/empty referenced files. Extra metadata columns do not
-cause rejection. Validation errors identify the CSV row,
-dataset and exact fields that must be corrected without exposing internal
-validation-library output. A header can pass this stage and still fail
-execution if a mapped column is absent from the actual summary-statistics file.
+- actual total sample size;
+- separate case and control counts;
+- sample prevalence or automatic case-control classification;
+- liability-scale LDSC without separately supplied sample prevalence.
+
+The input column must already be Neff. A binary study's total N alone, or its
+actual control count alone, is not Neff and cannot determine Neff without the
+case/control ratio. When those downstream meanings matter, obtain and map both
+case and control counts instead.
+
+### Behavior change — 2026-10-31
+
+Unknown declarations for `trait_type`, `effect_type`, `p_value_type`, or `delimiter` now fail validation. Supported aliases such as `binary`, `OR`, `-log10p`, and `csv` are case-insensitive. Omitted values and explicit `auto` still allow automatic interpretation. This change added no configuration key or CLI option.
