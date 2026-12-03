@@ -48,7 +48,6 @@ from postgwas.core.values import format_number
 from .p_values import (
     CLIPPED_HIGH_COLUMN,
     CLIPPED_LOW_COLUMN,
-    LOG_P_COLUMN,
     P_VALUE_LOG_KEY,
     REPORTED_ZERO_COLUMN,
 )
@@ -470,7 +469,6 @@ def derive_standard_error_from_effect_and_p_value(
     )
     cond_low = needs_se & (pl.col(pval_col) <= 0) & ~zero_approximation
     cond_high = needs_se & (pl.col(pval_col) > 1)
-    n_pval_removed = 0
 
     if out_of_range_action == "fail":
         if invalid_pval:
@@ -487,7 +485,7 @@ def derive_standard_error_from_effect_and_p_value(
             ]
         )
     elif out_of_range_action == "reject":
-        df, n_pval_removed = reject_rows(
+        df, _ = reject_rows(
             df,
             cond_low | cond_high,
             step_label=STEP_LABEL,

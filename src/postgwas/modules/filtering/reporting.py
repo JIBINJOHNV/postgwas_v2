@@ -12,9 +12,7 @@ import os
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from rich.cells import cell_len
-
-from postgwas.core.io.reports import write_delimited_report, write_html_report
+from postgwas.core.io.reports import render_html_path, write_delimited_report, write_html_report
 from postgwas.core.validation_reporting import (
     consolidate_validation_fields, flush_file_validation_display,
 )
@@ -640,22 +638,6 @@ def _cell(value: Any) -> str:
     return escape(_html_value(value))
 
 
-def _path_cell(value: Any) -> str:
-    if value is None or value == "":
-        return '<span class="muted">Not generated</span>'
-    path = Path(str(value)).expanduser()
-    try:
-        href = path.resolve().as_uri()
-    except (OSError, ValueError):
-        href = ""
-    label = escape(str(value))
-    if not href:
-        return '<span class="path">%s</span>' % label
-    return '<a class="path" href="%s">%s</a>' % (
-        escape(href, quote=True), label,
-    )
-
-
 def _table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
     head = "".join(
         '<th scope="col">%s</th>' % escape(header) for header in headers
@@ -677,7 +659,7 @@ def _key_value_table(
     paths = set(path_labels)
     body = "".join(
         '<tr><th scope="row">%s</th><td>%s</td></tr>'
-        % (escape(label), _path_cell(value) if label in paths else _cell(value))
+        % (escape(label), render_html_path(value) if label in paths else _cell(value))
         for label, value in rows
     )
     return '<div class="table-wrap"><table class="key-value"><tbody>%s</tbody></table></div>' % body

@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from postgwas.core.io.reports import write_delimited_report, write_html_report
+from postgwas.core.io.reports import render_html_path, write_delimited_report, write_html_report
 from postgwas.core.ui.screen import screen_field, screen_line
 from postgwas.modules.ld_clumping.common import (
     format_reference_exclusion_reasons,
@@ -833,22 +833,6 @@ def _cell(value: Any) -> str:
     return escape(_html_value(value))
 
 
-def _path_cell(value: Any) -> str:
-    if value is None or value == "":
-        return '<span class="muted">Not generated</span>'
-    path = Path(str(value)).expanduser()
-    try:
-        href = path.resolve().as_uri()
-    except (OSError, ValueError):
-        href = ""
-    label = escape(str(value))
-    if not href:
-        return '<span class="path">%s</span>' % label
-    return '<a class="path" href="%s">%s</a>' % (
-        escape(href, quote=True), label,
-    )
-
-
 def _table(
     headers: Sequence[str],
     rows: Sequence[Sequence[Any]],
@@ -884,7 +868,7 @@ def _key_values(
         '<tr><th scope="row">%s</th><td>%s</td></tr>'
         % (
             escape(label),
-            _path_cell(value) if label in paths else _cell(value),
+            render_html_path(value) if label in paths else _cell(value),
         )
         for label, value in rows
     )
@@ -928,7 +912,7 @@ def _searchable_table_section(
             _count(len(rows) if total_rows is None else total_rows),
             _table(columns, rows, table_id=table_id),
             escape(output_label),
-            _path_cell(output_file),
+            render_html_path(output_file),
         )
     )
 

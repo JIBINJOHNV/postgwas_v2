@@ -12,7 +12,6 @@ import polars as pl
 from postgwas.config.models.modules.formatting import FormattingDuplicatePolicy
 from postgwas.core.dataframes import position_expression
 from postgwas.core.errors import FormattingError
-from postgwas.core.paths import configured_output_path
 from postgwas.core.statistics import negative_log10_to_raw_p
 from postgwas.core.variant_identifiers import (
     IDENTIFIER_TEMPLATE_FIELDS,

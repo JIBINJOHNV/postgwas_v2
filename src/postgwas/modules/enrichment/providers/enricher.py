@@ -1,6 +1,5 @@
 # https://maayanlab.cloud/Enrichr/#libraries
 
-import json
 import requests
 import time
 import pandas as pd

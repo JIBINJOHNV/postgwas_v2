@@ -6,11 +6,11 @@ from contextvars import ContextVar
 from html import escape
 import json
 import os
-from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from rich.cells import cell_len
 
+from postgwas.core.io.reports import render_html_path
 from postgwas.core.validation_reporting import (
     consolidate_validation_fields, flush_file_validation_display,
 )
@@ -134,16 +134,6 @@ def metric_warning_kind(value: Any) -> str:
         return "warning" if int(value) else "success"
     except (TypeError, ValueError):
         return "warning"
-
-
-def _rule_by_key(
-    assessment: Mapping[str, Any],
-    key: str,
-) -> Mapping[str, Any]:
-    return next(
-        (rule for rule in assessment.get("rules") or () if rule.get("key") == key),
-        {},
-    )
 
 
 def _rule_detail(rule: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -1254,22 +1244,6 @@ def _html_cell(value: Any) -> str:
     return escape(_html_value(value))
 
 
-def _html_path(value: Any) -> str:
-    if value is None or value == "":
-        return '<span class="muted">Not generated</span>'
-    path = Path(str(value)).expanduser()
-    try:
-        href = path.resolve().as_uri()
-    except (OSError, ValueError):
-        href = ""
-    label = escape(str(value))
-    if not href:
-        return '<span class="path">%s</span>' % label
-    return '<a class="path" href="%s">%s</a>' % (
-        escape(href, quote=True), label,
-    )
-
-
 def _html_table(
     headers: Sequence[str], rows: Sequence[Sequence[Any]],
 ) -> str:
@@ -1300,7 +1274,7 @@ def _html_key_values(
         '<tr><th scope="row">%s</th><td>%s</td></tr>'
         % (
             escape(label),
-            _html_path(value) if label in paths else _html_cell(value),
+            render_html_path(value) if label in paths else _html_cell(value),
         )
         for label, value in rows
     )

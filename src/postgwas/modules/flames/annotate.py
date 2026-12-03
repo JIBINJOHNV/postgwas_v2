@@ -1046,7 +1046,6 @@ def annotate_credset(
     if len(genes) == 0:
         print(f"\nNo genes after filtering SNPs on distance, exiting\n")
         return genes
-    start_time = time.time()
     # --- VEP routing: API vs local ---
     if cmd_vep is False or cmd_vep is None:
         print("\t\t\t Using VEP API (no local VEP)")

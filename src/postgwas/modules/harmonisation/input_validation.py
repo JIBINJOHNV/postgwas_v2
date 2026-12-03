@@ -619,14 +619,6 @@ def _positive_int(
         )
 
 
-def _first_existing(cfg: Dict[str, Any], *keys: str) -> str:
-    for key in keys:
-        value = _clean(cfg.get(key))
-        if value:
-            return value
-    return ""
-
-
 # ---------------------------------------------------------------------------
 # required_inputs -- declarative, in config column names
 # ---------------------------------------------------------------------------

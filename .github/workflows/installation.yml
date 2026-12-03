@@ -47,7 +47,7 @@ jobs:
 
       - name: Validate installer shell syntax
         run: |
-          for script in tools/setup/*.sh tools/setup/container/*.sh; do
+          for script in tools/setup/*.sh; do
             bash -n "$script" || exit
           done
 

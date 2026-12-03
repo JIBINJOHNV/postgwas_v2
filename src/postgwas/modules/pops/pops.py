@@ -5,10 +5,8 @@ import scipy.linalg
 import random
 import logging
 import argparse
-import pprint
 
 from sklearn.linear_model import LinearRegression, RidgeCV, LassoCV
-from sklearn.metrics import make_scorer
 from scipy.sparse import load_npz
 from numpy.linalg import LinAlgError
 

@@ -6,27 +6,18 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from rich_argparse import RichHelpFormatter
-from postgwas.core.execution.runtime import validate_path, safe_thread_count
+from postgwas.core.execution.runtime import safe_thread_count
 import pandas as pd
 from postgwas.cli.compute import resolve_compute_args
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from postgwas.modules.fine_mapping.defaults import (
-    DEFAULT_BASES_PER_KILOBASE,
-    DEFAULT_CREDIBLE_SET_COVERAGE,
-    DEFAULT_GENOME_BUILD,
     DEFAULT_MHC_CHROMOSOME,
     DEFAULT_MHC_END,
     DEFAULT_MHC_START,
-    DEFAULT_MIN_POSITION,
-    DEFAULT_SOFTWARE_VERSION_TIMEOUT_SECONDS,
-    DEFAULT_SUSIE_RAM_PER_WORKER_GB,
     DEFAULT_SUSIE_PIPELINE_STAGE_TOTAL,
-    DEFAULT_TOOL_VERSION_TIMEOUT_SECONDS,
     SUPPORTED_GENOME_BUILDS,
-    get_finemap_defaults,
 )
 from postgwas.modules.fine_mapping.progress import ProgressRecorder, write_run_configuration
 from postgwas.modules.fine_mapping.logging_utils import detailed_file_logging

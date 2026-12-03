@@ -31,7 +31,6 @@ Everything numeric is a policy loaded from the canonical harmonisation YAML
 (see ``policies.py``, group ``effect``).
 """
 
-import math
 from itertools import combinations
 from typing import Any, Dict, Optional, Tuple
 

@@ -16,12 +16,7 @@ from postgwas.cli.compute import resolve_compute_args
 from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.modules.fine_mapping.defaults import (
     DEFAULT_BASES_PER_KILOBASE,
-    DEFAULT_BGEN_BITS,
-    DEFAULT_COVERAGE_TOLERANCE,
     DEFAULT_CREDIBLE_SET_COVERAGE,
-    DEFAULT_EXTERNAL_TOOL_THREADS,
-    DEFAULT_FALLBACK_MEMORY_GB,
-    DEFAULT_FINEMAP_RAM_PER_WORKER_GB,
     DEFAULT_FINEMAP_PIPELINE_STAGE_TOTAL,
     DEFAULT_GENOME_BUILD,
     DEFAULT_LD_CORRELATION_TOLERANCE,
@@ -31,7 +26,6 @@ from postgwas.modules.fine_mapping.defaults import (
     DEFAULT_LD_SYMMETRY_TOLERANCE,
     DEFAULT_MAX_MAF,
     DEFAULT_MIN_POSITION,
-    DEFAULT_PLINK_MEMORY_MB,
     DEFAULT_SCHEMA_INFERENCE_LENGTH,
     SUPPORTED_GENOME_BUILDS,
     get_finemap_defaults,

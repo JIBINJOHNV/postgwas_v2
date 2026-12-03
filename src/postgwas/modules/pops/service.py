@@ -1854,7 +1854,6 @@ def _magma_values(module, outcome, gene: str) -> dict[str, object]:
 def _integrated_result_data(paths, module, annotation, outcome, features) -> dict:
     """Build one full-union record per scored or input-target gene."""
     validated = _validated_predictions(paths, module, annotation, outcome, features)
-    predictions = validated["table"]
     gene_ids = validated["gene_ids"]
     scores = validated["scores"]
     targets = validated["targets"]

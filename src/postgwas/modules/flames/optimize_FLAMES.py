@@ -14,39 +14,6 @@ def add_into_single_df(list_of_dfs):
     return df
 
 def create_XY_train(df, filter=None, inclusion="all"):
-    train_features = [
-        "genes_in_locus",
-        "credset_size",
-        "genes_within_50kb",
-        "genes_within_100kb",
-        "genes_within_250kb",
-        "Highest_PIP",
-        "rel_MAGMA_Z",
-        "MAGMA_Z",
-    ]
-    best_predictors = [
-        "weighted_distance",
-        "TSS_distance",
-        "weighted_TSS_distance",
-        "VEP_max",
-        "CADD_sum",
-        "CLPP_GTEX_tissue_weighted_eQTL_sum",
-        "RoadmapEpi_sum",
-        "HACER_PRO-seq_GRO-seq_sum",
-        "Promoter_sum",
-        "F5_ep_sum",
-        "Jung_HiC_sum",
-        "GeneHancer_sum",
-        "EpiMap_sum",
-        "mean_CLPP_eQTL_eQTLCatalog_max",
-        "ABC_CRISPR_sum",
-        "ABC_EP_sum",
-        "max_CLPP_rQTL_eQTLCatalog_max",
-        "Javierre_HiC_sum",
-        "HACER_CAGE_max",
-        "CLPP_eQTLgen_sum",
-        "cicero_sum",
-    ]
     if filter != None:
         df = df[df["distance"] <= int(filter)]
     else:
@@ -101,11 +68,9 @@ def optimize_params(
     iterations,
 ):
     best_params = None
-    b2 = {}
     df["XGB_score"] = y_preds
     results = df.copy()
     f1_best = 0
-    fscores = {}
     for i in range(iterations):
         PoPS_combination = np.linspace(0, 1, iterations)[i]
         df = results.groupby("locus").apply(

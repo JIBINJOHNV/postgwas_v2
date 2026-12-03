@@ -431,7 +431,6 @@ def _validate_cojo_reference(
         )
     except (GctaCojoError, OSError, ValueError) as exc:
         raise LDClumpingError(str(exc)) from exc
-    reference_prefix = validated.prefix
     reference_files = validated.files
     bim_suffixes = [
         suffix for suffix in module.reference.required_extensions

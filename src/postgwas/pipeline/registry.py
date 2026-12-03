@@ -11,7 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Callable, Iterable, Literal
-import argparse
 
 from postgwas.core.errors import PipelinePlanningError
 

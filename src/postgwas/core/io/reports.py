@@ -350,6 +350,23 @@ def collect_html_reports(results: Mapping[str, Any] | None) -> list[dict[str, st
     return reports
 
 
+def render_html_path(value: Any) -> str:
+    """Render an escaped file link or the report placeholder for a missing path."""
+    if value is None or value == "":
+        return '<span class="muted">Not generated</span>'
+    path = Path(str(value)).expanduser()
+    try:
+        href = path.resolve().as_uri()
+    except (OSError, ValueError):
+        href = ""
+    label = escape(str(value))
+    if not href:
+        return '<span class="path">%s</span>' % label
+    return '<a class="path" href="%s">%s</a>' % (
+        escape(href, quote=True), label,
+    )
+
+
 def _atomic_text_path(destination: Path):
     destination.parent.mkdir(parents=True, exist_ok=True)
     return tempfile.NamedTemporaryFile(
@@ -461,6 +478,7 @@ def write_text_lines_report(lines: Sequence[Any], path: str | Path) -> Path:
 __all__ = [
     "read_static_report_content",
     "collect_html_reports",
+    "render_html_path",
     "write_delimited_report",
     "write_html_report",
     "write_json_report",

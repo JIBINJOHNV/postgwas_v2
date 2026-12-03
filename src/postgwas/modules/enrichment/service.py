@@ -7,8 +7,6 @@ from postgwas.modules.enrichment.providers.omnipath import run_omnipath_interact
 from postgwas.modules.enrichment.providers.toppgene import run_topgene_enrichment
 from postgwas.modules.enrichment.providers.stringdb import run_stringdb_analysis
 from postgwas.modules.enrichment.providers.dsigdb import run_dsigd_ora_webgestalt
-import rpy2.robjects as ro
-from rpy2.robjects import StrVector
 from pathlib import Path
 import traceback
 

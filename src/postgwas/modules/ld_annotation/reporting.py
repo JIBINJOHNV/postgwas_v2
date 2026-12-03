@@ -7,7 +7,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from postgwas.core.io.reports import write_delimited_report, write_html_report
+from postgwas.core.io.reports import render_html_path, write_delimited_report, write_html_report
 from postgwas.core.processes import run_checked_line_command
 from postgwas.core.ui.screen import screen_field, screen_line
 
@@ -274,23 +274,6 @@ def _html_cell(value: Any) -> str:
     return escape(_html_value(value))
 
 
-def _html_path(value: Any) -> str:
-    if value is None or value == "":
-        return '<span class="muted">Not generated</span>'
-    path = Path(str(value)).expanduser()
-    try:
-        href = path.resolve().as_uri()
-    except (OSError, ValueError):
-        href = ""
-    label = escape(str(value))
-    if not href:
-        return '<span class="path">%s</span>' % label
-    return '<a class="path" href="%s">%s</a>' % (
-        escape(href, quote=True),
-        label,
-    )
-
-
 def _html_table(
     headers: Sequence[str],
     rows: Sequence[Sequence[Any]],
@@ -306,7 +289,7 @@ def _html_table(
     for row in rows:
         cells = "".join(
             "<td>%s</td>"
-            % (_html_path(value) if column in paths else _html_cell(value))
+            % (render_html_path(value) if column in paths else _html_cell(value))
             for column, value in enumerate(row)
         )
         body_rows.append("<tr>%s</tr>" % cells)
@@ -332,7 +315,7 @@ def _html_key_value_table(
         '<tr><th scope="row">%s</th><td>%s</td></tr>'
         % (
             escape(label),
-            _html_path(value) if label in paths else _html_cell(value),
+            render_html_path(value) if label in paths else _html_cell(value),
         )
         for label, value in rows
     )
