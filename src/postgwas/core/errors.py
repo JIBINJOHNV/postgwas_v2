@@ -13,6 +13,10 @@ class MissingRequiredArgumentsError(ConfigurationError):
     """Resolved CLI and YAML settings omit one or more required values."""
 
 
+class StartupFailure(int):
+    """A reported CLI failure that occurred before scientific execution began."""
+
+
 class PipelinePlanningError(ConfigurationError):
     """The requested module graph cannot be constructed safely."""
 

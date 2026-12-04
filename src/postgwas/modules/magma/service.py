@@ -17,6 +17,7 @@ from postgwas.config import (
 from postgwas.config.cli_overrides import explicit_overrides
 from postgwas.core.checkpointing import (
     ExecutionCheckpoint,
+    NoOwnedCheckpointOutputs,
     decode_checkpoint_value,
     discover_input_files,
     software_identity,
@@ -953,6 +954,8 @@ def run_magma_direct(
                     declared_values=staging,
                     state={"error_type": type(exc).__name__, "message": str(exc)},
                 )
+            except NoOwnedCheckpointOutputs:
+                pass
             except BaseException as checkpoint_exc:
                 logger.error(
                     "MAGMA partial checkpoint failed: %s: %s"

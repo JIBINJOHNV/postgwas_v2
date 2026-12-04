@@ -1,6 +1,7 @@
 """Structural startup and immutable per-study preparation contracts."""
 import csv
 import json
+import re
 import subprocess
 import sys
 from argparse import Namespace
@@ -8,9 +9,11 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+import yaml
 
 from postgwas.config import load_configuration
-from postgwas.core.errors import ConfigurationError
+from postgwas.core.direct_execution import run_direct_with_checkpoint
+from postgwas.core.errors import ConfigurationError, StartupFailure
 from postgwas.core.paths import configured_output_path
 from postgwas.core.input_validation import InputValidationSession, capture_preflight_file_identities
 from postgwas.modules.harmonisation import cli, service, resource_preflight as resources
@@ -116,6 +119,161 @@ def test_unknown_public_dataset_id_stops_before_checkpoints(tmp_path, hidden):
     assert not (cfg.run.output_directory / cfg.run.resume_policy.checkpoint_directory).exists()
     assert not (metadata / cfg.modules.harmonisation.runtime.preflight_report_file).exists()
     assert not list(cfg.run.output_directory.rglob('*.vcf*'))
+
+
+@pytest.mark.parametrize('problem', ['missing_plugin', 'missing_binary', 'plugin_probe_failed'])
+@pytest.mark.parametrize('hidden', [False, True])
+def test_public_dependency_failure_is_reported_before_checkpoints(tmp_path, monkeypatch, problem, hidden):
+    cfg = config(tmp_path)
+    path = write_sheet(tmp_path / 'studies.csv', sheet(tmp_path))
+    bcftools = tmp_path / 'test tools' / 'bcftools'
+    bcftools.parent.mkdir()
+    if problem != 'missing_binary':
+        command = (
+            "printf 'fill-tags\\n'" if problem == 'missing_plugin'
+            else "printf 'plugin loader failed\\n' >&2; exit 1"
+        )
+        bcftools.write_text(f'#!/bin/sh\n{command}\n')
+        bcftools.chmod(0o755)
+    run_config = tmp_path / 'run.yaml'
+    run_config.write_text(yaml.safe_dump({
+        'modules': {'harmonisation': {}},
+        'resources': {'executables': {'bcftools': str(bcftools)}},
+    }))
+    monkeypatch.setenv('CONDA_PREFIX', str(tmp_path / 'active environment'))
+    monkeypatch.delenv('BCFTOOLS_PLUGINS', raising=False)
+    args = [
+        sys.executable, '-B', '-m', 'postgwas', 'harmonisation', '--sample-sheet', str(path),
+        '--run-config', str(run_config), '--resource-directory', str(cfg.resources.root),
+        '--output-directory', str(cfg.run.output_directory), '--validate',
+    ]
+    if hidden:
+        args.extend(['--hide-screen', '--overwrite'])
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
+    assert result.returncode == 2
+    reason = {
+        'missing_plugin': 'Required bcftools plugin(s) not available: liftover',
+        'missing_binary': 'bcftools executable does not exist or is empty',
+        'plugin_probe_failed': 'plugin loader failed',
+    }[problem]
+    output_root = cfg.run.output_directory
+    metadata = output_root / cfg.modules.harmonisation.runtime.top_metadata_directory
+    screen = (output_root / cfg.logging.screen_log_file).read_text()
+    canonical = (metadata / cfg.logging.filename).read_text()
+    canonical = re.sub(r'^\[[^\n]+\] RUN\s+', '', canonical, flags=re.MULTILINE)
+    for record in (screen, canonical):
+        message = ' '.join(record.split())
+        assert 'Startup dependency' in message
+        assert reason in message
+        compact = ''.join(message.split())
+        assert ''.join(str(bcftools.resolve()).split()) in compact
+        assert ''.join(str(tmp_path.resolve() / 'active environment').split()) in compact
+        assert 'Activate the PostGWAS environment' in message
+    if hidden:
+        assert result.stdout == result.stderr == ''
+    else:
+        assert 'Startup dependency' in result.stderr
+    assert 'Initial preflight' not in screen
+    assert 'Failed 1/1' in screen
+    assert not (output_root / cfg.run.resume_policy.checkpoint_directory).exists()
+    assert not list(output_root.rglob('*.vcf*'))
+
+
+@pytest.mark.parametrize('problem', ['missing_arguments', 'missing_sheet', 'missing_references', 'duplicate_input'])
+def test_public_startup_validation_preserves_diagnostics_without_checkpointing(tmp_path, problem):
+    cfg = config(tmp_path)
+    output = cfg.run.output_directory
+    metadata = output / cfg.modules.harmonisation.runtime.top_metadata_directory
+    args = [sys.executable, '-B', '-m', 'postgwas', 'harmonisation', '--output-directory', str(output)]
+    if problem != 'missing_arguments':
+        rows = sheet(tmp_path)
+        if problem == 'duplicate_input':
+            rows[1]['input_file'] = rows[0]['input_file']
+        path = tmp_path / 'studies.csv'
+        if problem != 'missing_sheet':
+            write_sheet(path, rows)
+        bcftools = tmp_path / 'bcftools'
+        bcftools.write_text("#!/bin/sh\nprintf 'liftover\\n'\n")
+        bcftools.chmod(0o755)
+        run_config = tmp_path / 'run.yaml'
+        run_config.write_text(yaml.safe_dump({
+            'modules': {'harmonisation': {'resource_preflight': {'chromosomes': ['22']}}},
+            'resources': {'executables': {'bcftools': str(bcftools)}},
+        }))
+        args.extend(['--sample-sheet', str(path), '--run-config', str(run_config),
+                     '--resource-directory', str(cfg.resources.root)])
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
+    assert result.returncode == 2
+    message = ' '.join(result.stderr.split())
+    assert 'Startup validation' in message
+    if problem == 'missing_arguments':
+        assert 'Required argument not provided: --sample-sheet' in message
+        assert 'Required argument not provided: --resource-directory' in message
+    elif problem == 'missing_sheet':
+        assert '--sample-sheet does not exist or is empty' in message
+        assert 'studies.csv' in message
+    else:
+        assert 'File ' in message and 'reference problems' in message
+        assert (metadata / cfg.modules.harmonisation.runtime.preflight_report_file).is_file()
+        if problem == 'duplicate_input':
+            assert 'Duplicate dataset or input identities' in message
+    assert 'Startup validation' in (metadata / cfg.logging.filename).read_text()
+    assert not (output / cfg.run.resume_policy.checkpoint_directory).exists()
+    assert not list(output.rglob('*.vcf*'))
+
+
+def test_preflight_reports_first_row_error_when_no_study_can_run(tmp_path, monkeypatch):
+    cfg = config(tmp_path)
+    rows = sheet(tmp_path)
+    for row in rows:
+        row['effect_type'] = 'ODDS_RATO'
+    path = write_sheet(tmp_path / 'studies.csv', rows)
+    monkeypatch.setattr(cli, 'preflight_configured_reference_scope', lambda *args, **kwargs: None)
+    run = Mock(side_effect=AssertionError('No eligible study should enter the engine'))
+    monkeypatch.setattr(cli, '_run_validated_rows', run)
+    with pytest.raises(cli.HarmonisationPreflightError, match='ODDS_RATO'):
+        cli.run_harmonisation(Namespace(sample_sheet=path), configuration=cfg, resolved_executables={})
+    run.assert_not_called()
+    assert len([item for item in report(cfg) if item['status'] == 'failed']) == len(rows)
+
+
+@pytest.mark.parametrize("failure", ["exit_code", "system_exit", "exception", "startup"])
+def test_direct_failure_without_scientific_outputs_does_not_fingerprint_inputs(tmp_path, monkeypatch, failure):
+    output = tmp_path / "results"
+    cfg = config(tmp_path)
+    source = tmp_path / "input.txt"
+    source.write_text("tracked input")
+    fingerprint = Mock(side_effect=AssertionError("Startup failure must not hash inputs"))
+    monkeypatch.setattr("postgwas.core.checkpointing.file_fingerprint", fingerprint)
+
+    def operation():
+        screen = output / cfg.logging.screen_log_file
+        audit = output / cfg.logging.file_validation.direct_report_file.format(command="manhattan")
+        diagnostics = [screen, audit, screen.parent / cfg.logging.filename]
+        if failure == "startup":
+            diagnostics.append(output / "module_preflight_report.txt")
+        for file in diagnostics:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("diagnostic output")
+        if failure == "system_exit":
+            raise SystemExit(2)
+        if failure == "exception":
+            raise RuntimeError("validation failed")
+        return StartupFailure(2) if failure == "startup" else 2
+
+    def invoke():
+        return run_direct_with_checkpoint(
+            operation, module_name="manhattan", public_command="manhattan",
+            arguments=("--vcf", str(source)), configuration=cfg, output_directory=output,
+        )
+
+    if failure in {"system_exit", "exception"}:
+        with pytest.raises(SystemExit if failure == "system_exit" else RuntimeError):
+            invoke()
+    else:
+        assert invoke() == 2
+    fingerprint.assert_not_called()
+    assert not (output / cfg.run.resume_policy.checkpoint_directory).exists()
 
 
 def test_all_schema_rows_and_independent_fields_are_reported(tmp_path):

@@ -14,6 +14,7 @@ from postgwas.config.loader import canonical_module_name
 from postgwas.core.checkpointing import (
     CheckpointAuditLogger,
     ExecutionCheckpoint,
+    NoOwnedCheckpointOutputs,
     checkpoint_content_configuration,
     checkpoint_content_namespace,
     checkpoint_namespace,
@@ -319,6 +320,8 @@ def execute_pipeline(
                                 "error": str(exc),
                             },
                         )
+                    except NoOwnedCheckpointOutputs:
+                        pass
                     except Exception as checkpoint_exc:
                         checkpoint_logger.record(
                             "FAILED",

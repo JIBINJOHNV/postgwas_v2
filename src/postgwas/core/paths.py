@@ -99,11 +99,18 @@ def resolve_executable(
     if candidate.parent != Path(".") or candidate.is_absolute():
         resolved = candidate.resolve()
         if not resolved.is_file() or resolved.stat().st_size <= 0:
-            raise error_type("%s does not exist or is empty: %s" % (label, resolved))
+            raise error_type(
+                "%s does not exist or is empty: %s. Check the configured executable path."
+                % (label, resolved)
+            )
         return str(resolved)
     resolved = shutil.which(str(value))
     if not resolved:
-        raise error_type("%s was not found: %s" % (label, value))
+        raise error_type(
+            "%s was not found: %s. Activate the environment containing this executable "
+            "or configure its full path."
+            % (label, value)
+        )
     return resolved
 
 

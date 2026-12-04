@@ -54,6 +54,8 @@ class ModuleSpec:
     direct_configuration_resolver: str | None = None
     # A discovery callback may report a preflight error and return its exit status.
     direct_input_discovery: str | None = None
+    # Startup validation returns resolved executables or a reported exit status.
+    direct_startup_validation: str | None = None
 
 
 def _options(*names: str) -> tuple[RequiredOption, ...]:
@@ -246,6 +248,7 @@ MODULES = (
         compact_file_validation=True,
         direct_configuration_resolver="postgwas.modules.harmonisation.cli:resolve_harmonisation_configuration",
         direct_input_discovery="postgwas.modules.harmonisation.cli:harmonisation_checkpoint_inputs",
+        direct_startup_validation="postgwas.modules.harmonisation.cli:validate_harmonisation_startup",
         pipeline_enabled=False,
         unavailable_reason="full-pipeline adapter is not implemented; use `postgwas harmonisation`",
     ),

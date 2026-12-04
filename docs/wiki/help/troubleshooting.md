@@ -10,6 +10,25 @@ container, run the command inside the built image. A working Python CLI does not
 prove external tools such as bcftools, PLINK, MAGMA, GCTA, FINEMAP, or R are on
 the executable path.
 
+## Harmonisation reports a startup dependency error
+
+Harmonisation checks required executables and the bcftools `liftover` plugin
+before checkpoint preparation. If the plugin is unavailable, the error names
+the selected bcftools executable, the active Conda prefix when available, and
+the current `BCFTOOLS_PLUGINS` setting. Use the executable and plugin from the
+same PostGWAS installation. Verify the selected executable with `command -v
+bcftools` and check for `liftover` with `bcftools plugin -l` in the analysis
+environment. The startup error is also written to the canonical log.
+
+## Harmonisation stops during startup validation
+
+If a required option or a shared reference is missing, the startup message
+identifies the failing option or the first reference problem. For batch-wide
+reference failures, the preflight report and canonical log retain the full
+details. A startup failure leaves the diagnostics available without creating a
+partial checkpoint. When a failure occurs after scientific outputs have been
+created, PostGWAS can still record an incomplete checkpoint for safe restart.
+
 ## Configuration is rejected
 
 Validate the same file used for execution:

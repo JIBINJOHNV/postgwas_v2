@@ -164,19 +164,26 @@ def require_binaries(
         for name, value in executables.items()
     }
     if plugins:
-        available = set(run_checked_command(
-            [found["bcftools"], "plugin", "-l"],
-            "Reading available bcftools plugins",
-            logger=logger,
-            error_type=MissingExecutableError,
-        ).split())
+        bcftools = found["bcftools"]
+        try:
+            available = set(run_checked_command(
+                [bcftools, "plugin", "-l"],
+                "Reading available bcftools plugins",
+                logger=logger,
+                error_type=MissingExecutableError,
+            ).split())
+        except (MissingExecutableError, OSError) as exc:
+            raise MissingExecutableError(
+                "Could not check required bcftools plugin(s) %s using %s. %s"
+                % (", ".join(plugins), bcftools, exc)
+            ) from exc
         missing_plugins = sorted(set(plugins) - available)
         if missing_plugins:
             message = (
-                "Required bcftools plugin(s) not available: %s. Install the plugins "
-                "for this bcftools build and set BCFTOOLS_PLUGINS when they are not "
-                "in its standard plugin directory."
-                % ", ".join(missing_plugins)
+                "Required bcftools plugin(s) not available: %s. The bcftools executable "
+                "at %s did not list them. Use plugins compatible with this build and set "
+                "BCFTOOLS_PLUGINS if they are outside its default search path."
+                % (", ".join(missing_plugins), bcftools)
             )
             if logger is not None:
                 logger.error(message)

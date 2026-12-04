@@ -174,12 +174,31 @@ def main():
                 f"{type(exc).__name__}: {exc}", console=console,
             )
             return 1
-        if (
-            spec.direct_checkpoint != "not_applicable"
-            and screen_settings is not None
+        has_run_settings = (
+            screen_settings is not None
             and screen_settings.configuration is not None
             and screen_settings.output_directory is not None
-        ):
+        )
+        checkpointed = has_run_settings and spec.direct_checkpoint == "orchestrated"
+        additional_inputs = None
+        if checkpointed and spec.direct_input_discovery is not None:
+            additional_inputs = resolve_reference(spec.direct_input_discovery)(
+                arguments, screen_settings.configuration,
+            )
+            if isinstance(additional_inputs, int):
+                return additional_inputs
+        if checkpointed and spec.direct_startup_validation is not None:
+            executables = resolve_reference(spec.direct_startup_validation)(
+                arguments, screen_settings.configuration,
+            )
+            if isinstance(executables, int):
+                return executables
+            if executables is not None:
+                entrypoint = partial(
+                    entrypoint, configuration=screen_settings.configuration,
+                    resolved_executables=executables,
+                )
+        if has_run_settings and spec.direct_checkpoint != "not_applicable":
             from postgwas.core.validation_reporting import run_with_file_validation
 
             entrypoint = partial(
@@ -188,22 +207,10 @@ def main():
                 output_directory=screen_settings.output_directory,
                 compact=spec.compact_file_validation,
             )
-        if (
-            spec.direct_checkpoint != "orchestrated"
-            or screen_settings is None
-            or screen_settings.configuration is None
-            or screen_settings.output_directory is None
-        ):
+        if not checkpointed:
             return entrypoint()
         from postgwas.core.direct_execution import run_direct_with_checkpoint
 
-        additional_inputs = None
-        if spec.direct_input_discovery is not None:
-            additional_inputs = resolve_reference(spec.direct_input_discovery)(
-                arguments, screen_settings.configuration,
-            )
-            if isinstance(additional_inputs, int):
-                return additional_inputs
         return run_direct_with_checkpoint(
             entrypoint,
             module_name=spec.name,

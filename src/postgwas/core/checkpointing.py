@@ -40,7 +40,7 @@ _RUN_CONTROL_OPTIONS = frozenset({"--resume", "--overwrite"})
 
 
 class NoOwnedCheckpointOutputs(RuntimeError):
-    """A successful legacy command exposed no safely attributable output files."""
+    """The operation produced no safely attributable checkpoint artifacts."""
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,6 @@ class CheckpointAuditLogger:
 
     def __init__(self, path: str | Path, *, console: Console | None = None):
         self.path = Path(path).expanduser().resolve()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.console = console or Console()
 
     def _write(self, marker: str, subject: str, values: Mapping[str, Any]) -> None:
@@ -66,6 +65,7 @@ class CheckpointAuditLogger:
             detail = " " + json.dumps(
                 dict(values), sort_keys=True, ensure_ascii=False, default=str,
             )
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write("[%s] %s %s%s\n" % (stamp, marker, subject, detail))
             handle.flush()
@@ -900,6 +900,7 @@ class ExecutionCheckpoint:
         *,
         declared_values: Any,
         include_modified: bool,
+        excluded_outputs: Sequence[Path],
     ) -> dict[str, dict[str, Any]]:
         after = _snapshot_files(self.artifact_root)
         owned = {
@@ -910,6 +911,7 @@ class ExecutionCheckpoint:
         owned.update(_declared_files(declared_values, self.artifact_root))
         owned.discard(self.manifest_path)
         owned.discard(self.logger_path)
+        owned.difference_update(excluded_outputs)
         return {
             str(path.relative_to(self.output_root)): _owned_fingerprint(path)
             for path in sorted(owned)
@@ -923,15 +925,17 @@ class ExecutionCheckpoint:
         declared_values: Any = None,
         state: Any = None,
         metrics: Mapping[str, Any] | None = None,
+        excluded_outputs: Sequence[Path] = (),
     ) -> Path:
         """Atomically record one completed or isolated partial execution."""
         outputs = self._output_fingerprints(
             declared_values=declared_values,
             include_modified=self.overwrite,
+            excluded_outputs=excluded_outputs,
         )
-        if status == "COMPLETED" and not outputs:
+        if not outputs:
             raise NoOwnedCheckpointOutputs(
-                "Cannot create a reusable checkpoint because no owned output "
+                "Cannot create a checkpoint because no owned output "
                 "files were identified below %s" % self.artifact_root
             )
         document = {

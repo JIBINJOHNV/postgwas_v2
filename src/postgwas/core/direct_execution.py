@@ -17,6 +17,7 @@ from postgwas.core.checkpointing import (
     discover_input_files,
     software_identity,
 )
+from postgwas.core.errors import StartupFailure
 from postgwas.core.paths import configured_output_path, validate_filename_component
 
 
@@ -55,17 +56,21 @@ def _record_partial(
     logger: CheckpointAuditLogger,
     command: str,
     error: BaseException | None,
+    diagnostics: Sequence[Path],
 ) -> None:
     if not checkpoint.should_record_partial:
         return
     try:
         checkpoint.write(
             status="PARTIAL",
+            excluded_outputs=diagnostics,
             metrics={
                 "error_type": type(error).__name__ if error is not None else "exit",
                 "error": str(error) if error is not None else "non-zero return code",
             },
         )
+    except NoOwnedCheckpointOutputs:
+        return
     except Exception as checkpoint_error:
         logger.record(
             "FAILED",
@@ -147,6 +152,14 @@ def run_direct_with_checkpoint(
     if decision.action == "resume":
         return 0
 
+    logging = configuration.logging
+    screen_log = configured_output_path(output_root, logging.screen_log_file)
+    diagnostics = (
+        screen_log,
+        configured_output_path(output_root, logging.filename),
+        configured_output_path(screen_log.parent, logging.filename),
+        configured_output_path(output_root, logging.file_validation.direct_report_file, command=public_command),
+    )
     try:
         result = operation()
     except SystemExit as exc:
@@ -156,10 +169,10 @@ def run_direct_with_checkpoint(
             except NoOwnedCheckpointOutputs as checkpoint_error:
                 logger.record("SKIP", public_command, reason=str(checkpoint_error))
         else:
-            _record_partial(checkpoint, logger, public_command, exc)
+            _record_partial(checkpoint, logger, public_command, exc, diagnostics)
         raise
     except BaseException as exc:
-        _record_partial(checkpoint, logger, public_command, exc)
+        _record_partial(checkpoint, logger, public_command, exc, diagnostics)
         raise
 
     failed = (
@@ -168,7 +181,8 @@ def run_direct_with_checkpoint(
         and result != 0
     )
     if failed:
-        _record_partial(checkpoint, logger, public_command, None)
+        if not isinstance(result, StartupFailure):
+            _record_partial(checkpoint, logger, public_command, None, diagnostics)
         return result
     try:
         checkpoint.write(

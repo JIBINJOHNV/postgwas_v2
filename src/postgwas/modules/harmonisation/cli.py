@@ -8,6 +8,7 @@ import gc
 import io
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -23,9 +24,10 @@ from postgwas.config import (
 )
 from postgwas.config.cli_overrides import explicit_overrides
 from postgwas.cli.compute import get_compute_parser
-from postgwas.core.errors import ConfigurationError
+from postgwas.core.errors import ConfigurationError, StartupFailure
 from postgwas.core.input_validation import record_file_validation
-from postgwas.core.paths import configured_output_path, validate_filename_component
+from postgwas.core.paths import configured_output_path, require_nonempty_file, validate_filename_component
+from postgwas.core.required_arguments import RequiredArgument, require_resolved_arguments
 from postgwas.core.screen_logging import screen_recording_active
 from postgwas.modules.harmonisation.sample_sheet import (
     HarmonisationSampleSheetRow,
@@ -33,7 +35,7 @@ from postgwas.modules.harmonisation.sample_sheet import (
     to_harmonisation_input,
 )
 from postgwas.modules.harmonisation.resource_paths import validate_external_resource_spec, matching_external_resource_files
-from postgwas.modules.harmonisation.resource_preflight import resource_preflight_file_paths
+from postgwas.modules.harmonisation.resource_preflight import ResourcePreflightError, resource_preflight_file_paths
 from postgwas.modules.harmonisation.policies import POLICIES, load_policies
 from postgwas.modules.harmonisation.allele_frequency import StudyAlleleFrequencyError
 from postgwas.modules.harmonisation.errors import SummaryStatisticsReadError
@@ -64,7 +66,7 @@ from postgwas.core.ui import (
     screen_field,
     screen_line,
 )
-from postgwas.modules.harmonisation.vcf_processing import require_binaries
+from postgwas.modules.harmonisation.vcf_processing import MissingExecutableError, require_binaries
 from postgwas.modules.harmonisation.shared.variant_columns import excluded_chromosome_labels
 
 
@@ -736,6 +738,59 @@ def harmonisation_executable_requirements(config) -> dict[str, str]:
         "python": executables.python,
         "tabix": executables.tabix,
     }
+
+
+def _resolve_harmonisation_executables(config) -> dict[str, str]:
+    return require_binaries(
+        harmonisation_executable_requirements(config),
+        plugins=(config.modules.harmonisation.vcf_processing.liftover_plugin,),
+    )
+
+
+def _require_harmonisation_inputs(args, configuration) -> None:
+    require_resolved_arguments((
+        RequiredArgument("--sample-sheet", None, getattr(args, "sample_sheet", None)),
+        RequiredArgument("--resource-directory", "resources.root", configuration.resources.root),
+    ))
+
+
+def validate_harmonisation_startup(arguments, configuration) -> dict[str, str] | int:
+    """Check entry inputs and resolve the actual commands before checkpointing."""
+    args = get_harmonisation_parser().parse_args(arguments)
+    source_files = (getattr(args, "sample_sheet", None), getattr(args, "run_config", None))
+    problems = []
+    try:
+        _require_harmonisation_inputs(args, configuration)
+    except ConfigurationError as exc:
+        problems.append(str(exc))
+    if source_files[0]:
+        try:
+            require_nonempty_file(source_files[0], "--sample-sheet", error_type=ConfigurationError)
+        except ConfigurationError as exc:
+            problems.insert(0, "Sample sheet %s. %s" % (Path(source_files[0]).name, exc))
+    if problems:
+        _assert_safe_reporting(configuration, (), source_files=source_files)
+        error = ConfigurationError("\n".join(problems))
+        return _report_configuration_error(args, configuration, error, label="Startup validation")
+    try:
+        return _resolve_harmonisation_executables(configuration)
+    except MissingExecutableError as exc:
+        error = ConfigurationError(
+            "%s. Active Conda prefix: %s. BCFTOOLS_PLUGINS: %s. "
+            "Activate the PostGWAS environment with the required tools, or check the "
+            "paths in resources.executables in your run configuration. "
+            "To verify the plugin, run bcftools plugin -l in the analysis environment."
+            % (str(exc).rstrip("."), os.environ.get("CONDA_PREFIX") or "unset",
+               os.environ.get("BCFTOOLS_PLUGINS") or "unset")
+        )
+        # Only the sheet is read here, to protect its declared inputs from log writes.
+        issues = []
+        try:
+            rows = load_harmonisation_sample_sheet(args.sample_sheet, issues=issues, validate_files=False)
+        except ConfigurationError:
+            rows = []
+        _assert_safe_reporting(configuration, rows, issues, source_files=source_files)
+        return _report_configuration_error(args, configuration, error, label="Startup dependency")
 
 
 def _engine_defaults(config, resolved_executables=None) -> dict[str, Any]:
@@ -2190,9 +2245,16 @@ def _preflight_rows(args, config, rows, issues, resolved_executables, *, unavail
             preflight_configured_reference_scope(defaults, config.resources.root, scope)
         except Exception as exc:
             reference_blocked = True
+            problem = str(exc)
+            brief = problem
+            if isinstance(exc, ResourcePreflightError) and exc.issues:
+                first = exc.issues[0]
+                brief = "%s. %s. File %s. See the preflight report for all %d reference problems." % (
+                    first["resource"], first["problem"], first["path"], len(exc.issues),
+                )
             records.append({
                 "row": None, "dataset_id": "", "input_file": str(config.resources.root),
-                "stage": "expected references", "status": "failed", "problem": str(exc),
+                "stage": "expected references", "status": "failed", "problem": problem, "brief": brief,
             })
         inventory_message = "Builds: %s; chromosomes: %s. %s" % (
             ", ".join(scope.builds), ", ".join(scope.chromosomes),
@@ -2200,7 +2262,8 @@ def _preflight_rows(args, config, rows, issues, resolved_executables, *, unavail
             else "Configured reference structures passed; no study build was inferred.",
         )
         _append_run_log(top_log, "ERROR" if reference_blocked else "INFO", inventory_message)
-        print(screen_field("error" if reference_blocked else "success", "Expected references", inventory_message, indent=4))
+        if not reference_blocked:
+            print(screen_field("success", "Expected references", inventory_message, indent=4))
     for row in rows:
         if row.dataset_id not in engine_inputs:
             continue
@@ -2253,18 +2316,23 @@ def _preflight_rows(args, config, rows, issues, resolved_executables, *, unavail
     writer.writerows({field: item.get(field, "") for field in writer.fieldnames} for item in records)
     _write_text(report_path, buffer.getvalue())
     _append_run_log(top_log, "ERROR" if failures else "INFO", summary)
-    print(screen_field("error" if failures else "success", "Initial preflight", summary, indent=4))
+    global_failures = [item for item in failures if item["row"] is None]
+    failed_ids = {item["dataset_id"] for item in failures}
+    eligible_ids = engine_inputs.keys() - failed_ids
+    startup_blocked = bool(global_failures or (failures and not eligible_ids))
+    if not startup_blocked:
+        print(screen_field("error" if failures else "success", "Initial preflight", summary, indent=4))
     if failures:
         for item in records:
             if item["status"] == "failed":
                 _append_run_log(top_log, "ERROR", "Row %s, dataset %s: %s" % (
                     item["row"], item["dataset_id"], item["problem"],
                 ))
-                if item["stage"] == "sample sheet":
+                if not startup_blocked and item["stage"] == "sample sheet":
                     print(screen_field(
                         "error", "Sample sheet", item["problem"], indent=4,
                     ))
-        if not any(item["row"] is None for item in failures):
+        if not startup_blocked:
             isolated = {}
             for item in failures:
                 identifier = item["dataset_id"]
@@ -2273,12 +2341,12 @@ def _preflight_rows(args, config, rows, issues, resolved_executables, *, unavail
                 else:
                     isolated[identifier]["problem"] += "; " + item["problem"]
             return isolated
-        global_problems = "; ".join(item["problem"] for item in failures
-                                    if item["row"] is None and item["stage"] != "expected references")
+        causes = global_failures or failures[:1]
+        startup_problems = "\n".join(item.get("brief", item["problem"]) for item in causes)
         raise HarmonisationPreflightError(
-            "Harmonisation preflight found %d error(s). No chromosome analysis was started. "
-            "All detected problems are in %s; dependent checks on failed rows remain blocked.%s"
-            % (len(failures), report_path, " Global errors: " + global_problems if global_problems else "")
+            "%s\nHarmonisation preflight found %d error(s). No chromosome analysis was started. "
+            "Full details: %s"
+            % (startup_problems, len(failures), report_path)
         )
 
 
@@ -2304,10 +2372,8 @@ def run_harmonisation(
     configuration=None,
     resolved_executables=None,
 ):
-    if not hasattr(args, "sample_sheet"):
-        raise ConfigurationError("--sample-sheet is required")
-
     config = configuration or _load_harmonisation_configuration(args)
+    _require_harmonisation_inputs(args, config)
     preflight_log = _top_run_log(config, config.run.output_directory)
     rows: list[HarmonisationSampleSheetRow] = []
     issues = []
@@ -2316,10 +2382,7 @@ def run_harmonisation(
         unavailable_tools = None
         if resolved_executables is None:
             try:
-                resolved_executables = require_binaries(
-                    harmonisation_executable_requirements(config),
-                    plugins=(config.modules.harmonisation.vcf_processing.liftover_plugin,),
-                )
+                resolved_executables = _resolve_harmonisation_executables(config)
             except Exception as exc:
                 unavailable_tools = str(exc)
         preflight_failures = _preflight_rows(
@@ -2337,31 +2400,33 @@ def run_harmonisation(
                 _append_run_log(preflight_log, "INFO", "Preflight-failure dataset summary: %s" % summary_path)
             except (RunSummaryError, ScreenReportError) as summary_exc:
                 _append_run_log(preflight_log, "ERROR", "Cannot save preflight failure reports: %s" % summary_exc)
+        if isinstance(exc, ConfigurationError) and not isinstance(exc, HarmonisationPreflightError):
+            raise HarmonisationPreflightError(str(exc)) from exc
         raise
     return _run_validated_rows(
         args, config, rows, resolved_executables=resolved_executables, preflight_failures=preflight_failures,
     )
 
 
-def _report_configuration_error(args, configuration, error):
+def _report_configuration_error(args, configuration, error, *, label="Configuration"):
     try:
         fallback = configuration or load_configuration()
         output = Path(getattr(args, "output_directory", fallback.run.output_directory))
         _append_run_log(
             _top_run_log(fallback, output),
             "ERROR",
-            "Configuration error: %s" % error,
+            "%s error: %s" % (label, error),
         )
     except Exception:
         pass
     print(screen_field(
-        "error", "Configuration", error,
+        "error", label, error,
         indent=4, label_width=18,
     ), file=sys.stderr)
     return 2
 
 
-def main() -> int:
+def main(*, configuration=None, resolved_executables=None) -> int:
     parser = argparse.ArgumentParser(
         prog="postgwas harmonisation",
         usage="postgwas harmonisation --sample-sheet PATH [options]",
@@ -2446,10 +2511,9 @@ def main() -> int:
         parser.print_help()
         return 0
     args = parser.parse_args()
-    configuration = None
     try:
-        configuration = _load_harmonisation_configuration(args)
-        run_harmonisation(args, configuration=configuration)
+        configuration = configuration or _load_harmonisation_configuration(args)
+        run_harmonisation(args, configuration=configuration, resolved_executables=resolved_executables)
     except KeyboardInterrupt:
         try:
             fallback = configuration or load_configuration()
@@ -2468,6 +2532,8 @@ def main() -> int:
             indent=4, label_width=18,
         ), file=sys.stderr)
         return 130
+    except HarmonisationPreflightError as exc:
+        return StartupFailure(_report_configuration_error(args, configuration, exc, label="Startup validation"))
     except (ConfigurationError, ConfigError) as exc:
         return _report_configuration_error(args, configuration, exc)
     except Exception as exc:
