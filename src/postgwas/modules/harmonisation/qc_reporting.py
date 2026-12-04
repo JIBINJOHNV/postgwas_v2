@@ -5,11 +5,18 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from postgwas.core.ui.screen import screen_line, screen_summary_card
+from postgwas.core.ui.screen import (
+    screen_line,
+    screen_summary_card,
+    terminal_presentation,
+    terminal_settings,
+)
 from postgwas.modules.qc_summary.reporting import (
     format_metric_count,
     format_metric_percent,
     metric_available,
+    qc_passed_metric_fields,
+    qc_report_file_fields,
     qc_summary_lines,
 )
 from .strand import (
@@ -268,6 +275,7 @@ def harmonisation_qc_summary_lines(
         assessment,
         pre_vcf=pre_vcf,
         title="Harmonisation quality-control summary",
+        consolidated_outcome=True,
     )
 
 
@@ -284,11 +292,12 @@ def harmonisation_qc_takeaway_lines(
     final_status: str,
     reference_source: str | None = None,
     reference_population: str | None = None,
+    dataset_id: str | None = None,
 ) -> list[str]:
-    """Render six compact QC cards using only previously calculated results."""
+    """Render one outcome using the saved harmonisation and virtual QC metrics."""
     raw = assessment["raw"]
     passed = assessment["qc_passed"]
-    lines = [screen_line("decision", "Final QC takeaways", indent=4)]
+    lines = [screen_line("decision", "5. Final QC and dataset outcome", indent=4)]
 
     def add_card(
         kind: str,
@@ -296,84 +305,136 @@ def harmonisation_qc_takeaway_lines(
         details: list[tuple[str, str, str]],
     ) -> None:
         """Append one shared summary card and its supporting evidence."""
-        lines.extend(screen_summary_card(kind, title, details))
+        with terminal_presentation(terminal_settings()):
+            lines.extend(screen_summary_card(kind, title, details))
 
-    input_rows = pre_vcf.get("total_variant_infile")
-    rows_read = pre_vcf.get("total_variant_read")
-    excluded_chromosomes = pre_vcf.get("total_variant_removed_excluded_chromosomes")
     sent = pre_vcf.get("total_variant_in_vcf_input")
     final_records = raw.get("num_records")
     total_snps = raw.get("num_snps")
     total_non_snps = raw.get("num_non_snps")
     passed_snps = passed.get("num_snps")
-    failed_snps = (
-        max(int(total_snps) - int(passed_snps), 0)
-        if metric_available(total_snps) and metric_available(passed_snps)
-        else None
-    )
+    passed_records = passed.get("num_records")
+    failed_records = assessment.get("excluded_total")
+    accounting_balanced = bool(assessment.get("accounting_balanced"))
     variant_balanced = (
-        all(
-            metric_available(value)
-            for value in (sent, final_records, total_snps, passed_snps)
-        )
+        metric_available(sent) and metric_available(final_records)
         and int(sent) == int(final_records)
-        and 0 <= int(passed_snps) <= int(total_snps)
-        and bool(assessment.get("accounting_balanced", False))
+    )
+    merged_build = assessment.get("genome_build") or ""
+    merged_vcf_label = "Records in merged %s VCF" % merged_build if merged_build else (
+        "Records in merged VCF"
     )
     add_card(
         "success" if variant_balanced else "warning",
-        "Variant flow",
+        "GWAS input and VCF creation",
         [
-            (
-                "info",
-                "Input / read",
-                "%s / %s variants"
-                % (format_metric_count(input_rows), format_metric_count(rows_read)),
-            ),
-            (
-                "info",
-                "VCF creation",
-                "%s variants used → %s variants in final VCF"
-                % (format_metric_count(sent), format_metric_count(final_records)),
-            ),
-            *(
-                [("loss", "User-excluded chromosomes", format_metric_count(excluded_chromosomes))]
-                if metric_available(excluded_chromosomes) else []
-            ),
-            (
-                "genetic",
-                "VCF content",
-                "%s SNPs · %s indels / other variants"
-                % (
-                    format_metric_count(total_snps),
-                    format_metric_count(total_non_snps),
-                ),
-            ),
-            (
-                "analysis",
-                "QC passed",
-                "%s / %s SNPs passed all %s active rules (%s)"
-                % (
-                    format_metric_count(passed_snps),
-                    format_metric_count(total_snps),
-                    format_metric_count(assessment.get("active_rule_count")),
-                    format_metric_percent(passed_snps, total_snps),
-                ),
-            ),
-            (
-                (
-                    "warning"
-                    if metric_available(failed_snps) and int(failed_snps)
-                    else "success"
-                ),
-                "QC failed",
-                "%s SNPs failed ≥1 active rule (%s)"
-                % (
-                    format_metric_count(failed_snps),
-                    format_metric_percent(failed_snps, total_snps),
-                ),
-            ),
+            ("count", "GWAS input data rows", format_metric_count(
+                pre_vcf.get("total_variant_infile"),
+            )),
+            ("count", "GWAS rows parsed", format_metric_count(
+                pre_vcf.get("total_variant_read"),
+            )),
+            ("count", "GWAS rows exported for conversion", format_metric_count(sent)),
+            ("count", merged_vcf_label, format_metric_count(final_records)),
+            ("genetic", "Merged VCF variant types", "%s SNPs · %s indels / other variants" % (
+                format_metric_count(total_snps), format_metric_count(total_non_snps),
+            )),
         ],
+    )
+
+    reconciliation = dataset_summary.get("reconciliation") or {}
+    rejected_rows = dataset_summary.get("rejected_variants_rows")
+    reconciled = reconciliation.get("balanced") is True
+    reconciliation_complete = reconciliation.get("complete") is True
+    if reconciled and reconciliation_complete:
+        accounting_text = "Every parsed row was accounted for"
+    elif reconciled and reconciliation.get("complete") is False:
+        accounting_text = "%s parsed rows left unprocessed after chromosome failure" % (
+            format_metric_count(reconciliation.get("unprocessed_failed_chromosome_rows"))
+        )
+    else:
+        accounting_text = "Parsed-row accounting is unavailable or did not reconcile"
+    removals_ok = (
+        reconciled and reconciliation_complete
+        and metric_available(rejected_rows)
+        and dataset_summary.get("rejected_variants_file") is not None
+    )
+    add_card(
+        "success" if removals_ok else "warning",
+        "Harmonisation removals and accounting",
+        [
+            ("loss", "Rows excluded by chromosome selection", format_metric_count(
+                pre_vcf.get("total_variant_removed_excluded_chromosomes"),
+            )),
+            ("loss", "Variants rejected", "%s · reasons in the rejection report" % (
+                format_metric_count(rejected_rows)
+            ) if dataset_summary.get("rejected_variants_file") else (
+                format_metric_count(rejected_rows)
+            )),
+            ("loss", "Invalid effect / SE removals", format_metric_count(
+                pre_vcf.get("total_variant_with_invalid_beta_se"),
+            )),
+            ("success" if removals_ok else "warning", "Parsed-row accounting", accounting_text),
+        ],
+    )
+
+    def with_percentage(count: Any, total: Any) -> str:
+        return "%s (%s)" % (
+            format_metric_count(count), format_metric_percent(count, total),
+        )
+
+    virtual_details = [
+        ("info", "Pass criteria", "Pass every one of the %s active QC rules" % (
+            format_metric_count(assessment.get("active_rule_count"))
+        )),
+        ("success", "Records passing virtual QC", with_percentage(passed_records, final_records)),
+        (
+            "loss" if failed_records else "success",
+            "Records failing virtual QC",
+            with_percentage(failed_records, final_records),
+        ),
+    ]
+    if metric_available(total_non_snps) and total_non_snps > 0 and all(
+        metric_available(value) for value in (total_snps, passed_snps)
+    ):
+        virtual_details.append((
+            "analysis", "SNP-only virtual QC",
+            "%s passed; %s failed (percentages among SNPs)" % (
+                with_percentage(passed_snps, total_snps),
+                with_percentage(total_snps - passed_snps, total_snps),
+            ),
+        ))
+    if metric_available(failed_records) and failed_records > 0:
+        exclusive_rules = [
+            rule["label"] for rule in assessment.get("rules", [])
+            if rule["unique_only_raw"] == failed_records
+        ]
+        if len(exclusive_rules) == 1:
+            virtual_details.append((
+                "loss", "Failure reason", "%s accounted for all failures" % exclusive_rules[0],
+            ))
+        virtual_details.append((
+            "analysis", "Failure overlap", "%s failed one rule · %s failed multiple rules" % (
+                format_metric_count(assessment.get("unique_rule_only_total")),
+                format_metric_count(assessment.get("overlap_variants")),
+            ),
+        ))
+    virtual_details.extend([
+        (
+            "success" if accounting_balanced else "warning",
+            "Virtual QC accounting",
+            "Pass and fail counts account for every merged VCF record"
+            if accounting_balanced else "Pass and fail counts did not reconcile",
+        ),
+        (
+            "info", "Delivered merged VCF",
+            "Virtual QC is report-only. The merged VCF retains all assessed records.",
+        ),
+    ])
+    add_card(
+        "success" if accounting_balanced else "warning",
+        "Virtual QC of the merged VCF",
+        virtual_details,
     )
 
     genome_build = str(
@@ -542,7 +603,7 @@ def harmonisation_qc_takeaway_lines(
             if build_resolved and orientation_status == "success"
             else "warning"
         ),
-        "Reference alignment",
+        "Genome build and strand alignment",
         alignment_details,
     )
 
@@ -552,53 +613,50 @@ def harmonisation_qc_takeaway_lines(
     closest_population = population_frequency.get("closest_population")
     selected_check = population_frequency.get("selected_population_check") or {}
     selected_population = (
-        selected_check.get("normalized_population")
-        or assessment.get("external_af_name")
-        or "unavailable"
+        assessment.get("external_af_name") or selected_check.get("selected_column")
     )
     selected_status = selected_check.get("status")
-    if closest_population:
-        if selected_status == "match":
-            population_text = (
-                "%s identified as closest population and selected as reference"
-                % closest_population
-            )
-        elif selected_status == "mismatch":
-            population_text = (
-                "%s identified as closest population, but %s selected as reference"
-                % (closest_population, selected_population)
-            )
-        elif selected_status:
-            population_text = (
-                "%s identified as closest population; selected %s not comparable"
-                % (closest_population, selected_population)
-            )
-        else:
-            population_text = "%s identified as closest population" % closest_population
-    else:
-        population_text = "Closest population inconclusive"
-
+    best_population_text = str(closest_population or (
+        "Disabled" if population_frequency.get("status") == "disabled" else "Inconclusive"
+    ))
+    if not closest_population and population_frequency.get("decision_reason"):
+        best_population_text += " · %s" % population_frequency["decision_reason"]
+    selected_text = str(selected_population or "Unavailable")
+    selected_notes = {
+        "mismatch": "differs from the best match",
+        "not_comparable": "outside the population comparison",
+    }
+    if selected_status in selected_notes:
+        selected_text += " · %s" % selected_notes[selected_status]
+    population_metrics = population_frequency.get("populations") or {}
+    ranked = sorted(
+        population_metrics,
+        key=lambda population: (
+            float(population_metrics[population]["pearson_correlation"])
+            if metric_available(population_metrics[population].get("pearson_correlation"))
+            else -math.inf
+        ),
+        reverse=True,
+    )
+    population_comparison = " · ".join(
+        "%s r=%.4f" % (population, population_metrics[population]["pearson_correlation"])
+        if metric_available(population_metrics[population].get("pearson_correlation"))
+        else "%s unavailable" % population
+        for population in ranked
+    )
     filename_checks = population_frequency.get("external_file_checks") or []
-    if filename_checks:
-        filename_matches = sum(
-            check.get("status") == "match" for check in filename_checks
-        )
-        filename_mismatches = sum(
-            check.get("status") in {"mismatch", "ambiguous"}
-            for check in filename_checks
-        )
-        filename_unresolved = len(filename_checks) - filename_matches - filename_mismatches
-        population_text += " · filenames: %s match, %s mismatch, %s unresolved" % (
-            format_metric_count(filename_matches),
-            format_metric_count(filename_mismatches),
-            format_metric_count(filename_unresolved),
-        )
+    filename_matches = sum(check.get("status") == "match" for check in filename_checks)
+    filename_mismatches = sum(
+        check.get("status") in {"mismatch", "ambiguous"} for check in filename_checks
+    )
+    filename_unresolved = len(filename_checks) - filename_matches - filename_mismatches
 
     comparable = raw.get("af_comparable")
     mismatched = raw.get("af_difference_above_cutoff")
     concordant = (
-        max(int(comparable) - int(mismatched), 0)
+        int(comparable) - int(mismatched)
         if metric_available(comparable) and metric_available(mismatched)
+        and 0 <= int(mismatched) <= int(comparable)
         else None
     )
     study_missing = raw.get("study_af_missing")
@@ -607,11 +665,8 @@ def harmonisation_qc_takeaway_lines(
     frequency_warning = (
         frequency_type == "unresolved"
         or closest_population is None
-        or selected_status == "mismatch"
-        or any(
-            check.get("status") in {"mismatch", "ambiguous"}
-            for check in filename_checks
-        )
+        or selected_status in selected_notes
+        or filename_mismatches
         or any(
             not metric_available(value) or int(value) != 0
             for value in (mismatched, study_missing, reference_missing)
@@ -619,34 +674,47 @@ def harmonisation_qc_takeaway_lines(
     )
     add_card(
         "warning" if frequency_warning else "success",
-        "Allele frequency",
+        "Allele frequency in the merged VCF",
         [
             ("genetic", "Study frequency", frequency_type.capitalize()),
-            ("decision", "Population", population_text),
+            ("decision", "Best-matching population", best_population_text),
+            ("info", "Configured QC reference population", selected_text),
+            *([
+                ("analysis", "Population comparison (Pearson r)", population_comparison),
+                ("count", "Variants used to rank populations", format_metric_count(
+                    population_frequency.get("comparable_variants"),
+                )),
+            ] if ranked else []),
+            *([(
+                "warning" if filename_mismatches else "info",
+                "Population labels in reference filenames",
+                "%s match, %s mismatch, %s unresolved" % (
+                    format_metric_count(filename_matches),
+                    format_metric_count(filename_mismatches),
+                    format_metric_count(filename_unresolved),
+                ),
+            )] if filename_checks else []),
             (
                 "analysis",
-                "Reference AF",
-                "%s / %s concordant (%s) · %s mismatched (%s)"
-                % (
+                "Match to configured QC reference",
+                "%s / %s (%s) with |AF difference| ≤ %s" % (
                     format_metric_count(concordant),
                     format_metric_count(comparable),
                     format_metric_percent(concordant, comparable, 4),
+                    "%g" % float(cutoff) if metric_available(cutoff) else "unavailable",
+                ),
+            ),
+            (
+                "warning" if mismatched else "info",
+                "Above AF difference cutoff",
+                "%s (%s)" % (
                     format_metric_count(mismatched),
                     format_metric_percent(mismatched, comparable, 4),
                 ),
             ),
-            (
-                "info",
-                "AF check",
-                "%s missing study AF · %s missing reference AF · "
-                "|AF difference| ≤ %s"
-                % (
-                    format_metric_count(study_missing),
-                    format_metric_count(reference_missing),
-                    "unavailable"
-                    if not metric_available(cutoff) else "%g" % float(cutoff),
-                ),
-            ),
+            ("info", "Missing AF", "%s study · %s configured reference" % (
+                format_metric_count(study_missing), format_metric_count(reference_missing),
+            )),
         ],
     )
 
@@ -668,26 +736,9 @@ def harmonisation_qc_takeaway_lines(
         return "%s · source %s" % (value, source)
 
     effect_text = effect_scale_description(effect_type)
-    invalid_effects = pre_vcf.get("total_variant_with_invalid_beta_se")
-    missing_neff = passed.get("effective_sample_size_missing_or_invalid")
-    missing_info = passed.get("format_si_missing")
-    neff_outliers = passed.get("effective_sample_size_above_outlier_threshold")
-    low_neff = passed.get("effective_sample_size_below_minimum_threshold")
-    low_neff_threshold = passed.get("effective_sample_size_minimum_threshold")
-    low_neff_threshold_text = (
-        "unavailable"
-        if not metric_available(low_neff_threshold)
-        else "{:,.2f}".format(float(low_neff_threshold))
-    )
-    statistical_warning = any(
-        not metric_available(value) or int(value) != 0
-        for value in (
-            invalid_effects, missing_neff, missing_info, low_neff,
-        )
-    ) or effect_type not in {"beta", "odds_ratio"}
     add_card(
-        "warning" if statistical_warning else "success",
-        "Statistical quality",
+        "success" if effect_type in {"beta", "odds_ratio"} else "warning",
+        "Association statistics",
         [
             (
                 "analysis", "Effect type",
@@ -698,96 +749,16 @@ def harmonisation_qc_takeaway_lines(
                 decision_text(pvalue_type, pvalue_source, pvalue_detected),
             ),
             ("analysis", "Effect scale", effect_text),
-            (
-                "analysis",
-                "Pre-VCF",
-                "%s invalid effect-statistic removals"
-                % format_metric_count(invalid_effects),
-            ),
-            (
-                "analysis",
-                "QC-passed variants",
-                "%s missing/invalid Neff · %s missing imputation score · "
-                "%s low Neff below %s (%s of usable) · %s informational "
-                "upper-tail diagnostic"
-                % (
-                    format_metric_count(missing_neff),
-                    format_metric_count(missing_info),
-                    format_metric_count(low_neff),
-                    low_neff_threshold_text,
-                    format_metric_percent(
-                        low_neff,
-                        passed.get("effective_sample_size_available"),
-                    ),
-                    format_metric_count(neff_outliers),
-                ),
-            ),
         ],
     )
 
-    reconciliation = dataset_summary.get("reconciliation") or {}
-    rejected_rows = dataset_summary.get("rejected_variants_rows")
-    rejection_file = dataset_summary.get("rejected_variants_file")
-    reconciled = reconciliation.get("balanced") is True
-    reconciliation_complete = reconciliation.get("complete") is True
-    unprocessed_rows = reconciliation.get(
-        "unprocessed_failed_chromosome_rows"
+    diagnostic_fields = qc_passed_metric_fields(
+        assessment, include_variant_types=total_non_snps != 0,
     )
-    accounting_balanced = bool(assessment.get("accounting_balanced", False))
-    provenance_complete = (
-        rejection_file is not None
-        and metric_available(rejected_rows)
-        and reconciled
-        and reconciliation_complete
-        and accounting_balanced
-    )
-    if reconciled and reconciliation_complete and accounting_balanced:
-        accounting_text = (
-            "Every parsed variant reached a terminal bucket and all "
-            "chromosomes completed"
-        )
-        accounting_icon = "success"
-    elif reconciled and reconciliation.get("complete") is False:
-        accounting_text = (
-            "%s parsed variants were explicitly unprocessed because a "
-            "chromosome failed"
-            % format_metric_count(unprocessed_rows)
-        )
-        accounting_icon = "warning"
-    elif reconciled:
-        accounting_text = (
-            "Harmonisation rows reconciled, but merged-VCF QC accounting "
-            "did not reconcile"
-        )
-        accounting_icon = "warning"
-    else:
-        accounting_text = "End-to-end variant accounting is unavailable"
-        accounting_icon = "warning"
     add_card(
-        "success" if provenance_complete else "warning",
-        "Audit trail",
-        [
-            (
-                "loss",
-                "Harmonisation",
-                "%s variants removed with reasons recorded"
-                % format_metric_count(rejected_rows),
-            ),
-            (
-                "analysis",
-                "QC assessment",
-                "%s merged-VCF variants failed ≥1 of %s active rules"
-                % (
-                    format_metric_count(assessment.get("excluded_total")),
-                    format_metric_count(assessment.get("active_rule_count")),
-                ),
-            ),
-            (
-                accounting_icon,
-                "Accounting",
-                accounting_text,
-            ),
-        ],
+        "warning" if any(kind == "warning" for kind, _, _ in diagnostic_fields) else "analysis",
+        "Diagnostics for records that passed virtual QC",
+        diagnostic_fields,
     )
 
     completed = list(dataset_summary.get("completed") or [])
@@ -812,8 +783,9 @@ def harmonisation_qc_takeaway_lines(
     )
     add_card(
         "success" if integrity_ok else "warning",
-        "VCF integrity",
+        "Output integrity",
         [
+            *([("info", "Dataset", dataset_id)] if dataset_id else []),
             (
                 "genetic",
                 "Chromosomes",
@@ -839,4 +811,7 @@ def harmonisation_qc_takeaway_lines(
             ),
         ],
     )
+    report_fields = qc_report_file_fields(assessment)
+    if report_fields:
+        add_card("info", "Reports", report_fields)
     return lines

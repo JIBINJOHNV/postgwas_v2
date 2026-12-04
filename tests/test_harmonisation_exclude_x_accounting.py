@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import polars as pl
 import pytest
+from rich.cells import cell_len
 
 from postgwas.config import load_configuration
 from postgwas.core.pipeline_logging import PipelineLogger
@@ -70,32 +71,90 @@ def test_html_cards_and_fallback_qc_preserve_recorded_exclusion_count():
     assert counts == original
 
 
-def test_final_terminal_views_show_explicit_exclusion_once_per_view(tmp_path):
+@pytest.mark.parametrize("columns", [72, 120])
+def test_final_qc_reports_stage_counts_and_configured_af_match_once(
+    tmp_path, monkeypatch, columns,
+):
+    monkeypatch.setenv("COLUMNS", str(columns))
     table = tmp_path / "vcf_records.tsv"
     table.write_text(
         "CHROM\tPOS\tREF\tALT\tINFO_AF\tINFO_EXTERNAL_AF\t"
         "FORMAT_AF\tFORMAT_SI\tFORMAT_LP\tFORMAT_NEF\n"
         "1\t100\tA\tG\t0.2\t0.21\t0.2\t0.9\t8\t100\n"
-        "1\t101\tC\tT\t0.3\t0.31\t0.3\t0.9\t8\t100\n"
+        "1\t101\tC\tT\t0.3\t0.65\t0.3\t0.9\t8\t100\n"
+        "1\t102\tC\tCT\t0.3\t.\t0.3\t0.9\t8\t100\n"
     )
     configuration = load_configuration().modules.qc_summary
     assessment = assess_variant_table(
-        table, configuration, "GRCh37", configuration.reference_af_column,
+        table, configuration, "GRCh37", "SAS",
         configuration.vcf_fields.model_dump(),
         delimiter=configuration.table.delimiter,
         null_values=configuration.table.null_values,
     )
     assessment["raw_vcf"] = str(tmp_path / "study.vcf.gz")
-    counts = _counts()
-    detailed = "\n".join(harmonisation_qc_summary_lines(counts, assessment))
-    takeaways = "\n".join(harmonisation_qc_takeaway_lines(
+    assessment["genome_build"] = "GRCh37"
+    report = "example_" + "long_" * 16 + "assessment.json"
+    assessment["reports"] = {"json": str(tmp_path / report)}
+    original = deepcopy(assessment)
+    counts = dict(_counts(), total_variant_in_vcf_input=3)
+    detailed = harmonisation_qc_summary_lines(counts, assessment)
+    outcome = harmonisation_qc_takeaway_lines(
         counts, assessment, genome_build_info={}, study_decisions={},
-        population_frequency={}, dataset_summary={}, merge_summary={},
-        primary_outputs={}, final_status="OK",
-    ))
-    assert detailed.count("User-excluded chromosomes") == 1
-    assert takeaways.count("User-excluded chromosomes") == 1
-    assert "2" in next(line for line in takeaways.splitlines() if "User-excluded" in line)
+        population_frequency={
+            "closest_population": "EUR",
+            "comparable_variants": 2,
+            "populations": {
+                "SAS": {"pearson_correlation": 0.79},
+                "EUR": {"pearson_correlation": 0.99},
+                "AFR": {"pearson_correlation": None},
+            },
+            "selected_population_check": {"status": "mismatch", "selected_column": "SAS"},
+        },
+        dataset_summary={
+            "reconciliation": {
+                "balanced": True, "complete": False,
+                "unprocessed_failed_chromosome_rows": 4,
+            },
+            "completed": ["1"], "failed": ["2"],
+        },
+        merge_summary={"merge_status": "OK"},
+        primary_outputs={"GRCh37": "study.vcf.gz"}, final_status="PARTIAL",
+    )
+    full_text = " ".join(" ".join(detailed + outcome).split())
+    for label in (
+        "GWAS input data rows", "GWAS rows parsed", "GWAS rows exported for conversion",
+        "Records in merged GRCh37 VCF", "Rows excluded by chromosome selection",
+        "Records passing virtual QC", "Records failing virtual QC", "Delivered merged VCF",
+        "Configured QC reference population", "Match to configured QC reference",
+        "Assessment JSON",
+        "FORMAT/NEF upper-tail diagnostic count",
+    ):
+        assert full_text.count(label) == 1
+    assert "Rows excluded by chromosome selection : 2" in full_text
+    assert "Final virtual QC assessment" not in full_text
+    assert "Final QC takeaways" not in full_text
+    assert "Best-matching population : EUR" in full_text
+    assert "Configured QC reference population : SAS · differs from the best match" in full_text
+    assert "EUR r=0.9900 · SAS r=0.7900 · AFR unavailable" in full_text
+    assert "1 / 2 (50.0000%) with |AF difference| ≤ 0.2" in full_text
+    assert "Records passing virtual QC : 1 (33.33%)" in full_text
+    assert "Records failing virtual QC : 2 (66.67%)" in full_text
+    assert "SNP-only virtual QC : 1 (50.00%) passed; 1 (50.00%) failed" in full_text
+    assert "4 parsed rows left unprocessed after chromosome failure" in full_text
+    assert "dataset status PARTIAL" in full_text
+
+    separators = {
+        cell_len(line.split(" : ", 1)[0]) for line in outcome if " : " in line
+    }
+    assert len(separators) == 1
+    value_column = separators.pop() + len(" : ")
+    index = next(index for index, line in enumerate(outcome) if "Assessment JSON" in line)
+    assert outcome[index + 1].startswith(" " * value_column)
+    assert "".join(line[value_column:] for line in outcome[index + 1:]) == (
+        report[len(outcome[index].split(" : ")[1]):]
+    )
+    assert all(cell_len(line) <= columns for line in outcome)
+    assert assessment == original
 
 
 @pytest.mark.parametrize("enabled,expected", [

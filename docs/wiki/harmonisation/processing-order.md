@@ -1070,8 +1070,8 @@ These five steps run once after chromosome processing.
 
 5. **Post-merge step 5 — Finish the dataset.** Validate all required merged
    VCFs, indexes, chromosome status, and merge status. Write detailed QC, the
-   final QC takeaways, combined log, elapsed time, output paths, and terminal
-   manifest status. For an `OK` run, remove the raw merged GWAS-to-VCF adapter
+   final QC and dataset outcome, combined log, elapsed time, output paths,
+   and terminal manifest status. For an `OK` run, remove the raw merged GWAS-to-VCF adapter
    VCF and its exact index by default; `--keep_gwas2vcf_intermediate` or
    `vcf.keep_gwas2vcf_intermediate: true` retains and returns it. The two
    annotated build-specific VCFs are never affected. If finalization stops
@@ -1085,9 +1085,17 @@ In the final QC display:
 - ⚠️ means the section contains something the user should inspect; and
 - ❌ means a required operation failed.
 
-For example, the allele-frequency card shows ⚠️ when even a small number of
-variants are discordant or missing reference AF. That warning does not by
-itself mean the complete dataset failed.
+The outcome reports input rows, parsed rows, rows exported for conversion,
+and merged VCF records separately. Virtual QC counts use the merged VCF
+as the denominator. If the VCF includes non-SNPs, a separate SNP-only
+line shows the percentages among SNPs.
+
+The allele-frequency section ranks reference populations by Pearson correlation
+using the records with complete AF values across the panels being ranked. It
+also shows the configured QC reference and its agreement rate. That rate is the
+percentage of comparable study/reference AF pairs whose absolute difference
+is at or below the reported cutoff. A reference can have discordant or missing
+AF values even when the dataset completes successfully.
 
 ## Stage 6 — Optional input-to-VCF validation
 

@@ -538,24 +538,12 @@ def _record_info_score_decision(decision, *destinations):
 
 
 def _population_frequency_block(result):
-    """Render the raw merged-VCF frequency comparison without hiding missingness."""
-    lines = [screen_line("genetic", "Population-frequency similarity", indent=4)]
-    status = str(result.get("status") or "unavailable")
+    """Show population diagnostics that are distinct from the final AF outcome."""
+    lines = [screen_line("genetic", "Population-frequency diagnostics", indent=4)]
     if result.get("raw_merged_vcf"):
         lines.append(screen_field(
             "info", "Raw merged VCF", result["raw_merged_vcf"],
-            indent=8, label_width=24,
-        ))
-    if result.get("total_records") is not None:
-        lines.append(screen_field(
-            "count", "VCF records", _count(result["total_records"]),
-            indent=8, label_width=24,
-        ))
-    if result.get("comparable_variants") is not None:
-        lines.append(screen_field(
-            "count", "Complete AF rows",
-            _count(result["comparable_variants"]),
-            indent=8, label_width=24,
+            indent=8, label_width=24, path_value=True,
         ))
     vcf_fields = result.get("vcf_fields") or {}
     for field, metrics in (result.get("fields") or {}).items():
@@ -573,13 +561,11 @@ def _population_frequency_block(result):
             label_width=24,
         ))
     for population, metrics in (result.get("populations") or {}).items():
-        correlation = metrics.get("pearson_correlation")
         difference = metrics.get("mean_absolute_difference")
         inverted_difference = metrics.get("inverted_mean_absolute_difference")
         value = (
-            "r=%s; mean |AF difference|=%s; after 1-AF=%s"
+            "mean |AF difference|=%s; after 1-AF=%s"
             % (
-                "unavailable" if correlation is None else "%.6f" % correlation,
                 "unavailable" if difference is None else "%.6f" % difference,
                 (
                     "unavailable"
@@ -591,42 +577,6 @@ def _population_frequency_block(result):
         lines.append(screen_field(
             "analysis", population, value, indent=8, label_width=24,
         ))
-    closest = result.get("closest_population")
-    lines.append(screen_field(
-        "decision" if closest else "warning",
-        "Closest population",
-        closest or "inconclusive — %s" % result.get("decision_reason", status),
-        indent=8,
-        label_width=24,
-    ))
-    selected = result.get("selected_population_check") or {}
-    selected_status = selected.get("status")
-    selected_column = selected.get("selected_column")
-    selected_display = selected.get("normalized_population") or selected_column
-    if selected_column:
-        if selected_status == "match":
-            selected_value = "%s matches closest population %s" % (
-                selected_display, closest,
-            )
-        elif selected_status == "mismatch":
-            selected_value = "%s does not match closest population %s" % (
-                selected_display, closest,
-            )
-        elif selected_status == "not_compared":
-            selected_value = "%s not compared because the result is inconclusive" % (
-                selected_display,
-            )
-        else:
-            selected_value = (
-                "%s is not one of the configured populations; not compared"
-                % selected_display
-            )
-        lines.append(screen_field(
-            "success" if selected_status == "match" else
-            "warning" if selected_status == "mismatch" else "info",
-            "Selected AF column", selected_value,
-            indent=8, label_width=24,
-        ))
     for check in result.get("external_file_checks") or []:
         check_status = check.get("status")
         filename = check.get("filename")
@@ -634,12 +584,12 @@ def _population_frequency_block(result):
         source = str(check.get("source") or "external")
         source_label = source[:1].upper() + source[1:]
         if check_status == "match":
-            check_value = "%s indicates %s and matches closest population %s" % (
-                filename, indicated, closest,
+            check_value = "%s indicates %s and matches the best-ranked population" % (
+                filename, indicated,
             )
         elif check_status == "mismatch":
-            check_value = "%s indicates %s but closest population is %s" % (
-                filename, indicated, closest,
+            check_value = "%s indicates %s and differs from the best-ranked population" % (
+                filename, indicated,
             )
         elif check_status == "ambiguous":
             check_value = "%s has multiple population tokens after normalization" % (
@@ -663,7 +613,7 @@ def _population_frequency_block(result):
         lines.append(screen_field(
             "info", "QC report", result["report"], indent=8, label_width=24,
         ))
-    return "\n".join(lines)
+    return "\n".join(lines) if len(lines) > 1 else ""
 
 
 def _validated_column_mapping_block(sample_columns, study_decisions, width=104):
@@ -4862,10 +4812,9 @@ def _run_post_merge_stages(
             ctx.rows_in = population_records
             ctx.set_rows(population_records, removed=0)
     manifest["population_frequency_qc"] = population_frequency_result
-    _announce(
-        logger,
-        "\n" + _population_frequency_block(population_frequency_result),
-    )
+    population_diagnostics = _population_frequency_block(population_frequency_result)
+    if population_diagnostics:
+        _announce(logger, "\n" + population_diagnostics)
     for warning in population_frequency_result.get("warnings") or []:
         logger.warn(warning)
 
@@ -5180,22 +5129,6 @@ def _run_post_merge_stages(
             concated_vcf_files.get("merge_status", "OK"),
         )
         manifest["status"] = status
-        _announce(
-            logger,
-            "\n" + "\n".join(harmonisation_qc_takeaway_lines(
-                pre_vcf_summary,
-                assessment,
-                genome_build_info=dataset_extra.get("genome_build") or {},
-                study_decisions=dataset_extra.get("study_decisions") or {},
-                population_frequency=population_frequency_result,
-                dataset_summary=dataset_extra,
-                merge_summary=concated_vcf_files,
-                primary_outputs=primary_outputs,
-                final_status=status,
-                reference_source=default_comparison_af,
-                reference_population=comparison_cols,
-            )) + "\n",
-        )
         removed_gwas2vcf_artifacts = []
         if status == "OK" and not keep_gwas2vcf_intermediate:
             removed_gwas2vcf_artifacts = remove_merged_gwas2vcf_intermediate(
@@ -5221,22 +5154,20 @@ def _run_post_merge_stages(
         }
         _announce(
             logger,
-            "\n" + "\n".join([
-                screen_line(
-                    "success" if status == "OK" else "warning",
-                    "Harmonisation and GWAS-to-VCF finished",
-                    indent=4,
-                ),
-                screen_field(
-                    "info", "Dataset", sample_id,
-                    indent=6, label_width=16,
-                ),
-                screen_field(
-                    "success" if status == "OK" else "warning",
-                    "Status", status,
-                    indent=6, label_width=16,
-                ),
-            ]) + "\n",
+            "\n" + "\n".join(harmonisation_qc_takeaway_lines(
+                pre_vcf_summary,
+                assessment,
+                genome_build_info=dataset_extra.get("genome_build") or {},
+                study_decisions=dataset_extra.get("study_decisions") or {},
+                population_frequency=population_frequency_result,
+                dataset_summary=dataset_extra,
+                merge_summary=concated_vcf_files,
+                primary_outputs=primary_outputs,
+                final_status=status,
+                dataset_id=sample_id,
+                reference_source=default_comparison_af,
+                reference_population=comparison_cols,
+            )) + "\n",
         )
 
     # The completed step writes its final STATUS/footer on context exit.

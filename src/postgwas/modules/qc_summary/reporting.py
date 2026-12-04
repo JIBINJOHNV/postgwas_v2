@@ -149,11 +149,119 @@ def _field(kind: str, label: str, value: Any, indent: int) -> list[str]:
     ).split("\n")
 
 
+def qc_passed_metric_fields(
+    assessment: Mapping[str, Any],
+    *,
+    include_variant_types: bool = True,
+) -> list[tuple[str, str, str]]:
+    """Format diagnostics for the records that pass all active rules."""
+    passed = assessment["qc_passed"]
+    fields = assessment["field_labels"]
+    format_af = fields["study_format_af"]
+    format_info = fields["imputation_format"]
+    format_neff = fields["effective_sample_size_format"]
+    external_info_af = fields["external_info_af"]
+    result = []
+    if include_variant_types:
+        result.extend([
+            ("count", "SNPs", format_metric_count(passed.get("num_snps"))),
+            ("count", "Indels / other variants", format_metric_count(passed.get("num_non_snps"))),
+        ])
+    for label, key, kind, formatter in (
+        ("Transition / transversion", "ts_tv_ratio", "analysis", _ratio),
+        (
+            "Missing %s" % format_af, "format_af_missing", "warning",
+            format_metric_count,
+        ),
+        (
+            "Missing %s" % format_info, "format_si_missing", "warning",
+            format_metric_count,
+        ),
+        (
+            "Missing %s" % external_info_af, "external_af_missing", "warning",
+            format_metric_count,
+        ),
+        (
+            "AF differences above cutoff", "af_difference_above_cutoff",
+            "warning", format_metric_count,
+        ),
+        (
+            "Usable %s" % format_neff, "effective_sample_size_available", "count",
+            format_metric_count,
+        ),
+        (
+            "Missing or invalid %s" % format_neff,
+            "effective_sample_size_missing_or_invalid", "warning",
+            format_metric_count,
+        ),
+        ("Minimum %s" % format_neff, "effective_sample_size_minimum", "analysis", _number),
+        ("Maximum %s" % format_neff, "effective_sample_size_maximum", "analysis", _number),
+        ("Mean %s" % format_neff, "effective_sample_size_mean", "analysis", _number),
+        (
+            "Sample SD %s" % format_neff,
+            "effective_sample_size_standard_deviation", "analysis", _number,
+        ),
+        (
+            "%s upper outlier threshold" % format_neff,
+            "effective_sample_size_outlier_threshold", "analysis", _number,
+        ),
+        (
+            "%s upper-tail diagnostic count" % format_neff,
+            "effective_sample_size_above_outlier_threshold", "analysis",
+            format_metric_count,
+        ),
+        (
+            "%s raw q=%.3f reference"
+            % (format_neff, assessment["sample_size_reference_quantile"]),
+            "effective_sample_size_reference_quantile_value", "analysis",
+            _number,
+        ),
+        (
+            "%s low-Neff threshold" % format_neff,
+            "effective_sample_size_minimum_threshold", "analysis", _number,
+        ),
+        (
+            "%s values below low-Neff threshold" % format_neff,
+            "effective_sample_size_below_minimum_threshold", "warning",
+            lambda value: "%s (%s of usable values)" % (
+                format_metric_count(value),
+                format_metric_percent(
+                    value,
+                    passed.get("effective_sample_size_available"),
+                ),
+            ),
+        ),
+    ):
+        value = passed.get(key)
+        resolved_kind = metric_warning_kind(value) if kind == "warning" else kind
+        result.append((resolved_kind, label, formatter(value)))
+    return result
+
+
+def qc_report_file_fields(
+    assessment: Mapping[str, Any],
+) -> list[tuple[str, str, str]]:
+    """Provide the terminal links to the detailed report artifacts."""
+    reports = assessment.get("reports") or {}
+    return [
+        (kind, label, os.path.basename(reports[key]))
+        for key, kind, label in (
+            ("summary", "info", "Metric report"),
+            ("rules", "info", "Rule report"),
+            ("json", "info", "Assessment JSON"),
+            ("csv", "success", "Summary CSV"),
+            ("html", "success", "Detailed HTML report"),
+        )
+        if reports.get(key)
+    ]
+
+
 def _render_qc_summary_lines(
     assessment: dict[str, Any],
     *,
     pre_vcf: dict[str, Any] | None = None,
     title: str = "GWAS-VCF quality-control summary",
+    consolidated_outcome: bool = False,
 ) -> list[str]:
     """Render the shared raw-rule and combined final QC assessment."""
     include_pre_vcf = pre_vcf is not None
@@ -167,7 +275,6 @@ def _render_qc_summary_lines(
     format_neff = fields["effective_sample_size_format"]
     study_info_af = fields["study_info_af"]
     external_info_af = fields["external_info_af"]
-    reports = assessment.get("reports") or {}
     header_validation = assessment.get("vcf_header_validation") or {}
     provenance = assessment.get("vcf_provenance") or {}
     provenance_values = provenance.get("values") or {}
@@ -180,12 +287,13 @@ def _render_qc_summary_lines(
             "condition is evaluated independently against the same records",
             indent=6, label_width=_qc_label_width(6),
         ),
-        screen_field(
+    ]
+    if not consolidated_outcome:
+        lines.extend(_field(
             "info", "VCF output",
             "the input GWAS-VCF is unchanged; no QC-filtered VCF is created",
-            indent=6, label_width=_qc_label_width(6),
-        ),
-    ]
+            6,
+        ))
     if include_pre_vcf:
         lines.extend([
             "",
@@ -229,7 +337,15 @@ def _render_qc_summary_lines(
         ),
         ("Sent to GWAS-to-VCF", "total_variant_in_vcf_input", "count"),
     ):
-        if key in pre_vcf:
+        if key in pre_vcf and not (
+            consolidated_outcome and key in {
+                "total_variant_infile",
+                "total_variant_read",
+                "total_variant_removed_excluded_chromosomes",
+                "total_variant_with_invalid_beta_se",
+                "total_variant_in_vcf_input",
+            }
+        ):
             lines.extend(_field(
                 kind, label, format_metric_count(pre_vcf.get(key)), 8,
             ))
@@ -293,9 +409,10 @@ def _render_qc_summary_lines(
             format_metric_count(header_validation.get("declared_contig_count")),
             8,
         ))
-    lines.extend(_field(
-        "count", "Total variants", format_metric_count(raw["num_records"]), 8,
-    ))
+    if not consolidated_outcome:
+        lines.extend(_field(
+            "count", "Total variants", format_metric_count(raw["num_records"]), 8,
+        ))
     if header_validation:
         required_fields = list(header_validation.get("required_fields") or ())
         required_count = header_validation.get("required_field_count")
@@ -363,11 +480,12 @@ def _render_qc_summary_lines(
             ),
             8,
         ))
-    lines.extend(_field("count", "SNPs", format_metric_count(raw["num_snps"]), 8))
-    lines.extend(_field(
-        "count", "Indels / other variants",
-        format_metric_count(raw["num_non_snps"]), 8,
-    ))
+    if not consolidated_outcome:
+        lines.extend(_field("count", "SNPs", format_metric_count(raw["num_snps"]), 8))
+        lines.extend(_field(
+            "count", "Indels / other variants",
+            format_metric_count(raw["num_non_snps"]), 8,
+        ))
     lines.extend(_field("analysis", "Transition / transversion", _ratio(raw["ts_tv_ratio"]), 8))
     lines.append("")
     lines.append(screen_line("analysis", "Effective sample-size distribution", indent=10))
@@ -439,6 +557,11 @@ def _render_qc_summary_lines(
         ("|%s − %s| > %s" % (study_info_af, external_info_af, cutoff),
          "af_difference_above_cutoff"),
     ):
+        if consolidated_outcome and key in {
+            "study_af_missing", "external_af_missing",
+            "af_comparable", "af_difference_above_cutoff",
+        }:
+            continue
         value = raw[key]
         kind = (
             metric_warning_kind(value)
@@ -456,6 +579,9 @@ def _render_qc_summary_lines(
         ),
         screen_field(
             "info", "Assessment basis",
+            "Every input record is tested against every active condition. Rule "
+            "counts may overlap and must not be added together"
+            if consolidated_outcome else
             "all %s input variants are tested against every active condition. Rule "
             "counts may overlap and must not be added together"
             % format_metric_count(raw["num_records"]),
@@ -525,6 +651,9 @@ def _render_qc_summary_lines(
                 "info", inactive["label"], inactive["reason"], 12,
             ))
 
+    if consolidated_outcome:
+        return lines
+
     retained_percent = 100.0 * assessment["retained_fraction"]
     lines.extend([
         "",
@@ -581,102 +710,14 @@ def _render_qc_summary_lines(
         "",
         screen_line("genetic", "Final virtual subset metrics", indent=10),
     ])
-    for label, key, kind, formatter in (
-        ("SNPs", "num_snps", "count", format_metric_count),
-        ("Indels / other variants", "num_non_snps", "count", format_metric_count),
-        ("Transition / transversion", "ts_tv_ratio", "analysis", _ratio),
-        (
-            "Missing %s" % format_af, "format_af_missing", "warning",
-            format_metric_count,
-        ),
-        (
-            "Missing %s" % format_info, "format_si_missing", "warning",
-            format_metric_count,
-        ),
-        (
-            "Missing %s" % external_info_af, "external_af_missing", "warning",
-            format_metric_count,
-        ),
-        (
-            "AF differences above cutoff", "af_difference_above_cutoff",
-            "warning", format_metric_count,
-        ),
-        (
-            "Usable %s" % format_neff, "effective_sample_size_available", "count",
-            format_metric_count,
-        ),
-        (
-            "Missing or invalid %s" % format_neff,
-            "effective_sample_size_missing_or_invalid", "warning",
-            format_metric_count,
-        ),
-        ("Minimum %s" % format_neff, "effective_sample_size_minimum", "analysis", _number),
-        ("Maximum %s" % format_neff, "effective_sample_size_maximum", "analysis", _number),
-        ("Mean %s" % format_neff, "effective_sample_size_mean", "analysis", _number),
-        (
-            "Sample SD %s" % format_neff,
-            "effective_sample_size_standard_deviation", "analysis", _number,
-        ),
-        (
-            "%s upper outlier threshold" % format_neff,
-            "effective_sample_size_outlier_threshold", "analysis", _number,
-        ),
-        (
-            "%s upper-tail diagnostic count" % format_neff,
-            "effective_sample_size_above_outlier_threshold", "analysis",
-            format_metric_count,
-        ),
-        (
-            "%s raw q=%.3f reference"
-            % (format_neff, assessment["sample_size_reference_quantile"]),
-            "effective_sample_size_reference_quantile_value", "analysis",
-            _number,
-        ),
-        (
-            "%s low-Neff threshold" % format_neff,
-            "effective_sample_size_minimum_threshold", "analysis", _number,
-        ),
-        (
-            "%s values below low-Neff threshold" % format_neff,
-            "effective_sample_size_below_minimum_threshold", "warning",
-            lambda value: "%s (%s of usable values)" % (
-                format_metric_count(value),
-                format_metric_percent(
-                    value,
-                    passed["effective_sample_size_available"],
-                ),
-            ),
-        ),
-    ):
-        resolved_kind = (
-            metric_warning_kind(passed[key]) if kind == "warning" else kind
-        )
-        lines.extend(_field(resolved_kind, label, formatter(passed[key]), 12))
+    for kind, label, value in qc_passed_metric_fields(assessment):
+        lines.extend(_field(kind, label, value, 12))
     lines.extend(_field(
         "info", "QC-passed VCF", "not created; use the unchanged input GWAS-VCF",
         8,
     ))
-    if reports.get("summary"):
-        lines.extend(_field(
-            "info", "Metric report", os.path.basename(reports["summary"]), 8,
-        ))
-    if reports.get("rules"):
-        lines.extend(_field(
-            "info", "Rule report", os.path.basename(reports["rules"]), 8,
-        ))
-    if reports.get("json"):
-        lines.extend(_field(
-            "info", "Assessment JSON", os.path.basename(reports["json"]), 8,
-        ))
-    if reports.get("csv"):
-        lines.extend(_field(
-            "success", "Summary CSV", os.path.basename(reports["csv"]), 8,
-        ))
-    if reports.get("html"):
-        lines.extend(_field(
-            "success", "Detailed HTML report",
-            os.path.basename(reports["html"]), 8,
-        ))
+    for kind, label, filename in qc_report_file_fields(assessment):
+        lines.extend(_field(kind, label, filename, 8))
     return lines
 
 
@@ -686,6 +727,7 @@ def qc_summary_lines(
     pre_vcf: dict[str, Any] | None = None,
     title: str = "GWAS-VCF quality-control summary",
     label_width: int | None = None,
+    consolidated_outcome: bool = False,
 ) -> list[str]:
     """Render QC fields in one configured value column at every hierarchy."""
     if label_width is not None and int(label_width) < 1:
@@ -696,6 +738,7 @@ def qc_summary_lines(
     try:
         return _render_qc_summary_lines(
             assessment, pre_vcf=pre_vcf, title=title,
+            consolidated_outcome=consolidated_outcome,
         )
     finally:
         _QC_TERMINAL_LABEL_WIDTH.reset(token)
