@@ -186,6 +186,7 @@ def main():
                 run_with_file_validation, entrypoint, command=command,
                 configuration=screen_settings.configuration,
                 output_directory=screen_settings.output_directory,
+                compact=spec.compact_file_validation,
             )
         if (
             spec.direct_checkpoint != "orchestrated"

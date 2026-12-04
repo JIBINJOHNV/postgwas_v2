@@ -46,6 +46,7 @@ class ModuleSpec:
     pipeline_target: bool = True
     owns_top_level_progress: bool = False
     owns_direct_progress: bool = False
+    compact_file_validation: bool = False
     pipeline_output_name: str | None = None
     direct_checkpoint: Literal[
         "orchestrated", "native", "not_applicable"
@@ -242,6 +243,7 @@ MODULES = (
         "harmonisation",
         "Standardise raw summary statistics and create GWAS-VCF artifacts.",
         cli_entrypoint="postgwas.modules.harmonisation.cli:main",
+        compact_file_validation=True,
         direct_configuration_resolver="postgwas.modules.harmonisation.cli:resolve_harmonisation_configuration",
         direct_input_discovery="postgwas.modules.harmonisation.cli:harmonisation_checkpoint_inputs",
         pipeline_enabled=False,

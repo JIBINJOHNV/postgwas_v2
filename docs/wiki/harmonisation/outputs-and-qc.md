@@ -8,6 +8,11 @@ older versions.
 
 ## Input completeness and numeric conversion
 
+Direct harmonisation uses a compact **File validation** section. It reports
+passed file groups and dataset preflight counts, then shows any problems with
+their file paths. The validation audit includes resource purposes, configured
+filename patterns, file identities, index checks, and detailed observations.
+
 One **Input validation** section in the terminal and saved screen report combines
 dataset/source identity, effective field mappings, each field's missing/conversion
 counts and the read-stage removal ledger. It identifies the actual study column

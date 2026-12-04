@@ -415,6 +415,15 @@ def write_validation_audit(document, records, path):
         groups, _ = group_file_validations(records)
         for group in groups:
             display.file_numbers.setdefault(group.path, len(display.file_numbers) + 1)
+        if display.compact_report_path is not None:
+            bundles = [
+                dict(role=bundle.role, filename_pattern=bundle.table[0], format=bundle.table[1],
+                     file_numbers=[display.file_numbers[path] for path in bundle.paths
+                                   if path in display.file_numbers])
+                for bundle in display.validation_bundles.values() if bundle.table is not None
+            ]
+            if bundles:
+                document["resource_bundles"] = bundles
     document["files"] = _combined_audit_records(records, getattr(display, "file_numbers", {}))
     return write_yaml_report(document, destination)
 
@@ -617,7 +626,7 @@ def consolidate_validation_log(marker, subject, values):
 class FileValidationDisplay:
     """Invocation-local, incremental presentation of established file facts."""
 
-    def __init__(self, session, configuration):
+    def __init__(self, session, configuration, *, compact_report_path=None):
         self.session = session
         self.configuration = configuration
         self.owner_pid = os.getpid()
@@ -626,6 +635,7 @@ class FileValidationDisplay:
         self.seen = set()
         self.report_path_displayed = False
         self.validation_bundles = {}
+        self.compact_report_path = compact_report_path
         session.display = self
 
     def _new(self, key, value):
@@ -771,12 +781,60 @@ class FileValidationDisplay:
             self._new((identity, "status"), record.status)
         self.displayed_paths.add(group.path)
 
+    def _flush_compact(self, groups):
+        fields = []
+        if groups and self._new("compact_file_totals", True):
+            counts = Counter(group.status for group in groups)
+            passed = counts["passed"]
+            noun = "file group" if passed == 1 else "file groups"
+            totals = ["%d %s passed" % (passed, noun), "%d failed" % counts["failed"]]
+            totals.extend("%d %s" % (counts[status], status)
+                          for status in ("blocked", "warning", "deferred") if counts[status])
+            fields.append(screen_line("info", " · ".join(totals), indent=6))
+
+        # These structured metrics identify sample-sheet preflight observations.
+        # File-group status can also include later study input checks.
+        passed_rows = {
+            record.metrics["sample_sheet_row"] for record in self.session.records
+            if record.status == "passed" and record.metrics.get("dataset_id")
+            and record.metrics.get("sample_sheet_row") is not None
+        }
+        if passed_rows and self._new("compact_dataset_preflight", sorted(passed_rows)):
+            count = len(passed_rows)
+            noun = "dataset" if count == 1 else "datasets"
+            fields.append(screen_line("info", "%d %s passed preflight" % (count, noun), indent=6))
+
+        for record in self.session.records:
+            if record.status == "passed":
+                continue
+            problem = record.message or ", ".join(record.checks) or record.role
+            paths = (record.path,) if record.path else record.metrics.get("paths", ())
+            subject = ", ".join(map(str, paths)) if paths else record.role
+            if self._new(("compact_problem", subject, record.status), problem):
+                fields.append(screen_field(
+                    _STATUS_KIND[record.status], record.status.capitalize(),
+                    "%s — %s" % (subject, problem) if subject != problem else problem,
+                    indent=6, label_width=12, path_value=bool(paths),
+                ))
+
+        if fields:
+            if not self.report_path_displayed:
+                fields.append(screen_field(
+                    "info", "Validation audit", str(self.compact_report_path),
+                    indent=6, label_width=16, path_value=True,
+                ))
+                self.report_path_displayed = True
+            print_screen_block("\n".join(("", screen_line("analysis", "File validation", indent=2), *fields)))
+
     def flush(self, *, report_path=None):
         if os.getpid() != self.owner_pid:
             return
         groups, requirements = group_file_validations(self.session.records)
         for group in groups:
             self.file_numbers.setdefault(group.path, len(self.file_numbers) + 1)
+        if self.compact_report_path is not None:
+            self._flush_compact(groups)
+            return
         pending = []
         updated = set(self.displayed_paths)
         settings = self.configuration.logging.file_validation
@@ -885,9 +943,11 @@ class FileValidationDisplay:
 
 
 @contextmanager
-def file_validation_display(session, configuration, *, display=None):
+def file_validation_display(session, configuration, *, display=None, compact_report_path=None):
     """Use the same stage-boundary display in direct and pipeline execution."""
-    display = display or FileValidationDisplay(session, configuration)
+    display = display or FileValidationDisplay(
+        session, configuration, compact_report_path=compact_report_path,
+    )
     token = _DIRECT_DISPLAY.set(display.flush)
     try:
         yield display
@@ -955,7 +1015,7 @@ def register_file_validation_bundle(
         )
 
 
-def run_with_file_validation(operation, *, command, configuration, output_directory):
+def run_with_file_validation(operation, *, command, configuration, output_directory, compact=False):
     """Reuse exact direct checks without enabling pipeline-only contracts.
 
     The report is written after the operation. An orchestrated checkpoint wraps
@@ -969,8 +1029,9 @@ def run_with_file_validation(operation, *, command, configuration, output_direct
     destination = validation_audit_path(output_directory, configuration.logging.file_validation.direct_report_file,
                                         command=command)
     _audit_destination(_DIRECT_REPORT_KIND, (), destination)
+    compact_report_path = destination if compact else None
     with (InputValidationSession(pipeline=False) as session, session.scope(command),
-          file_validation_display(session, configuration) as display):
+          file_validation_display(session, configuration, compact_report_path=compact_report_path) as display):
         failure = None
         try:
             result = operation()
@@ -994,8 +1055,9 @@ def run_with_file_validation(operation, *, command, configuration, output_direct
                         "error": None if failure is None else "%s: %s" % (type(failure).__name__, failure),
                         "interpretation": "Only observed checks are reported; no pipeline-only requirements or additional scans were imposed.",
                     }, session.records, destination)
-                    print_screen_block(screen_field("info", "Full validation audit", str(destination), indent=6,
-                                                    label_width=SUMMARY_CARD_LABEL_WIDTH, path_value=True))
+                    if not display.report_path_displayed:
+                        print_screen_block(screen_field("info", "Full validation audit", str(destination), indent=6,
+                                                        label_width=SUMMARY_CARD_LABEL_WIDTH, path_value=True))
             except Exception as report_error:
                 if failure is None:
                     raise
