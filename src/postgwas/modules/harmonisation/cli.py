@@ -24,6 +24,7 @@ from postgwas.config import (
 )
 from postgwas.config.cli_overrides import explicit_overrides
 from postgwas.cli.compute import get_compute_parser
+from postgwas.core.direct_execution import establish_checkpoint_input_baseline
 from postgwas.core.errors import ConfigurationError, StartupFailure
 from postgwas.core.input_validation import record_file_validation
 from postgwas.core.paths import configured_output_path, require_nonempty_file, validate_filename_component
@@ -67,7 +68,11 @@ from postgwas.core.ui import (
     screen_line,
 )
 from postgwas.modules.harmonisation.vcf_processing import MissingExecutableError, require_binaries
-from postgwas.modules.harmonisation.shared.variant_columns import excluded_chromosome_labels
+from postgwas.modules.harmonisation.shared.variant_columns import (
+    allowed_coordinate_chromosomes,
+    excluded_chromosome_labels,
+    retained_chromosome_scope,
+)
 
 
 _RESOLVED_RESOURCE_PATHS = (
@@ -688,22 +693,33 @@ def resolve_harmonisation_configuration(arguments):
 
 
 def harmonisation_checkpoint_inputs(arguments, configuration) -> dict[str, Path] | int:
-    """Discover dependencies only when the selected dataset can enter preflight."""
+    """Discover configured resource files and selected sample-sheet sources."""
     if not arguments or "--help" in arguments or "-h" in arguments:
         return {}
     args = get_harmonisation_parser().parse_args(arguments)
-    if hasattr(args, "dataset_id") and hasattr(args, "sample_sheet"):
-        issues = []
+    rows = []
+    issues = []
+    if hasattr(args, "sample_sheet") and Path(args.sample_sheet).is_file():
         try:
-            _load_selected_sample_sheet(args, issues)
+            rows = _load_selected_sample_sheet(args, issues)
         except ConfigurationError as exc:
-            _assert_safe_reporting(
-                configuration, (), issues,
-                source_files=(args.sample_sheet, getattr(args, "run_config", None)),
-            )
-            return _report_configuration_error(args, configuration, exc)
+            if hasattr(args, "dataset_id"):
+                _assert_safe_reporting(
+                    configuration, (), issues,
+                    source_files=(args.sample_sheet, getattr(args, "run_config", None)),
+                )
+                return _report_configuration_error(args, configuration, exc)
     try:
-        return _eaf_replacement_input_files(configuration)
+        inputs = _eaf_replacement_input_files(configuration)
+        if hasattr(args, "sample_sheet"):
+            sources = _declared_reporting_sources(
+                configuration, rows, (), (), checkpoint_inventory=True,
+            )
+            inputs.update({
+                str(path): path for path in sources
+                if path.is_file() and path.stat().st_size > 0
+            })
+        return inputs
     except ConfigurationError as exc:
         _append_run_log(
             _top_run_log(configuration, configuration.run.output_directory),
@@ -1392,28 +1408,63 @@ def _top_run_log(config, root) -> Path:
     return configured_output_path(metadata, config.logging.filename)
 
 
-def _declared_reporting_sources(config, rows, issues, source_files):
-    """Collect declared sources and existing template members without reading data."""
-    sources = [value for row in rows for value in (row.input_file, row.external_eaf_file, row.external_info_file) if value]
-    sources.extend(value for issue in issues for value in issue.get("source_paths", [issue.get("input_file")]) if value)
-    sources.extend(value for value in source_files if value)
-    if config.modules.harmonisation.eaf_replacement_file:
-        sources.append(config.modules.harmonisation.eaf_replacement_file)
-    expanded = []
+def _expanded_source_paths(sources, *, exclusions=()):
+    """Collect literal sources and existing members of their path templates."""
+    expanded = set()
     for value in sources:
+        if not value:
+            continue
         declared = Path(value).expanduser()
-        expanded.append(declared)
+        expanded.add(declared.resolve())
         try:
-            expanded.extend(matching_external_resource_files(declared, include_empty=True))
+            expanded.update(matching_external_resource_files(
+                declared, include_empty=True, excluded_chromosomes=exclusions,
+            ))
         except ValueError:
             pass  # Invalid syntax retains its original preflight diagnostic.
+    return expanded
+
+
+def _study_source_paths(rows, *, exclusions=()):
+    return _expanded_source_paths(
+        (value for row in rows for value in (
+            row.input_file, row.external_eaf_file, row.external_info_file,
+        )),
+        exclusions=exclusions,
+    )
+
+
+def _declared_reporting_sources(
+    config, rows, issues, source_files, *, checkpoint_inventory=False,
+):
+    """Collect declared sources and existing template members without reading data."""
+    policies = load_policies(config.modules.harmonisation.policies)
+    exclusions = excluded_chromosome_labels(policies) if checkpoint_inventory else ()
+    expanded = _study_source_paths(rows, exclusions=exclusions)
+    expanded.update(_expanded_source_paths([
+        *source_files, config.modules.harmonisation.eaf_replacement_file,
+        *(value for issue in issues for value in issue.get("source_paths", [issue.get("input_file")])),
+    ], exclusions=exclusions))
     if config.resources.root is not None:
         defaults = _engine_defaults(config)
         resource_maps = {}
         scope = config.modules.harmonisation.resource_preflight
+        chromosomes = scope.chromosomes
+        if checkpoint_inventory:
+            # The build and observed chromosomes are resolved later from the
+            # study. Include configured candidates beyond the structural scope.
+            chromosomes = retained_chromosome_scope(
+                dict.fromkeys([
+                    *chromosomes,
+                    *allowed_coordinate_chromosomes(
+                        policies, drop_mt=bool(policies.get("chromosome.drop_mt")),
+                    ),
+                ]),
+                policies,
+            )
         for build in defaults["vcf_processing"]["target_builds"]:
-            expanded.append(configured_output_path(config.resources.root, defaults["resource_layout"]["build_check"], build=build))
-            for chromosome in scope.chromosomes:
+            expanded.add(configured_output_path(config.resources.root, defaults["resource_layout"]["build_check"], build=build))
+            for chromosome in chromosomes:
                 resource_maps[(build, chromosome)] = build_resource_map(
                     chromosome=chromosome, grch_version=build,
                     target_build=defaults["vcf_processing"]["target_builds"][build],
@@ -1424,7 +1475,9 @@ def _declared_reporting_sources(config, rows, issues, source_files):
                     default_comparison_af_column=defaults["default_comparison_af_column"],
                     user_eaf_file=None, user_eaf_column=None, user_info_file=None, user_info_column=None,
                     validate_files=False)
-        expanded.extend(resource_preflight_file_paths(resource_maps))
+        expanded.update(resource_preflight_file_paths(
+            resource_maps, include_alternate_indexes=checkpoint_inventory,
+        ))
     return {path.resolve() for path in expanded}
 
 
@@ -1676,6 +1729,7 @@ def _run_validated_rows(
     )
 
     defaults = _engine_defaults(config, resolved_executables=resolved_executables)
+    exclusions = excluded_chromosome_labels(load_policies(defaults["policies"]))
     results: dict[str, Any] = {}
     # Keep IDs only: an exception's traceback would retain failed study frames.
     failures: list[str] = list(preflight_failures)
@@ -1775,8 +1829,12 @@ def _run_validated_rows(
             dataset_id=row.dataset_id,
         )
         active_manifest_path = manifest_path
-        active_stage = "dataset setup"
+        active_stage = "dataset input checksum"
         try:
+            establish_checkpoint_input_baseline(
+                paths=tuple(_study_source_paths([row], exclusions=exclusions)),
+            )
+            active_stage = "dataset setup"
             _write_run_metadata(config, args, row)
             for warning in row.normalisation_warnings:
                 _append_run_log(dataset_log, "WARNING", warning)
@@ -2174,7 +2232,7 @@ def _run_validated_rows(
         _append_run_log(
             top_log,
             "INFO",
-            "Run completed successfully: %d dataset(s)." % ok_count,
+            "Dataset processing finished successfully: %d dataset(s)." % ok_count,
         )
     if failures or partial_count:
         print(screen_line(
@@ -2188,7 +2246,7 @@ def _run_validated_rows(
         )
     else:
         print(screen_line(
-            "success", "Harmonisation complete — %d dataset(s)" % len(results),
+            "success", "Harmonisation datasets finished — %d OK" % len(results),
             indent=4,
         ))
     return results
@@ -2388,6 +2446,15 @@ def run_harmonisation(
         preflight_failures = _preflight_rows(
             args, config, rows, issues, resolved_executables, unavailable_tools=unavailable_tools,
         )
+        try:
+            policy = load_policies(config.modules.harmonisation.policies)
+            study_sources = _study_source_paths(rows, exclusions=excluded_chromosome_labels(policy))
+            shared_sources = _declared_reporting_sources(
+                config, (), (), (), checkpoint_inventory=True,
+            )
+            establish_checkpoint_input_baseline(defer=tuple(study_sources - shared_sources))
+        except RuntimeError as exc:
+            raise HarmonisationPreflightError("%s No dataset analysis was started." % exc) from exc
     except ReportInputCollisionError:
         raise  # Even failure-report destinations are unsafe; preserve sources.
     except Exception as exc:

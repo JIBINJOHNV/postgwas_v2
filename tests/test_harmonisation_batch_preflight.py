@@ -469,3 +469,155 @@ def test_invalid_path_does_not_hide_later_row_errors(tmp_path):
     rows = load_harmonisation_sample_sheet(path, issues=issues)
     assert [row.dataset_id for row in rows] == ['study1']
     assert {item['row'] for item in issues} == {2, 4}
+
+
+@pytest.mark.parametrize("edit", [
+    "metadata_before_hash", "metadata_during_hash", "metadata_during_baseline",
+    "content", "missing", "unstable",
+])
+def test_direct_checkpoint_handles_reference_changes_after_preflight(tmp_path, monkeypatch, edit):
+    from postgwas.core import checkpointing
+
+    output = tmp_path / "results"
+    cfg = config(tmp_path)
+    source = tmp_path / "reference.tbi"
+    source.write_bytes(b"index")
+    manifest = output / "run_metadata/checkpoints/harmonisation_direct.yaml"
+    original = checkpointing.file_fingerprint
+    hashes = []
+
+    def fingerprint(path, **kwargs):
+        result = original(path, **kwargs)
+        if Path(path) == source:
+            hashes.append(result["sha256"])
+            if edit == "unstable" or len(hashes) == {
+                "metadata_during_baseline": 1, "metadata_during_hash": 2,
+            }.get(edit):
+                source.chmod(0o600 if source.stat().st_mode & 0o077 else 0o644)
+        return result
+
+    monkeypatch.setattr(checkpointing, "file_fingerprint", fingerprint)
+
+    def operation():
+        from postgwas.core.direct_execution import establish_checkpoint_input_baseline
+
+        establish_checkpoint_input_baseline()
+        assert len(hashes) == (2 if edit == "metadata_during_baseline" else 1)
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "result.tsv").write_text("validated result")
+        if edit == "content":
+            source.write_bytes(b"other")
+        elif edit == "missing":
+            source.unlink()
+        else:
+            source.chmod(0o600 if source.stat().st_mode & 0o077 else 0o644)
+        return 0
+
+    def invoke():
+        return run_direct_with_checkpoint(
+            operation, module_name="harmonisation", public_command="harmonisation",
+            arguments=(), configuration=cfg, output_directory=output,
+            additional_inputs={"reference": source},
+        )
+
+    if edit == "unstable":
+        with pytest.raises(RuntimeError, match="Input checksum preflight failed"):
+            invoke()
+        assert not (output / "result.tsv").exists()
+        assert not manifest.exists()
+    elif edit in {"content", "missing"}:
+        reason = "input content changed" if edit == "content" else "missing or empty"
+        with pytest.raises(RuntimeError, match="Checkpoint finalization failed.*" + reason):
+            invoke()
+        assert (output / "result.tsv").is_file()
+        assert not manifest.exists()
+    else:
+        assert invoke() == 0
+        document = yaml.safe_load(manifest.read_text())
+        assert document["status"] == "COMPLETED"
+        assert document["inputs"][str(source)]["sha256"] == hashes[0]
+        assert len(set(hashes)) == 1
+        assert "input_metadata_changed_content_verified" in (
+            manifest.parent / "checkpoint_events.log"
+        ).read_text()
+
+
+@pytest.mark.parametrize("change_content", [False, True])
+def test_public_checkpoint_fingerprints_selected_studies_and_reference_indexes(
+    tmp_path, monkeypatch, capsys, change_content,
+):
+    from postgwas import __main__ as dispatcher
+    from postgwas.core import checkpointing
+
+    cfg = config(tmp_path)
+    records = sheet(tmp_path, count=2)
+    sheet_path = write_sheet(tmp_path / "studies.csv", records)
+    defaults = cli._engine_defaults(cfg)
+    build = cfg.modules.harmonisation.resource_preflight.builds[0]
+    comparison = cfg.resources.root / defaults["resource_layout"]["comparison_af"].format(
+        build=build, chromosome="1", source=defaults["default_comparison_af_file"],
+    )
+    comparison.parent.mkdir(parents=True)
+    comparison.write_bytes(b"reference VCF")
+    indexes = [Path(str(comparison) + suffix) for suffix in (".tbi", ".csi")]
+    for index in indexes:
+        index.write_bytes(b"selected index")
+    unrelated = cfg.resources.root / "unrelated.tsv.gz.tbi"
+    unrelated.write_bytes(b"unrelated index")
+    selected = Path(records[0]["input_file"])
+    other = Path(records[1]["input_file"])
+    phases = []
+    seen = set()
+    original = checkpointing.file_fingerprint
+
+    def fingerprint(path, **kwargs):
+        assert phases
+        seen.add(Path(path))
+        return original(path, **kwargs)
+
+    def preflight(*args, **kwargs):
+        phases.append("validated")
+        return {}
+
+    def analysis(*args, **kwargs):
+        from postgwas.core.direct_execution import establish_checkpoint_input_baseline
+
+        assert {comparison, *indexes} <= seen
+        assert selected not in seen
+        establish_checkpoint_input_baseline(paths=(selected,))
+        assert selected in seen
+        assert unrelated not in seen and other not in seen
+        phases.append("analysis")
+        if change_content:
+            indexes[0].write_bytes(b"modified index")
+        else:
+            indexes[0].chmod(0o600)
+        unrelated.unlink()
+        (cfg.run.output_directory / "fixture.vcf").write_text("result")
+        return [{}]
+
+    monkeypatch.setattr(checkpointing, "file_fingerprint", fingerprint)
+    monkeypatch.setattr(cli, "_resolve_harmonisation_executables", lambda _: {})
+    monkeypatch.setattr(cli, "_preflight_rows", preflight)
+    monkeypatch.setattr(cli, "_run_validated_rows", analysis)
+    monkeypatch.setattr(sys, "argv", [
+        "postgwas", "harmonisation", "--sample-sheet", str(sheet_path),
+        "--dataset-id", records[0]["dataset_id"],
+        "--resource-directory", str(cfg.resources.root),
+        "--output-directory", str(cfg.run.output_directory),
+    ])
+    assert dispatcher.main() == int(change_content)
+    manifest = cfg.run.output_directory / "run_metadata/checkpoints/harmonisation_direct.yaml"
+    terminal = " ".join(capsys.readouterr().out.split())
+    if change_content:
+        assert "Failed 1/1" in terminal
+        assert "Completed 1/1" not in terminal
+        assert "Checkpoint finalization failed" in terminal
+        assert not manifest.exists()
+        assert (cfg.run.output_directory / "fixture.vcf").is_file()
+        return
+    data = yaml.safe_load(manifest.read_text())
+    assert data["status"] == "COMPLETED"
+    assert str(indexes[0]) in data["inputs"]
+    assert str(unrelated) not in data["inputs"]
+    assert "Completed 1/1" in terminal

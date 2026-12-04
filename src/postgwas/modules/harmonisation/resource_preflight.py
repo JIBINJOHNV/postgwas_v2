@@ -417,7 +417,7 @@ def _read_resource_once(paths, contract, operation):
         return {}, str(exc)
 
 
-def resource_preflight_file_paths(resource_maps):
+def resource_preflight_file_paths(resource_maps, *, include_alternate_indexes=False):
     """Include the actual reference files and their index dependencies."""
     paths = set()
     for resources in resource_maps.values():
@@ -428,11 +428,22 @@ def resource_preflight_file_paths(resource_maps):
             path = Path(value)
             paths.add(path)
             if key in ("default_comparison_af_file", "dbsnp_file"):
-                index = _index_path(path, (".tbi", ".csi"))
-                if index is not None:
-                    paths.add(index)
+                suffixes = (".tbi", ".csi")
+                if include_alternate_indexes:
+                    paths.update(
+                        index for suffix in suffixes
+                        if (index := _index_path(path, (suffix,))) is not None
+                    )
+                else:
+                    index = _index_path(path, suffixes)
+                    if index is not None:
+                        paths.add(index)
             elif key in ("genome_fasta_file", "target_fasta"):
                 paths.add(Path(str(path) + ".fai"))
+                if include_alternate_indexes:
+                    index = _index_path(path, (".gzi",))
+                    if index is not None:
+                        paths.add(index)
     return sorted(paths)
 
 

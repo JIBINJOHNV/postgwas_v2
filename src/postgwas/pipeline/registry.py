@@ -52,7 +52,8 @@ class ModuleSpec:
         "orchestrated", "native", "not_applicable"
     ] = "orchestrated"
     direct_configuration_resolver: str | None = None
-    # A discovery callback may report a preflight error and return its exit status.
+    # A complete resource inventory replaces recursive resource-root discovery.
+    # The callback may report a preflight error and return its exit status.
     direct_input_discovery: str | None = None
     # Startup validation returns resolved executables or a reported exit status.
     direct_startup_validation: str | None = None

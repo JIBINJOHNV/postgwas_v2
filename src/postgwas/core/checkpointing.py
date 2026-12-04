@@ -292,6 +292,15 @@ def _cache_matches_signature(
     )
 
 
+def _same_input_identity_except_ctime(
+    left: Mapping[str, Any], right: Mapping[str, Any] | None,
+) -> bool:
+    """Allow a metadata refresh before analysis while other indicators agree."""
+    return right is not None and all(
+        right.get(key) == value for key, value in left.items() if key != "ctime_ns"
+    )
+
+
 def _scientific_fingerprint(entry: Mapping[str, Any]) -> dict[str, Any]:
     """Keep checkpoint comparison based on canonical path, size, and SHA-256."""
     return {
@@ -611,41 +620,84 @@ class ExecutionCheckpoint:
                 migrated=migrated,
             )
 
-    def _input_fingerprints(self) -> dict[str, dict[str, Any]]:
+    def establish_input_baseline(
+        self, *, paths: Sequence[Path] | None = None, defer: Sequence[Path] = (),
+    ) -> None:
+        """Capture stable input hashes at the validated analysis boundary."""
+        selected = None if paths is None else set(paths)
+        deferred = set(defer)
+        if selected is not None:
+            for path in sorted(selected.difference(self.input_paths.values())):
+                signature = _optional_input_signature(path)
+                if signature is not None:
+                    self.input_paths[str(path)] = path
+                    self._input_start_signatures[str(path)] = signature
+        names = [
+            name for name, path in self.input_paths.items()
+            if path not in deferred and (selected is None or path in selected)
+        ]
+        self._input_fingerprints(establishing=True, names=names)
+
+    def _input_fingerprints(
+        self, *, establishing: bool = False, names: Sequence[str] | None = None,
+    ) -> dict[str, dict[str, Any]]:
         fingerprints: dict[str, dict[str, Any]] = {}
         reused = 0
         calculated = 0
-        for name, path in self.input_paths.items():
-            signature = _required_input_signature(
-                path, error_type=self.error_type,
-            )
-            if signature != self._input_start_signatures.get(name):
-                raise self.error_type(
-                    "Tracked input changed while the execution was active: %s"
-                    % signature["path"]
-                )
+        subject = str(self.identity.get("stage", "execution"))
+        for name in self.input_paths if names is None else names:
+            path = self.input_paths[name]
+            signature = _required_input_signature(path, error_type=self.error_type)
             cached = self._input_fingerprint_cache.get(name)
             if _cache_matches_signature(cached, signature):
                 fingerprints[name] = _scientific_fingerprint(cached)
                 reused += 1
                 continue
+            initial = self._input_start_signatures.get(name)
+            trusted = initial is not None and _cache_matches_signature(cached, initial)
+            if not trusted and signature != initial and not (
+                establishing and _same_input_identity_except_ctime(signature, initial)
+            ):
+                raise self.error_type(
+                    "Tracked input changed while the execution was active: %s"
+                    % path
+                )
 
             before = signature
-            fingerprint = file_fingerprint(path, error_type=self.error_type)
-            after = _required_input_signature(path, error_type=self.error_type)
-            if after != before:
+            # One retry permits a transient metadata update. Late hashing
+            # without a trusted pre-analysis digest must fail closed.
+            for _ in range(2 if establishing or trusted else 1):
+                fingerprint = file_fingerprint(path, error_type=self.error_type)
+                after = _required_input_signature(path, error_type=self.error_type)
+                if after == before and (
+                    trusted or _same_input_identity_except_ctime(after, initial)
+                ):
+                    break
+                before = after
+            else:
                 raise self.error_type(
-                    "Tracked input changed while its SHA-256 was calculated: %s"
-                    % after["path"]
+                    "Tracked input changed while its SHA-256 was calculated: %s. "
+                    "Use a stable copy of this input and retry." % path
+                )
+            if trusted:
+                if _scientific_fingerprint(cached) != fingerprint:
+                    raise self.error_type(
+                        "Tracked input content changed while the execution was active: %s"
+                        % path
+                    )
+                self.logger.record(
+                    "CHECKSUM", subject,
+                    action="input_metadata_changed_content_verified", path=str(path),
                 )
             cached = {**after, "sha256": fingerprint["sha256"]}
+            self._input_start_signatures[name] = after
             self._input_fingerprint_cache[name] = cached
             fingerprints[name] = _scientific_fingerprint(cached)
             calculated += 1
         if reused or calculated:
             self.logger.record(
                 "CHECKSUM",
-                str(self.identity.get("stage", "execution")),
+                subject,
                 action="fingerprint_inputs",
                 reused=reused,
                 calculated=calculated,

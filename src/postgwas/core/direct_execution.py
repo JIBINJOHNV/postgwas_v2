@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -19,6 +20,26 @@ from postgwas.core.checkpointing import (
 )
 from postgwas.core.errors import StartupFailure
 from postgwas.core.paths import configured_output_path, validate_filename_component
+
+
+_ACTIVE_CHECKPOINT: ContextVar[ExecutionCheckpoint | None] = ContextVar(
+    "active_direct_checkpoint", default=None,
+)
+
+
+def establish_checkpoint_input_baseline(
+    *, paths: Sequence[Path] | None = None, defer: Sequence[Path] = (),
+) -> None:
+    """Fingerprint inputs once module-specific startup validation has passed."""
+    checkpoint = _ACTIVE_CHECKPOINT.get()
+    if checkpoint is None:
+        return
+    try:
+        checkpoint.establish_input_baseline(paths=paths, defer=defer)
+    except (OSError, RuntimeError) as exc:
+        raise RuntimeError(
+            "Input checksum preflight failed. %s" % exc
+        ) from exc
 
 
 def _runtime_controls(configuration, arguments: Sequence[str]) -> tuple[bool, bool]:
@@ -91,6 +112,7 @@ def run_direct_with_checkpoint(
     output_directory: str | Path,
     console: Console | None = None,
     additional_inputs: Mapping[str, str | Path] | None = None,
+    explicit_resource_inventory: bool = False,
 ) -> Any:
     """Run or safely resume one complete direct-command scientific boundary."""
     validate_filename_component(public_command, "direct command")
@@ -115,12 +137,16 @@ def run_direct_with_checkpoint(
     logger = CheckpointAuditLogger(audit_path, console=console)
     canonical = canonical_module_name(module_name)
     module_configuration = getattr(configuration.modules, canonical)
+    excluded_paths = [output_root]
+    if explicit_resource_inventory and configuration.resources.root is not None:
+        # Keep explicit files under the resource root while skipping its walk.
+        excluded_paths.append(configuration.resources.root)
     inputs = discover_input_files(
         list(arguments),
         module_configuration,
         configuration.resources,
         list((additional_inputs or {}).values()),
-        excluded_paths=(output_root,),
+        excluded_paths=excluded_paths,
         excluded_roots=(checkpoint_root,),
     )
     resume, overwrite = _runtime_controls(configuration, arguments)
@@ -160,20 +186,20 @@ def run_direct_with_checkpoint(
         configured_output_path(screen_log.parent, logging.filename),
         configured_output_path(output_root, logging.file_validation.direct_report_file, command=public_command),
     )
+    token = _ACTIVE_CHECKPOINT.set(checkpoint)
     try:
         result = operation()
     except SystemExit as exc:
         if exc.code in (None, 0):
-            try:
-                checkpoint.write(status="COMPLETED", metrics={"exit_code": 0})
-            except NoOwnedCheckpointOutputs as checkpoint_error:
-                logger.record("SKIP", public_command, reason=str(checkpoint_error))
+            _finalize_checkpoint(checkpoint, logger, public_command, exit_code=0)
         else:
             _record_partial(checkpoint, logger, public_command, exc, diagnostics)
         raise
     except BaseException as exc:
         _record_partial(checkpoint, logger, public_command, exc, diagnostics)
         raise
+    finally:
+        _ACTIVE_CHECKPOINT.reset(token)
 
     failed = (
         isinstance(result, int)
@@ -184,14 +210,27 @@ def run_direct_with_checkpoint(
         if not isinstance(result, StartupFailure):
             _record_partial(checkpoint, logger, public_command, None, diagnostics)
         return result
-    try:
-        checkpoint.write(
-            status="COMPLETED",
-            metrics={"return_type": type(result).__name__},
-        )
-    except NoOwnedCheckpointOutputs as checkpoint_error:
-        logger.record("SKIP", public_command, reason=str(checkpoint_error))
+    _finalize_checkpoint(
+        checkpoint, logger, public_command, return_type=type(result).__name__,
+    )
     return result
 
 
-__all__ = ["run_direct_with_checkpoint"]
+def _finalize_checkpoint(
+    checkpoint: ExecutionCheckpoint,
+    logger: CheckpointAuditLogger,
+    command: str,
+    **metrics: Any,
+) -> None:
+    try:
+        checkpoint.write(status="COMPLETED", metrics=metrics)
+    except NoOwnedCheckpointOutputs as exc:
+        logger.record("SKIP", command, reason=str(exc))
+    except (OSError, RuntimeError) as exc:
+        logger.record("FAILED", command, action="finalize_checkpoint", error=str(exc))
+        raise RuntimeError(
+            "Checkpoint finalization failed. Existing outputs were preserved. %s" % exc
+        ) from exc
+
+
+__all__ = ["establish_checkpoint_input_baseline", "run_direct_with_checkpoint"]

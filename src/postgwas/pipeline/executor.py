@@ -256,6 +256,7 @@ def execute_pipeline(
                                 outcome="Resumed checksum-validated checkpoint",
                             )
                     continue
+                checkpoint.establish_input_baseline()
                 runner_started = True
                 runner = resolve_reference(spec.runner)
                 with validation_scope(module_name):

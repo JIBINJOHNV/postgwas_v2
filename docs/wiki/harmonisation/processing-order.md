@@ -22,6 +22,13 @@ After all independent datasets have been attempted, any failed or partial
 dataset makes the command exit nonzero and prevents a completed batch
 checkpoint. Successful dataset outputs remain available.
 
+After startup validation, PostGWAS fingerprints configured shared references
+and their indexes. It fingerprints each study's inputs when that study starts.
+Changes to filesystem metadata trigger a fresh checksum. Identical contents
+can still be checkpointed. Changed contents, a missing input or an unstable
+read prevent a completed checkpoint. The terminal reports the dataset outcome
+separately from command completion, which also requires checkpoint finalization.
+
 Dataset preparation and analysis share one parent process. Failure accounting
 retains dataset IDs rather than exception objects, whose tracebacks can keep
 study dataframes alive ([Python exception semantics](https://docs.python.org/3.10/reference/compound_stmts.html#the-try-statement)).

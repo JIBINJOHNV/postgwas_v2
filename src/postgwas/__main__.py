@@ -220,6 +220,7 @@ def main():
             output_directory=screen_settings.output_directory,
             console=console,
             additional_inputs=additional_inputs,
+            explicit_resource_inventory=spec.direct_input_discovery is not None,
         )
 
     def run_command():
