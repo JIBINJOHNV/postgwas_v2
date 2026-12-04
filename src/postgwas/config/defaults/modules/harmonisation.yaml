@@ -619,6 +619,25 @@ module:
         sample_size_output_field: postgwas_sample_size_output_field
         population_af_reference_files: postgwas_population_af_reference_files
         population_af_fields: postgwas_population_af_fields
+    final_summary:
+      percentage_decimals: 2
+      correlation_decimals: 3
+      difference_decimals: 1
+      input_variant_rows: postgwas_input_variant_rows
+      input_snv_rows: postgwas_input_snv_rows
+      gwas2vcf_input_rows: postgwas_gwas2vcf_input_rows
+      gwas2vcf_input_snv_rows: postgwas_gwas2vcf_input_snv_rows
+      vcf_records: 'postgwas_vcf_records_{build}'
+      vcf_snv_records: 'postgwas_vcf_snv_records_{build}'
+      reference_panel: postgwas_qc_reference_panel
+      reference_population: postgwas_qc_reference_population
+      closest_population: postgwas_qc_closest_population
+      population_af_correlation: postgwas_qc_population_af_correlation
+      population_mean_af_difference_pp: postgwas_qc_population_mean_af_difference_pp
+      pass_rules: postgwas_qc_pass_rules
+      population_af_coverage: postgwas_qc_population_af_coverage
+      reference_af_mismatches: postgwas_qc_study_vs_reference_af_mismatches
+      total_passed: postgwas_qc_total_passed
     target_builds: {GRCh37: GRCh38, GRCh38: GRCh37}
     required_merge_groups: [input_build, target_build, raw_gwas2vcf]
     concordance_fields:

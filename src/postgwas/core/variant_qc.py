@@ -6,12 +6,22 @@ from dataclasses import asdict, dataclass
 from math import isfinite
 from typing import Any, Mapping
 
+import polars as pl
+
 
 _MISSING_ACTIONS = frozenset(("keep", "remove"))
 
 # MaCH Rsq is conventionally supported through 2; both QC backends share this
 # schema/runtime ceiling while retaining independently configured defaults.
 MAXIMUM_SUPPORTED_INFO_SCORE = 2.0
+
+
+def single_base_variant(first: pl.Expr, second: pl.Expr) -> pl.Expr:
+    """Classify two single canonical DNA alleles consistently across QC stages."""
+    bases = ("A", "C", "G", "T")
+    first = first.cast(pl.String, strict=False).str.to_uppercase()
+    second = second.cast(pl.String, strict=False).str.to_uppercase()
+    return (first.is_in(bases) & second.is_in(bases)).fill_null(False)
 
 
 def variant_qc_rule_display_groups(

@@ -603,6 +603,42 @@ class HarmonisationCsqPrefixes(StrictModel):
         return value
 
 
+class HarmonisationVcfSummaryConfig(StrictModel):
+    """Configured final VCF metadata names and display precision."""
+
+    percentage_decimals: int = Field(ge=0, le=8)
+    correlation_decimals: int = Field(ge=0, le=8)
+    difference_decimals: int = Field(ge=0, le=8)
+    input_variant_rows: str
+    input_snv_rows: str
+    gwas2vcf_input_rows: str
+    gwas2vcf_input_snv_rows: str
+    vcf_records: str
+    vcf_snv_records: str
+    reference_panel: str
+    reference_population: str
+    closest_population: str
+    population_af_correlation: str
+    population_mean_af_difference_pp: str
+    pass_rules: str
+    population_af_coverage: str
+    reference_af_mismatches: str
+    total_passed: str
+
+    @model_validator(mode="after")
+    def valid_header_names(self):
+        for name, value in self.model_dump().items():
+            if not isinstance(value, str):
+                continue
+            if name in {"vcf_records", "vcf_snv_records"}:
+                if value.count("{build}") != 1:
+                    raise ValueError(f"{name} must contain exactly one {{build}} placeholder")
+                value = value.replace("{build}", "build")
+            if re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", value) is None:
+                raise ValueError(f"{name} must be a valid VCF metadata name")
+        return self
+
+
 class HarmonisationVcfConfig(StrictModel):
     """Tool-facing VCF fields and build transitions used by bcftools."""
 
@@ -615,6 +651,7 @@ class HarmonisationVcfConfig(StrictModel):
     liftover_plugin: str
     liftover_tag_roles: HarmonisationLiftoverTagRoles
     provenance: HarmonisationVcfProvenanceConfig
+    final_summary: HarmonisationVcfSummaryConfig
     concordance_fields: dict[str, str]
     table_delimiter: str
     table_null_values: list[str]
@@ -729,6 +766,19 @@ class HarmonisationVcfConfig(StrictModel):
             for source, target in self.target_builds.items()
         ):
             raise ValueError("target_builds must contain reversible build pairs")
+        header_names = list(self.provenance.headers.values())
+        for key, name in self.final_summary.model_dump().items():
+            if not isinstance(name, str):
+                continue
+            if key in {"vcf_records", "vcf_snv_records"}:
+                header_names.extend(name.format(build=build.lower()) for build in self.target_builds)
+            else:
+                header_names.append(name)
+        if len(set(header_names)) != len(header_names) or any(
+            re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", name) is None
+            for name in header_names
+        ):
+            raise ValueError("PostGWAS provenance and final summary VCF header names must be valid and unique")
         if set(self.csq_prefixes_by_build) != set(self.target_builds):
             raise ValueError(
                 "csq_prefixes_by_build must define exactly every target_builds genome build"

@@ -77,6 +77,8 @@ from postgwas.core.pipeline_logging import (
 from postgwas.core.ui import MeasuredProgress, StageProgress
 from postgwas.core.ui.screen import screen_field, screen_line
 from postgwas.core.paths import configured_output_path
+from postgwas.core.variant_qc import single_base_variant
+from postgwas.modules.harmonisation.vcf_finalisation import finalise_vcf_headers
 from postgwas.core.io.artifacts import publish_artifact_set
 from postgwas.core.io.reports import write_json_report
 from postgwas.modules.harmonisation.rejects import (
@@ -898,16 +900,7 @@ def _ready_variant_type_counts(df, sample_column_dict):
             "and other-allele columns are unavailable: %s."
             % ", ".join(str(column) for column in missing)
         )
-    bases = ["A", "C", "G", "T"]
-    effect = pl.col(ea_col).cast(pl.String, strict=False).str.to_uppercase()
-    other = pl.col(oa_col).cast(pl.String, strict=False).str.to_uppercase()
-    is_snp = (
-        (effect.str.len_chars() == 1)
-        & (other.str.len_chars() == 1)
-        & effect.is_in(bases)
-        & other.is_in(bases)
-    ).fill_null(False)
-    snps = int(df.select(is_snp.sum().alias("snps")).item() or 0)
+    snps = int(df.select(single_base_variant(pl.col(ea_col), pl.col(oa_col)).sum()).item() or 0)
     return {
         "snps": snps,
         "indels_or_other_variants": int(df.height) - snps,
@@ -2531,6 +2524,8 @@ def process_one_chromosome(
                 input_config=gwas2vcf_input,
                 logger=logger,
             )
+            exported_snvs = _ready_variant_type_counts(df, sample_column_dict)["snps"]
+            ctx.extra["snv_rows"] = exported_snvs
             ctx.set_rows(df.height, removed=0)
 
         # --------------------------------------------------------------
@@ -2606,6 +2601,7 @@ def process_one_chromosome(
             "info_qc": info_qc,
             "final_completeness_qc": final_check_qc,
             "gwas2vcf_exit_code": gwas2vcf_exit_code,
+            "adapter_input_snv_rows": exported_snvs,
         }
         status = "ok"
         logger.info("Chromosome %s completed all %d steps." % (chromosome, CHR_STEP_TOTAL))
@@ -2975,6 +2971,9 @@ def _prepare_dataset_for_chromosome_processing(
         )
         ctx.set_rows(df.height)
         ctx.rows_in = polars_rows
+        input_snvs = _ready_variant_type_counts(source_snapshot, sample_column_dict)["snps"]
+        field_completeness["original_input_snv_rows"] = input_snvs
+        ctx.extra["original_input_snv_rows"] = input_snvs
 
     removed_excluded_chromosomes = int(
         (field_completeness.get("chromosome_exclusion") or {}).get("excluded_rows", 0)
@@ -5129,6 +5128,30 @@ def _run_post_merge_stages(
             concated_vcf_files.get("merge_status", "OK"),
         )
         manifest["status"] = status
+        if status == "OK":
+            export_counts = [
+                dataset_extra["chromosome_summaries"][chromosome]["stage_qc"]["adapter_input_snv_rows"]
+                for chromosome in expected_adapter_rows
+            ]
+            header_counts = finalise_vcf_headers(
+                paths={build: primary_outputs[build] for build in vcf_config["target_builds"]},
+                dataset_id=sample_id,
+                input_build=grch_version,
+                input_rows=pre_vcf_summary["total_variant_infile"],
+                input_snvs=dataset_extra["field_completeness"]["original_input_snv_rows"],
+                adapter_rows=total_variants_in_gwas2vcf_input,
+                adapter_snvs=sum(export_counts),
+                assessment=assessment,
+                population=population_frequency_result,
+                panel=default_comparison_af,
+                reference_population=comparison_cols,
+                vcf_config=vcf_config,
+                bcftools=bcftools_bin,
+                threads=threads,
+                logger=logger,
+            )
+            manifest["vcf_header_summary"] = header_counts
+            ctx.extra["vcf_header_summary"] = header_counts
         removed_gwas2vcf_artifacts = []
         if status == "OK" and not keep_gwas2vcf_intermediate:
             removed_gwas2vcf_artifacts = remove_merged_gwas2vcf_intermediate(

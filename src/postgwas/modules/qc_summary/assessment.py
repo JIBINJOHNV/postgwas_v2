@@ -33,6 +33,7 @@ from postgwas.core.polars_runtime import (
 from postgwas.core.ui import StageProgress
 from postgwas.core.variant_qc import (
     VariantQCPolicy,
+    single_base_variant,
     variant_qc_rule_display_groups,
 )
 from postgwas.core.vcf import (
@@ -572,13 +573,7 @@ def _all_rows() -> pl.Expr:
 def _variant_masks() -> dict[str, pl.Expr]:
     ref = _text("REF").str.to_uppercase()
     alt = _text("ALT").str.to_uppercase()
-    bases = ["A", "C", "G", "T"]
-    snp = (
-        (ref.str.len_chars() == 1)
-        & (alt.str.len_chars() == 1)
-        & ref.is_in(bases)
-        & alt.is_in(bases)
-    )
+    snp = single_base_variant(ref, alt)
     transition = snp & (
         ((ref == "A") & (alt == "G"))
         | ((ref == "G") & (alt == "A"))

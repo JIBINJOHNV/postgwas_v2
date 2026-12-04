@@ -135,6 +135,33 @@ cleanup runs only after post-merge status is `OK`. The build keys come from
 `vcf_processing.target_builds`; cleanup uses only the exact configured raw path
 and cannot match either final VCF or another dataset.
 
+### PostGWAS VCF metadata
+
+The two final VCFs group their PostGWAS metadata immediately above the
+`#CHROM` line. Scientific provenance and any applicable QC settings come
+first. The variant counts come last. Each VCF declares its own coordinate
+build and records the following dataset-level counts.
+
+- Original input rows and single-nucleotide variant (SNV) rows, plus rows and
+  SNV rows submitted to GWAS-to-VCF. Duplicate input rows are counted at the
+  stage where they are present.
+- Merged VCF records and SNV records for each output build, measured from the
+  published dataset outputs.
+
+The input-build VCF also records the selected reference panel and population,
+the closest supported population and frequency similarity metrics, and the
+active virtual QC rules. Population-frequency coverage gives the count and
+share of all VCF records with valid study and reference frequencies for each
+population. Reference mismatches give the count above the configured absolute
+ALT-allele frequency difference among records comparable to the selected
+reference. The total QC pass count describes the virtual subset of the original
+output. Files derived by filtering or subsetting the original VCF may inherit
+its header metadata, which describes the original output.
+
+Inspect the metadata with `bcftools view --no-version -h FILE.vcf.gz`. The two
+primary VCFs are reindexed and checked before publication. Optional concordance
+reads the final input-build VCF afterwards.
+
 ### Consequence annotations
 
 `INFO/BCSQ` reports per-record consequences from `bcftools csq --local-csq`.

@@ -1,0 +1,106 @@
+"""Native VCF finalisation keeps both builds readable and the records intact."""
+
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+from postgwas.config import load_configuration
+from postgwas.modules.harmonisation import vcf_finalisation
+from postgwas.modules.harmonisation.vcf_processing import _render_provenance_headers
+from postgwas.modules.qc_summary.service import run_qc_assessment
+
+
+def _bcftools(*arguments, **kwargs):
+    return subprocess.run(["bcftools", *arguments], check=True, text=True, **kwargs)
+
+
+@pytest.mark.skipif(not shutil.which("bcftools"), reason="bcftools is required")
+@pytest.mark.parametrize("fail_index", [False, True])
+def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_index):
+    modules = load_configuration().modules
+    config = modules.harmonisation.vcf_processing.model_dump()
+    regular = [
+        "##fileformat=VCFv4.2",
+        "##genome_build=GRCh37",
+        "##contig=<ID=1,length=1000000>",
+        '##INFO=<ID=AF,Number=A,Type=Float,Description="Study ALT frequency">',
+        '##INFO=<ID=EUR,Number=A,Type=Float,Description="Reference ALT frequency">',
+        '##FORMAT=<ID=AF,Number=A,Type=Float,Description="Study ALT frequency">',
+        '##FORMAT=<ID=SI,Number=A,Type=Float,Description="Imputation quality">',
+        '##FORMAT=<ID=LP,Number=A,Type=Float,Description="Minus log10 P">',
+        '##FORMAT=<ID=NEF,Number=A,Type=Integer,Description="Effective sample size">',
+    ]
+    columns = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tstudy"
+    record1 = "1\t100\t.\tA\tG\t.\tPASS\tAF=0.2;EUR=0.21\tAF:SI:LP:NEF\t0.2:0.9:8:1000"
+    record2 = "1\t101\t.\tA\tT\t.\tPASS\tAF=0.5;EUR=0.8\tAF:SI:LP:NEF\t0.5:0.9:8:1000"
+    count = {"GRCh37": (2, 2), "GRCh38": (1, 0)}
+    paths = {}
+    before = {}
+    for build, records in (("GRCh37", [record1, record2]), ("GRCh38", [record1.replace("\tA\tG\t", "\tA\tGG\t")])):
+        provenance = _render_provenance_headers(
+            {"dataset_id": "study"}, vcf_config=config, input_build="GRCh37",
+            output_build=build, merge_group="input_build",
+        )
+        header = [line if not line.startswith("##genome_build=") else f"##genome_build={build}" for line in regular]
+        path = paths[build] = tmp_path / f"{build}.vcf.gz"
+        contents = "\n".join([header[0], *provenance, *header[1:], columns, *records]) + "\n"
+        _bcftools("view", "--no-version", "-Oz", "-o", path, "-", input=contents)
+        _bcftools("index", "-t", path)
+        before[build] = _bcftools("view", "-H", "-r", "1", path, capture_output=True).stdout
+    qc = modules.qc_summary
+    qc = qc.model_copy(update={"rules": qc.rules.model_copy(update={"maximum_af_difference": 0.15})})
+    assessment = run_qc_assessment(
+        vcf_path=paths["GRCh37"], output_directory=tmp_path, dataset_id="study",
+        external_af_name="EUR", configuration=qc, bcftools_bin="bcftools",
+        genome_build_header=config["genome_build_header"],
+        supported_genome_builds=tuple(config["target_builds"]), threads=1,
+    )
+    assert assessment["raw"]["af_difference_above_cutoff"] == assessment["excluded_total"] == 1
+    if fail_index:
+        original = vcf_finalisation.run_checked_command
+
+        def fail_target_index(arguments, *args, **kwargs):
+            if arguments[1] == "index" and Path(arguments[-1]).name == paths["GRCh38"].name:
+                raise RuntimeError("test index failure")
+            return original(arguments, *args, **kwargs)
+
+        monkeypatch.setattr(vcf_finalisation, "run_checked_command", fail_target_index)
+
+    arguments = dict(
+        paths=paths, dataset_id="study", input_build="GRCh37",
+        input_rows=5, input_snvs=4, adapter_rows=3, adapter_snvs=2,
+        assessment=assessment,
+        population={"status": "inconclusive", "total_records": 2, "populations": {
+            "X1": {"usable_frequency_pairs": 2, "pearson_correlation": 0.8, "mean_absolute_difference": 0.1},
+            "X2": {"usable_frequency_pairs": 1, "pearson_correlation": None, "mean_absolute_difference": None},
+        }},
+        panel="TEST_PANEL", reference_population="EUR", vcf_config=config,
+        bcftools="bcftools", threads=1, logger=None,
+    )
+    if fail_index:
+        snapshots = {path: path.read_bytes() for vcf in paths.values() for path in (vcf, Path(f"{vcf}.tbi"))}
+        with pytest.raises(RuntimeError, match="test index failure"):
+            vcf_finalisation.finalise_vcf_headers(**arguments)
+        assert all(path.read_bytes() == data for path, data in snapshots.items())
+        return
+
+    final = vcf_finalisation.finalise_vcf_headers(**arguments)
+    assert final == {build: {"records": records, "snvs": snvs} for build, (records, snvs) in count.items()}
+    for build, path in paths.items():
+        lines = _bcftools("view", "--no-version", "-h", path, capture_output=True).stdout.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("##postgwas_"))
+        assert all(line.startswith("##postgwas_") for line in lines[start:-1])
+        assert lines[-1].startswith("#CHROM\t")
+        assert '##postgwas_vcf_snv_records_grch38="0"' in lines
+        assert '##postgwas_vcf_records_grch37="2"' in lines
+        assert '##postgwas_input_snv_rows="4"' in lines
+        assert _bcftools("view", "-H", "-r", "1", path, capture_output=True).stdout == before[build]
+        if build == "GRCh37":
+            assert '##postgwas_qc_closest_population="inconclusive"' in lines
+            assert '##postgwas_qc_population_af_coverage="X1: 2 of 2 (100.00%) | X2: 1 of 2 (50.00%)"' in lines
+            assert any("15 percentage points" in line for line in lines if "mismatches=" in line)
+            assert lines[-2] == '##postgwas_qc_total_passed="1 of 2 (50.00%)"'
+        else:
+            assert not any(line.startswith("##postgwas_qc_") for line in lines)

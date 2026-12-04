@@ -77,6 +77,11 @@ def assess_population_frequency_table(
                 ),
             ])
         for population in populations:
+            pair_coverage = (
+                valid_frequency_mask(pl.col("STUDY_AF"))
+                & valid_frequency_mask(pl.col(population))
+            )
+            expressions.append(pair_coverage.sum().alias("%s_usable_pairs" % population))
             population_complete = pl.when(complete).then(pl.col(population))
             expressions.extend([
                 pl.corr(
@@ -121,6 +126,7 @@ def assess_population_frequency_table(
     for population in populations:
         metrics[population] = {
             "comparable_variants": comparable,
+            "usable_frequency_pairs": int(values["%s_usable_pairs" % population] or 0),
             "pearson_correlation": _finite_number(
                 values["%s_correlation" % population]
             ),
