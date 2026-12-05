@@ -675,6 +675,8 @@ class HarmonisationConfigTests(unittest.TestCase):
             render_module_configuration("qc_summary", style="values")
         )
         self.assertEqual(qc_exported["rules"]["maf_min"], 0.01)
+        self.assertIs(qc_exported["rules"]["remove_mhc"], True)
+        self.assertIs(load_configuration().modules.filtering.remove_mhc, False)
         self.assertTrue(
             exported["policies"]["execution"]["fail_dataset_on_chr_error"]
         )

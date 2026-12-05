@@ -20,7 +20,7 @@ rules:
   remove_palindromic: false
   palindromic_lower: 0.4
   palindromic_upper: 0.6
-  remove_mhc: false
+  remove_mhc: true
   mhc_regions:
     GRCh37:
       chromosome: '6'

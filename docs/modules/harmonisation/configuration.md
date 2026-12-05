@@ -1373,6 +1373,11 @@ rejection provenance, explicit count reconciliation, and separate chromosome,
 merged-VCF and output integrity. “QC-passed” is a virtual assessment; the raw
 merged VCF remains unchanged.
 
+By default, `modules.qc_summary.rules.remove_mhc: true` excludes records in
+the configured build-specific MHC interval from the virtual QC-passed subset.
+Those records remain in the raw VCF and its assessed record count. Set the
+rule to `false` to allow MHC records to pass the other QC rules.
+
 The QC module then runs its shared `bcftools query` data pass against the
 input-build merged VCF. It infers that file's coordinate build from its exact
 `##genome_build=<build>` header declaration and extracts only the configured
