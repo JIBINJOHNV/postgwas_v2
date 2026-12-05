@@ -704,8 +704,12 @@ report before changing thresholds. Important current boundaries include:
 
 - Harmonisation and pathway enrichment are standalone-only. The pipeline
   accepts one PostGWAS-harmonised study VCF per invocation.
-- Differently anchored or padded indels are not FASTA-normalised before the
-  strand-reference join and may be rejected as unmatched. See the
+- **Insertion and deletion variants (indels).** PostGWAS can match indels when
+  the study and reference panel use the same genomic position and compatible
+  allele sequences. It matches against the panel before left-aligning indels,
+  so two records that describe the same change can be reported as
+  `reference_unmatched` and rejected if they use different positions or include
+  different surrounding bases.
   [harmonisation processing guide](docs/wiki/harmonisation/processing-order.md).
 - CALDERA pipeline integration currently supports GRCh37 only. Direct-mode
   GRCh38 has additional identifier requirements described in its guide.
@@ -745,6 +749,13 @@ Cite the methods, software and reference datasets used in your analysis.
 [Analysis assumptions and limitations](docs/wiki/core/scientific-considerations.md)
 
 ## Development and licensing
+
+### Future work
+
+- **Improve indel harmonisation.** Evaluate normalising study and reference
+  indels to a common representation before matching. Report separately when
+  the panel has no record at the study position and when it has a record there
+  but the alleles do not match.
 
 ### Documentation and development checks
 
