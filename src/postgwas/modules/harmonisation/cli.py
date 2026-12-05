@@ -42,7 +42,7 @@ from postgwas.modules.harmonisation.allele_frequency import StudyAlleleFrequency
 from postgwas.modules.harmonisation.errors import SummaryStatisticsReadError
 from postgwas.modules.harmonisation.qc_reporting import (
     effect_scale_description,
-    summarise_strand_orientation,
+    get_strand_orientation_summary,
 )
 from postgwas.modules.harmonisation.html_report import (
     write_dataset_report as write_dataset_html_report,
@@ -1146,7 +1146,7 @@ def _run_summary_record(
     dataset = manifest.get("dataset") or {}
     build = dataset.get("genome_build") or {}
     decisions = dataset.get("study_decisions") or {}
-    strand = summarise_strand_orientation(dataset)
+    strand = get_strand_orientation_summary(dataset)
     population = manifest.get("population_frequency_qc") or {}
     pre_vcf = manifest.get("pre_vcf_summary") or {}
     assessment_summary = manifest.get("qc_assessment") or {}

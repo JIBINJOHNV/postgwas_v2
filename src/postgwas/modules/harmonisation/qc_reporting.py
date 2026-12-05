@@ -37,6 +37,7 @@ def effect_scale_description(effect_type: Any) -> str:
 
 
 _ORIENTED_STRAND_ACTIONS = RESOLVED_STRAND_ACTIONS
+STRAND_ORIENTATION_SUMMARY_KEY = "strand_orientation_summary"
 
 
 def _nonnegative_integer(value: Any) -> int | None:
@@ -277,6 +278,16 @@ def summarise_strand_orientation(
     }
 
 
+def get_strand_orientation_summary(
+    dataset_summary: dict[str, Any],
+) -> dict[str, Any]:
+    """Read the finalised summary, with a fallback for older or early-failure manifests."""
+    saved = dataset_summary.get(STRAND_ORIENTATION_SUMMARY_KEY)
+    if isinstance(saved, dict) and saved:
+        return saved
+    return summarise_strand_orientation(dataset_summary)
+
+
 def harmonisation_qc_summary_lines(
     pre_vcf: dict[str, Any],
     assessment: dict[str, Any],
@@ -481,7 +492,7 @@ def harmonisation_qc_takeaway_lines(
     )
     if genome_build_info.get("acceptance_path") == "low_coverage_fallback":
         build_source = "experimental low-coverage fallback"
-    orientation = summarise_strand_orientation(dataset_summary)
+    orientation = get_strand_orientation_summary(dataset_summary)
     orientation_status = str(orientation["status"])
     reference_population_value = (
         orientation.get("reference_population") or reference_population

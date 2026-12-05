@@ -912,3 +912,95 @@ def test_raw_p_side_output_refuses_incomplete_rows_before_replacing_previous_fil
         )
     assert output.read_bytes() == b"previous output"
     assert set(tmp_path.iterdir()) == {source, output}
+
+
+@pytest.mark.parametrize(("case", "expected_status", "matched"), [
+    ("complete", "success", 8),
+    ("partial", "partial", 8),
+    ("missing", "unavailable", None),
+    ("unbalanced", "inconsistent", 8),
+])
+def test_terminal_and_flat_reports_reuse_final_strand_counts(
+    tmp_path, monkeypatch, case, expected_status, matched,
+):
+    from postgwas.modules.harmonisation import cli, qc_reporting
+    from postgwas.modules.harmonisation.sample_sheet import HarmonisationSampleSheetRow
+
+    dataset = {
+        "completed": ["1"],
+        "failed": [],
+        "chromosomes": {"1": {"status": "ok"}},
+        "chromosome_summaries": {
+            "1": {
+                "stage_qc": {
+                    "eaf_qc": {
+                        "strand_orientation": {
+                            "status": "success",
+                            "initial_variants": 10,
+                            "final_variants": 7 if case == "unbalanced" else 8,
+                            "reference_file": "panel.tsv.gz",
+                            "reference_population_column": "EUR",
+                            "study_strand_consensus": "forward",
+                            "actions": {"forward": 5, "forward_swapped": 3},
+                            "reference_unmatched": 1,
+                            "palindromic_ambiguous": 1,
+                            "reference_ambiguous": 0,
+                            "palindromic_resolution_counts": {"internal_eaf": 1},
+                        },
+                    },
+                },
+            },
+        },
+    }
+    if case == "partial":
+        dataset["chromosomes"]["2"] = {"status": "failed"}
+        dataset["failed"] = ["2"]
+    if case == "missing":
+        dataset["chromosome_summaries"] = {}
+
+    row = HarmonisationSampleSheetRow(
+        config_version=2, dataset_id="study", input_file="/input/study.tsv",
+        chromosome_column="CHR", position_column="POS", effect_allele_column="EA",
+        other_allele_column="OA", effect_column="BETA", p_value_column="P",
+        effect_allele_frequency_column="EAF", control_count=1000,
+    )
+    assessment = {
+        "raw": {},
+        "qc_passed": {},
+        "sample_size_reference_quantile": 0.95,
+        "field_labels": {
+            "study_format_af": "FORMAT/AF",
+            "imputation_format": "FORMAT/SI",
+            "effective_sample_size_format": "FORMAT/NE",
+            "external_info_af": "INFO/AF",
+        },
+    }
+    monkeypatch.setattr(cli, "_read_qc_assessment_report", lambda *args, **kwargs: assessment)
+
+    def reports(evidence):
+        terminal = qc_reporting.harmonisation_qc_takeaway_lines(
+            {}, assessment, genome_build_info={}, study_decisions={},
+            population_frequency={}, dataset_summary=evidence, merge_summary={},
+            primary_outputs={}, final_status="PARTIAL",
+        )
+        flat_record = cli._run_summary_record(
+            row, status="PARTIAL", manifest_path=tmp_path / "manifest.json",
+            manifest={"dataset": evidence}, strand_reference_panel="panel",
+            strand_reference_population="EUR", comparison_af_panel="panel",
+            comparison_af_population="EUR",
+        )
+        return terminal, flat_record
+
+    legacy_terminal, legacy_record = reports(dataset)
+    assert legacy_record["strand_status"] == expected_status
+    assert legacy_record["strand_matched"] == matched
+    summary = qc_reporting.summarise_strand_orientation(dataset)
+    saved_dataset = json.loads(json.dumps({
+        **dataset, qc_reporting.STRAND_ORIENTATION_SUMMARY_KEY: summary,
+    }))
+
+    def unexpected_aggregation(*args, **kwargs):
+        pytest.fail("A report recalculated the saved strand-orientation summary")
+
+    monkeypatch.setattr(qc_reporting, "summarise_strand_orientation", unexpected_aggregation)
+    assert reports(saved_dataset) == (legacy_terminal, legacy_record)

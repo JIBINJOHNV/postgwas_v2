@@ -630,7 +630,9 @@ dataset log. Within the harmonisation directory:
   records each retained variant's allele-orientation action; the positional
   adapter mapping deliberately excludes that audit-only column;
 - `<dataset>_run_manifest.json` records status, build, VCFs, QC reports, timing,
-  chromosome state, and optional validation;
+  chromosome state, and optional validation. The terminal, CSV, and HTML reports
+  share the finalised `dataset.strand_orientation_summary`. Reports rebuilt from
+  older manifests derive it from their recorded chromosome counters;
 - `logs/<dataset>_dataset.log` is the dataset log;
 - `logs/<dataset>_chr<chromosome>.log` preserves chromosome attempts;
 - `logs/<dataset>_combined.log` concatenates the final audit trail;

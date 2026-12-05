@@ -204,8 +204,10 @@ from postgwas.core.values import optional_text
 from postgwas.config.models.modules.qc_summary import QCSummaryConfig
 from postgwas.modules.qc_summary.service import run_qc_assessment
 from postgwas.modules.harmonisation.qc_reporting import (
+    STRAND_ORIENTATION_SUMMARY_KEY,
     harmonisation_qc_summary_lines,
     harmonisation_qc_takeaway_lines,
+    summarise_strand_orientation,
 )
 from postgwas.modules.harmonisation.shared.variant_columns import (
     retained_chromosome_scope,
@@ -4536,6 +4538,7 @@ def harmonise_chromosomes(
     dataset_extra["rounds"] = round_no
     dataset_extra["genome_build"] = genome_build_info
     dataset_extra["chromosome_summaries"] = summaries
+    dataset_extra[STRAND_ORIENTATION_SUMMARY_KEY] = summarise_strand_orientation(dataset_extra)
     field_completeness = finalise_field_completeness_report(
         field_completeness,
         summaries,
