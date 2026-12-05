@@ -136,7 +136,8 @@ def run_gwas2vcf(
             f"{expected_count:,} harmonised row(s) were exported, but the raw VCF "
             f"contains {observed_count:,} record(s). The adapter may have skipped "
             "variants because of reference-allele, FASTA, parsing, or writing "
-            "errors; downstream annotation was not started."
+            "errors; downstream annotation was not started. "
+            f"See the adapter transcript for reported read and harmonisation totals: {transcript}"
         )
     if logger is not None:
         logger.record(

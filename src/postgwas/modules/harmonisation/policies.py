@@ -688,7 +688,7 @@ def load_registry(path=None):
     except ImportError:                                     # pragma: no cover
         raise RegistryError(
             "PyYAML is required to read the policy registry (%s)." % location
-        )
+        ) from None
     if not os.path.exists(location):
         raise RegistryError(
             "The policy registry is missing.\n"
@@ -959,7 +959,7 @@ class _Group(object):
         try:
             return self.__getattr__(item)
         except AttributeError as exc:
-            raise KeyError(str(exc))
+            raise KeyError(str(exc)) from exc
 
     def __contains__(self, item):
         return item in object.__getattribute__(self, "_values")

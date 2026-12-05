@@ -869,7 +869,8 @@ def harmonise_imputation_quality(
             )
             if out_of_range == "fail":
                 raise ImputationQualityError(
-                    explanation
+                    "Chromosome %s, INFO column %r. " % (chromosome, info_col)
+                    + explanation
                     + " Policy 'info.out_of_range' is 'fail', so the run stopped."
                 )
             if out_of_range == "null":
@@ -931,7 +932,8 @@ def harmonise_imputation_quality(
                 )
             if on_missing == "fail":
                 raise ImputationQualityError(
-                    explanation
+                    "Chromosome %s, INFO column %r. " % (chromosome, info_col)
+                    + explanation
                     + " Policy 'info.on_missing' is 'fail', so the run stopped."
                 )
             if on_missing == "reject":

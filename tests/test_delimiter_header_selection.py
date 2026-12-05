@@ -44,3 +44,45 @@ def test_headerless_detection_keeps_numeric_first_row(tmp_path):
 
     assert result.value == "|"
     assert result.column_count == 3
+
+
+def test_harmonisation_reports_unverified_parser_header(tmp_path, monkeypatch):
+    import polars as pl
+    from unittest.mock import Mock
+
+    from postgwas.modules.harmonisation import input_validation
+
+    source = tmp_path / "study.tsv"
+    source.write_text("CHR\tPOS\tP\n1\t10\t0.05\n", encoding="utf-8")
+    logger = Mock()
+
+    def unreadable_header(*args, **kwargs):
+        raise pl.exceptions.ComputeError("malformed CSV quoting")
+
+    monkeypatch.setattr(input_validation.pl, "read_csv", unreadable_header)
+    valid, problems = input_validation.validate_header(
+        {"chr_col": "CHR", "pos_col": "POS", "pval_col": "P"}, str(source), logger=logger,
+    )
+
+    assert valid
+    assert [(problem.config_key, problem.severity) for problem in problems] == [
+        ("input.delimiter", "warning"),
+    ]
+    assert "malformed CSV quoting" in problems[0].issue
+    assert "malformed CSV quoting" in logger.warn.call_args.args[0]
+    logger.info.assert_not_called()
+
+
+def test_harmonisation_header_uses_the_declared_separator(tmp_path):
+    from postgwas.modules.harmonisation.input_validation import validate_header
+
+    source = tmp_path / "study.csv"
+    source.write_text("CHR,POS,P\n1,10,0.05\n", encoding="utf-8")
+    mapping = {"chr_col": "CHR", "pos_col": "POS", "pval_col": "P"}
+    valid, problems = validate_header({**mapping, "delimiter": "tab"}, str(source))
+    assert not valid
+    assert {problem.config_key for problem in problems if problem.category == "column_not_found"} == set(mapping)
+
+    valid, problems = validate_header({**mapping, "delimiter": "comma"}, str(source))
+    assert valid
+    assert not problems

@@ -1039,7 +1039,7 @@ def _safe_glob_name(value, what):
         raise PipelineError(
             "%s contains a path separator (%r); it is used as a filename prefix, "
             "not a path." % (what, text)
-        )
+        ) from exc
     return text
 
 
@@ -1084,7 +1084,7 @@ def _resolve_policies(default_cfg_obj, sample_column_dict):
                     "The 'policies:' entry in the defaults YAML must be a block of "
                     "settings, not %r." % (candidate,)
                 ),
-            )
+            ) from exc
 
     try:
         policies = load_policies(block)
@@ -1125,7 +1125,7 @@ def _resolve_policies(default_cfg_obj, sample_column_dict):
                         "The 'policies' column for this dataset is not valid JSON: %s\n"
                         "Value was: %s" % (exc, text)
                     ),
-                )
+                ) from exc
         else:
             override = None
     if isinstance(override, dict) and override:
@@ -1138,7 +1138,7 @@ def _resolve_policies(default_cfg_obj, sample_column_dict):
                     "The per-dataset policy overrides have %d problem(s):\n\n%s"
                     % (len(exc.problems), exc)
                 ),
-            )
+            ) from exc
     declarations = {}  # type: Dict[str, Any]
     for sample_key, policy_key in (
         ("declared_effect_type", "effect.type"),
@@ -1786,7 +1786,7 @@ def build_resource_map(
         if not template:
             raise PipelineError(
                 "The harmonisation resource_layout.%s setting is missing." % name
-            )
+            ) from exc
         values = dict(fields)
         values.update(overrides)
         try:
@@ -5473,7 +5473,7 @@ def run_harmonisation_pipeline(
                 "Invalid harmonisation engine configuration '%s'.\n   Reason: %s"
                 % (default_cfg, e)
             ),
-        )
+        ) from e
 
     # Extract all defaults safely
     default_eaf_reference_source = default_cfg_obj[
@@ -5535,7 +5535,7 @@ def run_harmonisation_pipeline(
                 "Resolved logging.terminal_label_width must be a positive "
                 "integer; found %r." % progress_label_width
             ),
-        )
+        ) from e
     executables_prevalidated = bool(
         default_cfg_obj.get("executables_prevalidated", False)
     )

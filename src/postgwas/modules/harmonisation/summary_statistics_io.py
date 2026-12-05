@@ -269,7 +269,12 @@ def load_summary_statistics_table(file_path: str, sample_column_dict: dict, poli
     # 7. FINAL SANITY
     # ----------------------------
     if df.height == 0:
-        raise RuntimeError("❌ Empty dataframe")
+        raise RuntimeError(
+            "The summary-statistics table contains no data rows after parsing "
+            "%r with separator %r and comment prefix %r. Check that the file "
+            "contains variant rows and that its metadata settings match the input."
+            % (file_path, sep, comment_prefix)
+        )
     _emit(logger, "Loaded %d rows x %d columns" % (df.height, len(df.columns)))
     return df, sample_column_dict
 

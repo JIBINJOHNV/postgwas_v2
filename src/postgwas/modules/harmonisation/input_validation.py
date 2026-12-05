@@ -328,19 +328,16 @@ def read_summary_statistics_header(
     return [name.strip() for name in header], separator
 
 
-def _polars_header(header_line: str, separator: str) -> Optional[List[str]]:
-    """Cross-check the already-read header without parsing a compressed body."""
-    try:
-        frame = pl.read_csv(
-            io.StringIO(header_line + "\n"),
-            separator=separator,
-            n_rows=0,
-            has_header=True,
-            infer_schema_length=0,
-            comment_prefix="##",
-        )
-    except Exception:
-        return None
+def _polars_header(header_line: str, separator: str) -> List[str]:
+    """Cross-check the already-read header without parsing the file body."""
+    frame = pl.read_csv(
+        io.StringIO(header_line + "\n"),
+        separator=separator,
+        n_rows=0,
+        has_header=True,
+        infer_schema_length=0,
+        comment_prefix="##",
+    )
     return list(frame.columns)
 
 
@@ -890,7 +887,13 @@ def validate_header(cfg, sumstat_path, policies=None, logger=None):
 
         header_line = _first_data_line(path)
         header, separator = read_summary_statistics_header(
-            path, policies, header_line=header_line,
+            path,
+            policies,
+            configured_delimiter=(
+                declared_delimiter if declared_delimiter and declared_delimiter.lower() != "auto"
+                else None
+            ),
+            header_line=header_line,
         )
     except Exception as exc:
         read_error = (
@@ -1031,30 +1034,34 @@ def validate_header(cfg, sumstat_path, policies=None, logger=None):
             )
         )
 
-    # ---- cross-check what polars will actually see ------------------
-    effective = (
-        None if path.lower().endswith(".zip")
-        else _polars_header(header_line, separator)
-    )
-    if effective is not None and len(effective) != len(header):
-        problems.append(
-            Problem(
-                config_key="input.delimiter",
-                configured_value=repr(separator),
-                issue=(
-                    "splits the header into %d columns but polars reads %d"
-                    % (len(header), len(effective))
-                ),
-                suggestion="Set input.delimiter explicitly if the guess is wrong.",
-                category="file_unreadable",
-                stage="header",
-                severity="warning",
+    # Both parsers consume the same in-memory header under the resolved separator.
+    parser_issue = None
+    try:
+        effective = _polars_header(header_line, separator)
+    except (pl.exceptions.PolarsError, OSError, ValueError) as exc:
+        parser_issue = "Polars could not verify the header (%s: %s)" % (type(exc).__name__, exc)
+    else:
+        if len(effective) != len(header):
+            parser_issue = (
+                "splits the header into %d columns but Polars reads %d"
+                % (len(header), len(effective))
             )
-        )
+    if parser_issue is not None:
+        problems.append(Problem(
+            config_key="input.delimiter",
+            configured_value=repr(separator),
+            issue=parser_issue,
+            suggestion="Check the delimiter and quoting in the input header.",
+            category="file_unreadable",
+            stage="header",
+            severity="warning",
+        ))
 
     valid = _ok(problems)
     if logger is not None:
-        if valid:
+        if valid and parser_issue is not None:
+            _emit(logger, problems[-1].line(), warn=True)
+        elif valid:
             _emit(
                 logger,
                 "Header check passed: all %d configured column names are in the file."

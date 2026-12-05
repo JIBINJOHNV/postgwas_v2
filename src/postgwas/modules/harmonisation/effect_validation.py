@@ -724,7 +724,7 @@ def _z_pval_concordance(
             "but they could not be imported (%s). Install the harmonisation runtime "
             "dependencies, or explicitly set validation.z_pval_concordance to 'off'."
             % exc
-        )
+        ) from exc
 
     z_values = df.get_column(z_col).cast(pl.Float64, strict=False).to_numpy()
     p_values = df.get_column(pval_col).cast(pl.Float64, strict=False).to_numpy()
