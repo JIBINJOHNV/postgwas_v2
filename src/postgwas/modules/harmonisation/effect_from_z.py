@@ -546,6 +546,17 @@ def enforce_x_chromosome_z_only_policy(
     return decision
 
 
+def resolve_effect_trait_type(trait_type, sample):
+    """Resolve case-control evidence for effect interpretation only."""
+    if trait_type == "auto" and all(
+        optional_text(sample.get(key)) is not None
+        or optional_text(sample.get(key + "_col")) is not None
+        for key in ("ncase", "ncontrol")
+    ):
+        return "binary"
+    return trait_type
+
+
 def describe_effect_from_z_reconstruction(
     method: str,
     phenotype_standard_deviation: Optional[float] = None,
@@ -1343,7 +1354,9 @@ def derive_effect_and_standard_error_from_z(
     qc_info["effect_estimate_citation"] = reconstruction["citation"]
     qc_info["effect_estimate_pubmed_urls"] = list(reconstruction["pubmed_urls"])
     qc_info["invalid_reconstructed_statistics"] = 0
-    qc_info["effect_estimate_trait_type"] = trait_type
+    effective_trait_type = resolve_effect_trait_type(trait_type, sample_column_dict)
+    qc_info["effect_estimate_trait_type"] = effective_trait_type
+    qc_info["effect_estimate_trait_type_configured"] = trait_type
     qc_info["x_chromosome_z_only_policy"] = x_reconstruction_policy
     qc_info["effect_estimate_uses_neff"] = True
     qc_info["effect_estimate_eaf_assumption"] = "same_analysed_samples_as_z"
@@ -1353,7 +1366,7 @@ def derive_effect_and_standard_error_from_z(
             if reconstruction["scale_name"] == "standardized_effect_estimate"
             else "approximate_phenotype_scaled_not_log_odds_or_liability_scale"
         )
-        if trait_type == "binary"
+        if effective_trait_type == "binary"
         else None
     )
 
@@ -1376,7 +1389,7 @@ def derive_effect_and_standard_error_from_z(
         "reference panel, ancestry or sample-frequency differences can make the "
         "derived estimates inaccurate.",
     )
-    if trait_type == "binary":
+    if effective_trait_type == "binary":
         _warn(
             logger,
             "For this binary trait, the approximation uses the case-control effective "

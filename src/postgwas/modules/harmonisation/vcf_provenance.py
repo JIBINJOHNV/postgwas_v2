@@ -15,6 +15,7 @@ from postgwas.core.values import optional_text
 from postgwas.modules.harmonisation.effect_type import OR_STANDARD_ERROR_SCALES
 from postgwas.modules.harmonisation.effect_from_z import (
     describe_effect_from_z_reconstruction,
+    resolve_effect_trait_type,
 )
 from postgwas.modules.harmonisation.vcf_processing import CONSEQUENCE_ANNOTATION_MODE
 from postgwas.modules.harmonisation.study_properties import selected_eaf_replacement
@@ -546,6 +547,11 @@ def build_harmonisation_vcf_provenance(
         str(policies.get("effect_from_z.method")),
         policies.get("effect_from_z.phenotype_standard_deviation"),
     )
+    if resolve_effect_trait_type(trait_type, sample) == "binary":
+        reconstruction["output_scale"] += (
+            " — case-control Z-only approximation, not a logistic-regression "
+            "log odds ratio or a liability-scale effect"
+        )
     pvalue_output_field = str(output_fields["pvalue"])
     pvalue_output_tag = pvalue_output_field.split("/", 1)[1]
     values = {
