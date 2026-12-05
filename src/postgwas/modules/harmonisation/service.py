@@ -76,7 +76,7 @@ from postgwas.core.pipeline_logging import (
 )
 from postgwas.core.ui import MeasuredProgress, StageProgress
 from postgwas.core.ui.screen import screen_field, screen_line
-from postgwas.core.paths import configured_output_path
+from postgwas.core.paths import configured_output_path, validate_filename_component
 from postgwas.core.variant_qc import single_base_variant
 from postgwas.modules.harmonisation.vcf_finalisation import finalise_vcf_headers
 from postgwas.modules.harmonisation.study_z_p_qc import STUDY_Z_P_SECTION
@@ -1021,28 +1021,6 @@ def _chromosome_sort_key(chromosome):
     return ({"X": 100, "Y": 101, "XY": 102, "MT": 103}.get(text, 200), text)
 
 
-def _safe_glob_name(value, what):
-    # type: (Any, str) -> str
-    """A config-supplied name that is about to be interpolated into a glob.
-
-    The five ``os.system("rm -f ...")`` calls this replaces interpolated
-    ``gwas_outputname`` and ``outdir`` straight from the user's config CSV,
-    unquoted, into a shell command.
-    """
-    text = str(value or "").strip()
-    if not text:
-        raise PipelineError(
-            "%s is empty, so the cleanup pattern would match every file in the "
-            "output directory. Refusing to continue." % what
-        )
-    if os.sep in text or (os.altsep and os.altsep in text) or text in (".", ".."):
-        raise PipelineError(
-            "%s contains a path separator (%r); it is used as a filename prefix, "
-            "not a path." % (what, text)
-        ) from exc
-    return text
-
-
 def _deep_merge_policy_block(base, override):
     # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
     """Merge one policy block over another, group by group."""
@@ -1084,7 +1062,7 @@ def _resolve_policies(default_cfg_obj, sample_column_dict):
                     "The 'policies:' entry in the defaults YAML must be a block of "
                     "settings, not %r." % (candidate,)
                 ),
-            ) from exc
+            )
 
     try:
         policies = load_policies(block)
@@ -1095,7 +1073,7 @@ def _resolve_policies(default_cfg_obj, sample_column_dict):
                 "The policy block in the defaults YAML has %d problem(s):\n\n%s"
                 % (len(exc.problems), exc)
             ),
-        )
+        ) from exc
 
     declared_trait = optional_text((sample_column_dict or {}).get("trait_type"))
     trait_policy = {
@@ -1160,7 +1138,7 @@ def _resolve_policies(default_cfg_obj, sample_column_dict):
                     "The declared sample-sheet values have %d problem(s):\n\n%s"
                     % (len(exc.problems), exc)
                 ),
-            )
+            ) from exc
     if required_override:
         policies = policies.with_required_inputs(required_override)
     return policies
@@ -1786,7 +1764,7 @@ def build_resource_map(
         if not template:
             raise PipelineError(
                 "The harmonisation resource_layout.%s setting is missing." % name
-            ) from exc
+            )
         values = dict(fields)
         values.update(overrides)
         try:
@@ -1795,7 +1773,7 @@ def build_resource_map(
             raise PipelineError(
                 "Invalid resource_layout.%s template %r: %s"
                 % (name, template, exc)
-            )
+            ) from exc
         if relative.is_absolute() or ".." in relative.parts:
             raise PipelineError(
                 "resource_layout.%s must stay below the resource directory: %s"
@@ -5539,7 +5517,7 @@ def run_harmonisation_pipeline(
                 "Resolved logging.terminal_label_width must be a positive "
                 "integer; found %r." % progress_label_width
             ),
-        ) from e
+        )
     executables_prevalidated = bool(
         default_cfg_obj.get("executables_prevalidated", False)
     )
@@ -5569,10 +5547,10 @@ def run_harmonisation_pipeline(
         raise PipelineError(
             "Failed to create the output directory.\n   Path: %s\n   Reason: %s"
             % (output_folder, e)
-        )
+        ) from e
 
-    sample_id = _safe_glob_name(
-        sample_column_dict.get("gwas_outputname"), "gwas_outputname"
+    sample_id = validate_filename_component(
+        sample_column_dict.get("gwas_outputname"), "gwas_outputname", error_type=PipelineError,
     )
     log_dir = configured_output_path(
         output_folder, output_layout["logs_directory"], error_type=PipelineError,

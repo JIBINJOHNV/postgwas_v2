@@ -149,3 +149,26 @@ def test_empty_reject_summary_has_only_zero_total(tmp_path):
         summary = list(csv.DictReader(handle, delimiter="\t"))
     assert [(row["reject_reason"], row["total"]) for row in summary] == [("TOTAL", "0")]
     assert sum(totals.values()) == 0
+
+
+@pytest.mark.parametrize("invalid", [None, "", ".", "..", "a/b", "a\\b", "a\x00b"])
+def test_retry_cleanup_refuses_invalid_filename_components(tmp_path, invalid):
+    from postgwas.modules.harmonisation.cleanup import remove_partial_chromosome_outputs
+
+    with pytest.raises(ValueError, match="filename component"):
+        remove_partial_chromosome_outputs(tmp_path, invalid, "1", {})
+
+
+def test_retry_cleanup_matches_dataset_and_chromosome_names_literally(tmp_path):
+    from postgwas.config import load_configuration
+    from postgwas.modules.harmonisation.cleanup import remove_partial_chromosome_outputs
+
+    layout = dict(load_configuration().modules.harmonisation.output_layout.root)
+    matching = tmp_path / "study[1]_chrX[2]_vcf_input.tsv"
+    other_study = tmp_path / "study1_chrX[2]_vcf_input.tsv"
+    other_chromosome = tmp_path / "study[1]_chrX2_vcf_input.tsv"
+    for path in (matching, other_study, other_chromosome):
+        path.write_text("fixture\n", encoding="utf-8")
+
+    assert remove_partial_chromosome_outputs(tmp_path, "study[1]", "X[2]", layout) == 1
+    assert set(tmp_path.iterdir()) == {other_study, other_chromosome}

@@ -15,7 +15,7 @@ from postgwas.config import load_configuration
 from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.core.statistics import normal_z_magnitude_from_ln_p
 from postgwas.modules.harmonisation import service
-from postgwas.modules.harmonisation.cli import get_harmonisation_parser
+from postgwas.modules.harmonisation.cli import _engine_defaults, get_harmonisation_parser
 from postgwas.modules.harmonisation.concordance.analysis import _attach_harmonised_p_values
 from postgwas.modules.harmonisation.p_values import harmonise_p_values
 from postgwas.modules.harmonisation.rejects import SOURCE_INPUT_ROW_COLUMN
@@ -26,6 +26,30 @@ from postgwas.modules.harmonisation.study_properties import (
 from postgwas.modules.harmonisation.html_report import render_dataset_report
 from postgwas.modules.harmonisation.study_reporting import render_study_decisions
 from postgwas.modules.harmonisation.study_z_p_qc import assess_study_z_p
+
+
+def test_malformed_policy_block_reports_configuration_error():
+    with pytest.raises(service.ConfigError, match="must be a block of settings"):
+        service._resolve_policies({"policies": "malformed"}, {})
+
+
+def test_invalid_terminal_label_width_reports_configuration_error():
+    defaults = _engine_defaults(load_configuration())
+    defaults["terminal_progress"]["outcome_label_width"] = 0
+    with pytest.raises(service.ConfigError, match="terminal_label_width must be a positive integer"):
+        service.run_harmonisation_pipeline({}, defaults, threads=1)
+
+
+def test_missing_resource_template_reports_configuration_error(tmp_path):
+    with pytest.raises(service.PipelineError, match=r"resource_layout\.default_eaf setting is missing"):
+        service.build_resource_map(
+            chromosome="1", grch_version="GRCh37", target_build="GRCh38",
+            resource_folder=str(tmp_path), user_eaf_file=None,
+            default_eaf_reference_source="ALFA", default_comparison_af_file="ALFA",
+            resource_layout={}, user_info_file=None, dbsnp="dbSNP",
+            user_eaf_column=None, default_eaf_reference_column="EUR",
+            default_comparison_af_column="EUR", user_info_column=None, validate_files=False,
+        )
 
 
 def test_orientation_polars_scan_retains_all_alleles_across_batches(tmp_path):
@@ -693,6 +717,32 @@ def test_configured_reporting_limit_checks_uncapped_estimate():
     assert qc["zero_p_recovered"] == 1
     assert qc["zero_p_recovered_capped"] == 1
     assert qc["zero_p_rejection_reasons"]["zero_p_reporting_limit"] == 2
+
+
+def test_zero_p_recovery_distinguishes_magnitude_beyond_validated_range():
+    frame = pl.DataFrame({
+        SOURCE_INPUT_ROW_COLUMN: [1, 2, 3],
+        "P": ["1e-285", "0", "0"],
+        "Z": [_two_sided_z_for_lp(lp) for lp in (285, 282, 290)],
+        "BETA": [0.1, None, None],
+        "SE": [None] * 3,
+    })
+    result, qc, columns, _, _ = _zero_p_harmonise(frame)
+    assert result[SOURCE_INPUT_ROW_COLUMN].to_list() == [1, 2]
+    assert result[columns["pvalue_log_col"]][-1] / -math.log(10) == pytest.approx(282)
+    assert qc["zero_p_rejection_reasons"] == {"zero_p_unsupported_magnitude": 1}
+
+
+def test_one_sided_zero_p_recovery_reports_unsupported_test():
+    result, qc, _, decisions, _ = _zero_p_harmonise(_zero_p_study(), **{"pvalue.se_tail": 1})
+    assert decisions["study_z_p_agreement"]["status"] == "unsupported_test"
+    assert result[SOURCE_INPUT_ROW_COLUMN].to_list() == [*range(1, 100), 105]
+    assert qc["zero_p_recovered"] == 0
+    assert qc["zero_p_rejection_reasons"] == {
+        "zero_p_test_unsupported": 3,
+        "zero_p_conflicting_statistics": 1,
+        "zero_p_no_usable_z": 1,
+    }
 
 
 def test_zero_p_help_and_cli_overrides_use_the_public_options():

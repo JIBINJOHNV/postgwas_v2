@@ -38,6 +38,7 @@ from postgwas.core.paths import (
     configured_output_matches,
     configured_output_path,
     resolve_executable,
+    validate_filename_component,
 )
 from postgwas.core.processes import run_checked_command
 
@@ -65,19 +66,6 @@ __all__ = [
 # helpers
 # ----------------------------------------------------------------------
 _emit = partial(emit_message, screen_when_unlogged=True)
-
-
-def _safe_name(value, what):
-    """A config value used to build a filename must not carry a path in it."""
-    text = str(value).strip()
-    if not text:
-        raise ValueError("%s is empty; it is used to build output filenames." % what)
-    if os.sep in text or (os.altsep and os.altsep in text) or "\0" in text:
-        raise ValueError(
-            "%s = %r contains a path separator, which would write outside the "
-            "output directory." % (what, text)
-        )
-    return text
 
 
 def _summary_integer(value, field, source, row_number, minimum):
@@ -605,9 +593,9 @@ def finalise_harmonisation_outputs(
         The merged mapping and summary paths, plus what was moved and removed.
     """
     outdir = Path(output_dir)
-    name = _safe_name(gwas_outputname, "gwas_outputname")
+    name = validate_filename_component(gwas_outputname, "gwas_outputname")
     chromosomes = [
-        _safe_name(chromosome, "expected chromosome")
+        validate_filename_component(chromosome, "expected chromosome")
         for chromosome in expected_chromosomes
     ]
     if not chromosomes:
@@ -755,7 +743,7 @@ def finalise_harmonisation_outputs(
         outdir, output_layout["adapter_input_archive"], **values,
     )
     vcf_inputs = sorted(configured_output_matches(
-        outdir, output_layout["adapter_input"], **values,
+        outdir, output_layout["adapter_input"], literal_fields=("dataset_id",), **values,
     ))
     moved = []
     not_moved = []
@@ -820,7 +808,7 @@ def finalise_harmonisation_outputs(
             "external_eaf_partition", "external_info_partition",
         ):
             for candidate in sorted(configured_output_matches(
-                outdir, output_layout[pattern_name], **values,
+                outdir, output_layout[pattern_name], literal_fields=("dataset_id",), **values,
             )):
                 if not candidate.is_file():
                     continue
@@ -839,7 +827,7 @@ def finalise_harmonisation_outputs(
             if not merged:
                 continue
             for candidate in sorted(configured_output_matches(
-                outdir, output_layout[pattern_name], **values,
+                outdir, output_layout[pattern_name], literal_fields=("dataset_id",), **values,
             )):
                 if str(candidate) not in merged:
                     continue
@@ -876,8 +864,8 @@ def remove_partial_chromosome_outputs(
     Returns the number of files and directories removed.
     """
     base = Path(outdir)
-    sample = _safe_name(sample_id, "sample_id")
-    chrom = _safe_name(chromosome, "chromosome")
+    sample = validate_filename_component(sample_id, "sample_id")
+    chrom = validate_filename_component(chromosome, "chromosome")
     if not base.is_dir():
         _emit(logger, "Nothing to clean: %s does not exist." % base)
         return 0
@@ -901,7 +889,8 @@ def remove_partial_chromosome_outputs(
         "post_orientation_duplicates",
     ):
         for path in configured_output_matches(
-            base, output_layout[pattern_name] + "*", **values,
+            base, output_layout[pattern_name] + "*",
+            literal_fields=("dataset_id", "chromosome"), **values,
         ):
             key = str(path)
             if key in seen:

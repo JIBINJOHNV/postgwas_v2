@@ -1021,6 +1021,13 @@ p-based fallback and leaves unresolved cells for
 Literal raw zeros are handled in the preceding P-value step according to
 `pvalue.zero_action`. [Reported zero P configuration](../../modules/harmonisation/configuration.md#reported-raw-p--0)
 
+In `recover` mode, `zero_p_unsupported_magnitude` means the agreement checks
+passed, but the candidate export LP exceeds the largest LP validated by agreeing
+original positive P values for the applicable band and statistic source. `zero_p_test_unsupported`
+means the configured test is unsupported by the two-sided recovery procedure.
+These reasons are distinct from too few comparable pairs, low agreement, and
+row-specific problems such as missing or conflicting statistics.
+
 ## Stage 4 — Handle chromosome failures and reconcile rows
 
 **In:** the per-chromosome results, complete or failed.

@@ -179,8 +179,13 @@ _REASONS = {
         "The uncapped estimated P exceeds the study's configured zero-reporting limit.",
     "zero_p_insufficient_evidence":
         "Original positive P values provide insufficient support for this zero-P recovery.",
+    "zero_p_unsupported_magnitude":
+        "The candidate export LP exceeds the largest LP validated by agreeing original positive P values "
+        "for its band and statistic source.",
     "zero_p_low_agreement":
         "Agreement on original positive P values is below the configured recovery minimum.",
+    "zero_p_test_unsupported":
+        "Reported-zero P recovery requires a supported two-sided normal test.",
 
     # -- standard error from p-value -------------------------------
     "zero_p_missing_se":

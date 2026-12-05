@@ -23,6 +23,8 @@ def _gate_failure(metrics, denominator, agreement):
 
 def _strong_band_gates(agreement):
     """Resolve the applicable study and statistic-source gates once per band."""
+    if agreement.get("status") == "unsupported_test":
+        return "zero_p_test_unsupported", ()
     bands = agreement.get("bands")
     if not bands:
         return None, ()
@@ -96,6 +98,7 @@ def classify_reported_zeros(supplied, beta, se, settings, agreement):
                 outcome[rows] = failure
             elif strongest is not None:
                 supported = rows & (candidate <= strongest)
+                outcome[rows & ~supported] = "zero_p_unsupported_magnitude"
                 exported[supported] = candidate[supported]
                 outcome[supported] = "recovered"
                 outcome[supported & (uncapped > ceiling)] = "recovered_capped"

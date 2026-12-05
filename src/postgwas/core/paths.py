@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from glob import escape as escape_glob
 from pathlib import Path
 import shutil
 from typing import Type
@@ -45,10 +46,12 @@ def validate_filename_component(
     error_type: Type[Exception] = ValueError,
 ) -> str:
     """Validate a non-empty value used as one component of an output filename."""
-    text = str(value).strip()
+    text = "" if value is None else str(value).strip()
     if (
         not text
         or text in {".", ".."}
+        or "/" in text
+        or "\\" in text
         or Path(text).name != text
         or "\x00" in text
     ):
@@ -79,13 +82,36 @@ def configured_output_matches(
     pattern: str,
     *,
     error_type: Type[Exception] = ValueError,
+    literal_fields: tuple[str, ...] = (),
     **values: object,
 ) -> list[Path]:
-    """Find files using the same safe rendering as configured output paths."""
-    rendered = configured_output_path(
-        root, pattern, error_type=error_type, **values,
+    """Find configured outputs, escaping selected filename substitutions."""
+    if not literal_fields:
+        rendered = configured_output_path(
+            root, pattern, error_type=error_type, **values,
+        )
+        return list(rendered.parent.glob(rendered.name))
+
+    template = Path(pattern)
+    parent = configured_output_path(
+        root, str(template.parent), error_type=error_type, **values,
     )
-    return list(rendered.parent.glob(rendered.name))
+    try:
+        escaped_values = {
+            **values,
+            **{
+                field: escape_glob(validate_filename_component(
+                    values[field], field, error_type=error_type,
+                ))
+                for field in literal_fields
+            },
+        }
+        filename = template.name.format(**escaped_values)
+    except (KeyError, ValueError) as exc:
+        raise error_type("Invalid output glob pattern %r: %s" % (pattern, exc)) from exc
+    if not filename or filename in {".", ".."} or Path(filename).name != filename:
+        raise error_type("Output glob must resolve to one filename: %s" % pattern)
+    return list(parent.glob(filename))
 
 
 def resolve_executable(
