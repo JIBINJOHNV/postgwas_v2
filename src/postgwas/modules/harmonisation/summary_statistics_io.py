@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import warnings
 from functools import partial
 from pathlib import Path
 
@@ -206,15 +207,27 @@ def load_summary_statistics_table(file_path: str, sample_column_dict: dict, poli
             if header_position == 0 and isinstance(source, io.BufferedReader)
             else source
         )
-        try:
-            df = pl.read_csv(parse_source, **read_options)
-        except MemoryError as e:
-            # Lower memory pressure can help an allocation failure; repeating a
-            # deterministic parser/schema error cannot repair the input table.
-            _emit(logger, "Primary read failed: %s" % e, warn=True)
-            _emit(logger, "Retrying with low_memory=True.", warn=True)
-            source.seek(header_position)
-            df = pl.read_csv(parse_source, low_memory=True, **read_options)
+        with warnings.catch_warnings():
+            if parse_source is source:
+                # The open stream preserves decompression and the header offset.
+                warnings.filterwarnings(
+                    "ignore",
+                    message=(
+                        r"^Polars found a filename\. Ensure you pass a path to the file "
+                        r"instead of a python file object when possible for best performance\.$"
+                    ),
+                    category=UserWarning,
+                    module=re.escape(__name__) + "$",
+                )
+            try:
+                df = pl.read_csv(parse_source, **read_options)
+            except MemoryError as e:
+                # Lower memory pressure can help an allocation failure; repeating a
+                # deterministic parser/schema error cannot repair the input table.
+                _emit(logger, "Primary read failed: %s" % e, warn=True)
+                _emit(logger, "Retrying with low_memory=True.", warn=True)
+                source.seek(header_position)
+                df = pl.read_csv(parse_source, low_memory=True, **read_options)
     # ----------------------------
     # 4. Required columns  (de-duplicated: two config keys may name one column)
     # ----------------------------

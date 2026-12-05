@@ -6,6 +6,7 @@ import lzma
 from pathlib import Path
 import re
 from types import SimpleNamespace
+import warnings
 import zipfile
 
 import polars as pl
@@ -89,10 +90,33 @@ def test_valid_tables_work_with_or_without_a_metadata_preamble(tmp_path, suffix,
     path = _source(tmp_path, suffix, metadata + TABLE)
     original = path.read_bytes()
 
-    frame, _ = _read(path)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        frame, _ = _read(path)
 
     assert frame.rows() == EXPECTED_ROWS
     assert path.read_bytes() == original
+
+
+def test_other_parser_warnings_remain_visible(tmp_path, monkeypatch):
+    path = _source(tmp_path, ".gz", "##metadata\n" + TABLE)
+    native_reader = pl.read_csv
+
+    def read_with_warning(source, **options):
+        warnings.warn_explicit(
+            "Other parser warning",
+            UserWarning,
+            summary_statistics_io.__file__,
+            1,
+            module=summary_statistics_io.__name__,
+        )
+        return native_reader(source, **options)
+
+    monkeypatch.setattr(summary_statistics_io.pl, "read_csv", read_with_warning)
+    with pytest.warns(UserWarning, match="Other parser warning"):
+        frame, _ = _read(path)
+
+    assert frame.rows() == EXPECTED_ROWS
 
 
 @pytest.mark.parametrize("suffix", [".tsv", ".gz"])
@@ -175,11 +199,23 @@ def test_memory_retry_rewinds_a_consumed_table_stream(tmp_path, monkeypatch, suf
             else:
                 consumed.append(source.read())
             raise MemoryError("allocation failed after reading the stream")
+        warnings.warn_explicit(
+            "Polars found a filename. Ensure you pass a path to the file "
+            "instead of a python file object when possible for best performance.",
+            UserWarning,
+            summary_statistics_io.__file__,
+            1,
+            module=summary_statistics_io.__name__,
+        )
         return native_reader(source, **options)
 
     monkeypatch.setattr(summary_statistics_io.pl, "read_csv", fail_after_consuming_first_source)
 
-    frame, _ = _read(path)
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "error", category=UserWarning, module=re.escape(summary_statistics_io.__name__) + "$",
+        )
+        frame, _ = _read(path)
 
     assert frame.rows() == EXPECTED_ROWS
     assert consumed == [TABLE.encode("utf-8")]
