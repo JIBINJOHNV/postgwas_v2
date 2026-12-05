@@ -75,6 +75,7 @@ from postgwas.core.pipeline_logging import (
     print_chromosome_summary,
 )
 from postgwas.core.ui import MeasuredProgress, StageProgress
+from postgwas.core.ui.progress import elapsed_progress, print_screen_message
 from postgwas.core.ui.screen import screen_field, screen_line
 from postgwas.core.paths import configured_output_path, validate_filename_component
 from postgwas.core.variant_qc import single_base_variant
@@ -3451,7 +3452,8 @@ def _prepare_dataset_for_chromosome_processing(
             eaf_replacement_column=eaf_replacement_column,
             orientation_source=default_eaf_reference_source,
             prepared_matches_dir=prepared_matches_dir,
-            progress=lambda message: _announce(logger, screen_line("info", message)),
+            progress=elapsed_progress,
+            notify_retry=lambda message: print_screen_message("warning", message),
         )
     except StudyAlleleFrequencyError as exc:
         decisions = getattr(exc, "study_decisions", None) or study_decisions

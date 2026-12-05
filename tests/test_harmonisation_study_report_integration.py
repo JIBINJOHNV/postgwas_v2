@@ -143,7 +143,46 @@ def test_orientation_workers_drain_before_retrying_only_unfinished_jobs(monkeypa
     assert "3/3" in progress[-1]
 
 
+def test_elapsed_orientation_progress_uses_one_transient_line():
+    from io import StringIO
+
+    from rich.console import Console
+    from postgwas.core.ui.progress import elapsed_progress
+
+    screen = StringIO()
+    with elapsed_progress("Preparing 22 orientation AF references · 6 concurrent jobs",
+                          "Prepared 22 orientation AF references",
+                          console=Console(file=screen, force_terminal=True, force_interactive=True, width=100)):
+        pass
+    output = screen.getvalue()
+    assert "Preparing 22 orientation AF references · 6 concurrent jobs" in output
+    assert "Prepared 22 orientation AF references" in output
+    assert output.count("Preparing 22 orientation AF references") == 1
+
+
+def test_elapsed_orientation_progress_clears_on_failure():
+    from io import StringIO
+
+    from rich.console import Console
+    from postgwas.core.ui.progress import elapsed_progress
+
+    screen = StringIO()
+    with pytest.raises(RuntimeError, match="worker failed"):
+        with elapsed_progress("Preparing references", "Prepared references",
+                              console=Console(file=screen, force_terminal=False, width=100)):
+            raise RuntimeError("worker failed")
+    lines = screen.getvalue().splitlines()
+    assert len(lines) == 2
+    assert "failed or interrupted" in lines[-1]
+    assert "Prepared references" not in screen.getvalue()
+
+
 def test_native_eaf_preparation_pools_non_palindromic_pairs_across_chromosomes(tmp_path):
+    from functools import partial
+    from io import StringIO
+
+    from rich.console import Console
+    from postgwas.core.ui.progress import elapsed_progress
     from postgwas.modules.harmonisation.allele_frequency import validate_study_allele_frequency
 
     resources = {}
@@ -166,9 +205,11 @@ def test_native_eaf_preparation_pools_non_palindromic_pairs_across_chromosomes(t
         "execution.memory_budget_gb": 16, "execution.memory_gb_per_chromosome": 2,
         "eaf.non_effect_frequency_min_overlap": 4,
     })
+    screen = StringIO()
     decisions, prepared = validate_study_allele_frequency(
         study, columns, {"eaf_column": "EAF", "eaf_is_maf": False}, resources, mapping,
         policies=settings,
+        progress=partial(elapsed_progress, console=Console(file=screen, force_terminal=False, width=100)),
     )
     assert decisions["eaf_reference_preparation"]["workers"] == 2
     assert len(decisions["eaf_reference_preparation"]["reads"]) == 2
@@ -176,6 +217,11 @@ def test_native_eaf_preparation_pools_non_palindromic_pairs_across_chromosomes(t
     assert decisions["eaf_alignment"]["declared_eaf_correlation"] == pytest.approx(1)
     assert decisions["eaf_alignment"]["decision"] == "effect_allele_frequency"
     assert prepared.select(study.columns).equals(study)
+    lines = screen.getvalue().splitlines()
+    assert len(lines) == 2
+    assert "Preparing 2 orientation AF references · 2 concurrent jobs" in lines[0]
+    assert "Prepared 2 orientation AF references" in lines[1] and "total" in lines[1]
+    assert "panel" not in screen.getvalue()
 
 
 @pytest.mark.parametrize(("frequencies", "minimum", "expected"), [

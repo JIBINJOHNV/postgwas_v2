@@ -827,6 +827,48 @@ def print_screen_message(
     print_screen_block("\n".join(lines), console=destination)
 
 
+@contextmanager
+def elapsed_progress(start: str, completed: str, *, console: Console | None = None):
+    """Show a transient timer with durable start and outcome milestones."""
+    progress = StageProgress(start, enabled=True, console=console)
+    active = _ACTIVE_PROGRESS.get()
+    if active:
+        progress._parent = active[-1]
+        progress._parent._pause()
+    started = time.monotonic()
+    _ACTIVE_PROGRESS.set((*active, progress))
+    try:
+        progress._emit_started(style_screen_block(screen_line("info", start, indent=6)))
+        progress._emit_forced_capture_current(start)
+        if progress._interactive:
+            progress._progress = Progress(
+                TextColumn(
+                    "{task.description}", markup=False, style=terminal_style("info"),
+                    table_column=Column(no_wrap=True, overflow="ellipsis"),
+                ),
+                _NeutralProgressColumn(TimeElapsedColumn()),
+                console=progress._live_console,
+                transient=True,
+                redirect_stdout=False,
+                redirect_stderr=False,
+            )
+            progress._progress.add_task(screen_line("info", start, indent=6), total=None)
+            progress._progress.start()
+            progress._progress.refresh()
+        yield
+    except BaseException:
+        progress._pause()
+        duration = progress._duration(time.monotonic() - started)
+        progress._emit(screen_line("error", f"{start} failed or interrupted · {duration} elapsed", indent=6))
+        raise
+    else:
+        progress._pause()
+        duration = progress._duration(time.monotonic() - started)
+        progress._emit(screen_line("success", f"{completed} · {duration} total", indent=6))
+    finally:
+        progress.close()
+
+
 def run_with_progress(
     operation: Callable[[], _Result],
     *,
@@ -861,6 +903,7 @@ def run_with_progress(
 
 __all__ = [
     "MeasuredProgress",
+    "elapsed_progress",
     "StageProgress",
     "print_screen_block",
     "print_screen_message",

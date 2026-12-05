@@ -58,6 +58,7 @@ import math
 import os
 from concurrent.futures import FIRST_COMPLETED, wait
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -220,7 +221,7 @@ def _prepare_orientation_reference(frame, sample_columns, column, path, populati
     return paired, matches, count, metadata, warnings
 
 
-def _run_orientation_reference_jobs(jobs, workers, policies, emit, progress):
+def _run_orientation_reference_jobs(jobs, workers, policies, emit, progress, *, notify_retry=None):
     """Stop submissions on failure and drain workers before a lower-cap retry."""
     pending = list(jobs)
     completed = {}
@@ -264,15 +265,18 @@ def _run_orientation_reference_jobs(jobs, workers, policies, emit, progress):
                 ) from resource_failure
             workers = max(1, workers // 2)
             retries += 1
-            emit.warn(f"Orientation AF workers exited. Retrying {len(pending)} unfinished "
-                      f"reference job(s) with {workers} process(es).")
+            message = (f"Orientation AF workers exited. Retrying {len(pending)} unfinished "
+                       f"reference job(s) with {workers} process(es).")
+            emit.warn(message)
+            if notify_retry is not None:
+                notify_retry(message)
     return completed
 
 
 def validate_study_allele_frequency(
     df, sample_columns, study_decisions, resource_maps, reference_mapping,
     policies=None, logger=None, *, eaf_replacement_file=None, eaf_replacement_column=None,
-    orientation_source=None, prepared_matches_dir=None, progress=None,
+    orientation_source=None, prepared_matches_dir=None, progress=None, notify_retry=None,
 ):
     """Return the AF decision and study frame with reusable reference matches.
 
@@ -391,14 +395,16 @@ def validate_study_allele_frequency(
                 )
             except ValueError as exc:
                 raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
-        progress = progress or emit.info
-        progress(f"Preparing {len(jobs):,} orientation AF resource(s) with {workers:,} concurrent job(s).")
+        label = f"{len(jobs):,} orientation AF references"
+        start = f"Preparing {label} · {workers:,} concurrent jobs"
+        emit.info(start)
         try:
-            completed = (
-                _run_orientation_reference_jobs(jobs, workers, pol, emit, progress)
-                if cpu_budget is not None else
-                {key: _prepare_orientation_reference(*job) for key, job in jobs.items()}
-            )
+            with progress(start, f"Prepared {label}") if progress else nullcontext():
+                completed = (
+                    _run_orientation_reference_jobs(jobs, workers, pol, emit, emit.info, notify_retry=notify_retry)
+                    if cpu_budget is not None else
+                    {key: _prepare_orientation_reference(*job) for key, job in jobs.items()}
+                )
         except StrandOrientationError as exc:
             raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
         for key, chromosomes in references.items():
