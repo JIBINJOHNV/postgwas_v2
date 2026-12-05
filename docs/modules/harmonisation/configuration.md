@@ -1368,6 +1368,10 @@ which requires each chromosome to form one contiguous block with increasing
 positions, and the [bcftools concat contract](https://samtools.github.io/bcftools/bcftools#concat),
 which requires chromosome files to be supplied in output sort order.
 
+Step 12 generates missing study IDs as `CHROM_POS_OA_EA`. For reference-matched
+variants this is `CHROM_POS_REF_ALT`, the same order as the default annotated
+VCF fallback below.
+
 The Python GWAS-to-VCF adapter receives the study table and source-build FASTA,
 but not dbSNP. It preserves the configured study variant identifier independently
 in `FORMAT/ID`; arbitrary non-empty identifiers are accepted and made VCF-safe.

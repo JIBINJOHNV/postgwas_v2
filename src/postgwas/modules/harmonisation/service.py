@@ -795,7 +795,7 @@ def _field_completeness_block(report, *, validation_summary=None, sample_columns
             lines.extend(detail("Numeric conversion", "Handled during coordinate validation; not counted in scalar conversion"))
         action = None
         if name == "snp" and (missing or not column):
-            action = "Generate chromosome_position_effect_other IDs for affected variants retained at the ID-processing step"
+            action = "Generate chromosome_position_other_effect IDs for affected variants retained at the ID-processing step"
         elif not column and name == "zscore":
             action = "Calculate from harmonised BETA and SE when valid inputs are available"
         elif not column and name in {"beta", "se"}:

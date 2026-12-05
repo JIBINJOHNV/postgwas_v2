@@ -34,8 +34,8 @@ removal total; the disjoint row ledger owns removal accounting.
 
 An absent Z column is reported as not supplied, with a planned calculation from
 harmonised BETA and SE; it never borrows the effect column's missing count.
-Missing identifiers use chromosome_position_effect_other for variants retained
-at identifier processing. Missing INFO actions reflect the resolved
+Missing identifiers use `CHROM_POS_OA_EA` for variants retained at identifier
+processing. For reference-matched variants this is `CHROM_POS_REF_ALT`. Missing INFO actions reflect the resolved
 `info.on_missing` setting. Multi-value INFO parsing and position validation are
 identified separately rather than reported as zero scalar conversion failures.
 Nonzero percentages below 0.01% display as `<0.01%`.

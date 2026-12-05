@@ -61,17 +61,17 @@ def _missing_expr(snp_col, sentinels):
     )
 
 
-def _identifier_expr(chr_col, pos_col, ea_col, oa_col):
+def _identifier_expr(chr_col, pos_col, oa_col, ea_col):
     # type: (str, str, str, str) -> pl.Expr
-    """chr_pos_ea_oa, built from whatever those columns hold."""
+    """Build CHROM_POS_REF_ALT for reference-oriented OA/EA pairs."""
     return (
         pl.col(chr_col).cast(pl.Utf8, strict=False)
         + pl.lit("_")
         + pl.col(pos_col).cast(pl.Utf8, strict=False)
         + pl.lit("_")
-        + pl.col(ea_col).cast(pl.Utf8, strict=False)
-        + pl.lit("_")
         + pl.col(oa_col).cast(pl.Utf8, strict=False)
+        + pl.lit("_")
+        + pl.col(ea_col).cast(pl.Utf8, strict=False)
     )
 
 
@@ -182,11 +182,11 @@ def _harmonise(df, sample_column_dict, policies, ctx):
         snp_col = unused_column_name("snp_col", df)
         ctx.info(
             "No SNP identifier column is mapped, so '%s' is being built from %s, %s, %s and %s "
-            "in the form chromosome_position_effect_other."
-            % (snp_col, chr_col, pos_col, ea_col, oa_col)
+            "in the form chromosome_position_other_effect."
+            % (snp_col, chr_col, pos_col, oa_col, ea_col)
         )
         df = df.with_columns(
-            _identifier_expr(chr_col, pos_col, ea_col, oa_col).alias(snp_col)
+            _identifier_expr(chr_col, pos_col, oa_col, ea_col).alias(snp_col)
         )
         sample_column_dict["snp_id_col"] = snp_col
         info["source"] = "built_from_coordinates"
@@ -256,7 +256,7 @@ def _harmonise(df, sample_column_dict, policies, ctx):
 
     df = df.with_columns(
         pl.when(missing_expr)
-          .then(_identifier_expr(chr_col, pos_col, ea_col, oa_col))
+          .then(_identifier_expr(chr_col, pos_col, oa_col, ea_col))
           .otherwise(pl.col(snp_col))
           .alias(snp_col)
     )
@@ -267,7 +267,7 @@ def _harmonise(df, sample_column_dict, policies, ctx):
     ctx.qc(
         "missing identifiers",
         "%s variants had no usable identifier - empty, or one of %s - and were given "
-        "chromosome_position_effect_other instead."
+        "chromosome_position_other_effect instead."
         % ("{:,}".format(n_missing), sentinel_text),
         before, before, changed=n_missing - still_missing,
         warn=bool(still_missing),
