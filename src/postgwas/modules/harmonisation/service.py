@@ -4856,6 +4856,7 @@ def _run_post_merge_stages(
     with logger.step(
         3, POST_MERGE_STEP_TOTAL, "Merge the side files and clean up",
         "cleanup.finalise_harmonisation_outputs",
+        policy_keys=["pvalue.raw_p_output_action", "pvalue.raw_p_floor"],
     ) as ctx:
         cleaned = finalise_harmonisation_outputs(
             output_dir=sample_column_dict["output_folder"],
@@ -4874,6 +4875,20 @@ def _run_post_merge_stages(
             "removed": len(cleaned.get("removed", [])),
             "adapter_input_rows": cleaned.get("total_adapter_input_rows"),
         }
+        raw_p_output = cleaned.get("raw_p_output")
+        if raw_p_output:
+            manifest["raw_p_output"] = raw_p_output
+            ctx.extra["raw_p_output"] = raw_p_output
+            logger.log(
+                "OUTPUT", "raw_p_output " + json.dumps(raw_p_output, allow_nan=False),
+                screen=False, wrap=False,
+            )
+            _announce(logger, screen_field(
+                "info", "Raw P compatibility table",
+                f"{_count(raw_p_output['rows'])} rows · "
+                f"{_count(raw_p_output['floored'])} floored · {raw_p_output['path']}",
+                indent=8, label_width=26,
+            ))
 
     observed_adapter_rows = cleaned.get("adapter_input_rows_by_chromosome")
     total_variants_in_gwas2vcf_input = cleaned.get("total_adapter_input_rows")
@@ -5694,6 +5709,8 @@ def run_harmonisation_pipeline(
         _write_run_manifest(manifest_path, manifest)
 
         result = dict(primary_outputs)
+        if manifest.get("raw_p_output"):
+            result["raw_p_output"] = manifest["raw_p_output"]["path"]
         result.update(
             qc_assessment=assessment["reports"]["summary"],
             qc_filter_rules=assessment["reports"]["rules"],

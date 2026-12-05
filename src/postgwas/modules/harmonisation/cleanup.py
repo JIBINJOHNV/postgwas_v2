@@ -23,14 +23,17 @@ Three ordering rules are load-bearing:
 """
 
 import csv
+from decimal import Decimal, InvalidOperation
 import gzip
 import json
 import os
 import shutil
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, Optional, Sequence
 
+from postgwas.core.io.artifacts import publish_artifact_set
 from postgwas.core.paths import (
     configured_output_matches,
     configured_output_path,
@@ -492,6 +495,77 @@ def _compress(paths, threads, executable=None, logger=None):
 # ======================================================================
 # 1. Merge and clean up after a whole dataset
 # ======================================================================
+def _write_raw_p_output(sources, destination, mapping, expected_rows, policies):
+    """Write a dataset compatibility table from validated adapter input rows."""
+    action = policies.get("pvalue.raw_p_output_action")
+    floor = policies.get("pvalue.raw_p_floor") if action == "floor" else None
+    floor_text = str(floor) if floor is not None else None
+    threshold = Decimal(floor_text) if floor_text is not None else None
+    delimiter = mapping["delimiter"]
+    p_index = mapping["pval_col"]
+    if destination in sources.values():
+        raise RuntimeError("The raw-P output path collides with a GWAS-to-VCF input.")
+    missing = [str(path) for path in sources.values() if not path.is_file()]
+    if missing:
+        raise RuntimeError(
+            "Cannot write the raw-P compatibility table without current GWAS-to-VCF "
+            "input(s): %s" % ", ".join(missing)
+        )
+
+    header = None
+    rows = 0
+    floored = 0
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent) as directory:
+        temporary = Path(directory) / destination.name
+        with gzip.open(temporary, "wt", encoding="utf-8", newline="") as output:
+            writer = csv.writer(output, delimiter=delimiter, lineterminator="\n")
+            for chromosome, source in sources.items():
+                chromosome_rows = 0
+                with source.open(encoding="utf-8", newline="") as handle:
+                    reader = csv.reader(handle, delimiter=delimiter, strict=True)
+                    current_header = next(reader, [])
+                    if not 0 <= p_index < len(current_header):
+                        raise RuntimeError(f"Raw P output could not locate P in {source}.")
+                    if header is None:
+                        header = current_header
+                        writer.writerow(header)
+                    if current_header != header:
+                        raise RuntimeError(f"Unexpected column header in {source}.")
+                    for row in reader:
+                        if len(row) != len(header):
+                            raise RuntimeError(f"Unexpected column count at {source}:{reader.line_num}.")
+                        token = row[p_index]
+                        try:
+                            numeric = float(token)
+                            if not 0 <= numeric <= 1:
+                                raise ValueError
+                            if numeric == 0 or (floor is not None and numeric <= floor):
+                                exact = Decimal(token)
+                                if exact <= 0:
+                                    raise ValueError
+                                if threshold is not None and exact < threshold:
+                                    row[p_index] = floor_text
+                                    floored += 1
+                        except (InvalidOperation, ValueError) as exc:
+                            raise RuntimeError(
+                                f"Invalid raw P {token!r} at {source}:{reader.line_num}."
+                            ) from exc
+                        writer.writerow(row)
+                        chromosome_rows += 1
+                if chromosome_rows != expected_rows[chromosome]:
+                    raise RuntimeError(
+                        f"{source} has {chromosome_rows:,} rows. The validated "
+                        f"adapter input count is {expected_rows[chromosome]:,}."
+                    )
+                rows += chromosome_rows
+        publish_artifact_set([(temporary, destination)])
+    return {
+        "path": str(destination), "action": action, "floor": floor,
+        "rows": rows, "floored": floored, "p_value_column": header[p_index],
+    }
+
+
 def finalise_harmonisation_outputs(
     output_dir: str,
     gwas_outputname,
@@ -654,6 +728,21 @@ def finalise_harmonisation_outputs(
         summary_result["rows_by_chromosome"]
     )
     result["total_adapter_input_rows"] = int(summary_result["total_rows"])
+    if policies is not None:
+        destination = configured_output_path(
+            outdir, output_layout["raw_p_output"], dataset_id=name, reject_symlinks=True,
+        )
+        sources = {
+            chrom: configured_output_path(
+                outdir, output_layout["adapter_input"], dataset_id=name, chromosome=chrom,
+            )
+            for chrom in chromosomes
+        }
+        with mapping_written.open(encoding="utf-8") as handle:
+            mapping = json.load(handle)
+        result["raw_p_output"] = _write_raw_p_output(
+            sources, destination, mapping, result["adapter_input_rows_by_chromosome"], policies,
+        )
     merged_sources = {
         "dict": mapping_sources,
         "summary": summary_sources,

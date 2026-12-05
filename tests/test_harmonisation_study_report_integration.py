@@ -650,3 +650,94 @@ def test_preparation_counts_literal_zero_on_input_row_removed_before_qc(tmp_path
     assert prepared.study_decisions["input_zero_p_spellings"] == {"0.0": 1, "0.00": 1}
     assert prepared.study_decisions["study_z_p_agreement"]["reported_zero"] == 1
     assert prepared.ready_variants == 3
+
+
+@pytest.mark.parametrize(("overrides", "expected_p", "floored"), [
+    ({}, ["1e-300", "1e-307", "1e-307", "1e-307", "1e-307"], 3),
+    ({"pvalue.raw_p_floor": 1e-306}, ["1e-300", "1e-306", "1e-306", "1e-306", "1e-306"], 4),
+    ({"pvalue.raw_p_output_action": "preserve"}, None, 0),
+])
+def test_raw_p_side_output_uses_validated_inputs_and_keeps_vcf_lp(
+    tmp_path, overrides, expected_p, floored,
+):
+    from decimal import localcontext
+    import csv
+    import gzip
+
+    from postgwas.modules.harmonisation.adapters.gwas2vcf.pvalue_handler import PvalueHandler
+    from postgwas.modules.harmonisation.cleanup import finalise_harmonisation_outputs
+    from postgwas.modules.harmonisation.gwas2vcf_export import export_gwas2vcf_input
+
+    config = load_configuration().modules.harmonisation
+    layout = config.output_layout.root
+    adapter = config.gwas2vcf_input.model_dump()
+    policies = default_policies().with_overrides(overrides)
+    expected_tokens = []
+    adapter_lp = []
+    for chrom, scale, tokens in (
+        ("1", "raw", ["1e-300", "1e-307", "1.2e-323", "1e-350"]),
+        ("2", "neglog10", ["323.2"]),
+    ):
+        columns = {
+            "chr_col": "CHR", "pos_col": "BP", "snp_id_col": "SNP",
+            "ea_col": "A1", "oa_col": "A2", "eaf_col": "EAF",
+            "beta_col": "BETA", "se_col": "SE", "imp_z_col": "Z",
+            "pval_col": "P", "ncontrol_col": "N", "neff_col": "NEFF",
+        }
+        frame = pl.DataFrame({"P": tokens}).with_columns(
+            pl.int_range(1, pl.len() + 1).alias("BP"),
+            pl.lit(chrom).alias("CHR"), pl.lit("rs1").alias("SNP"),
+            pl.lit("G").alias("A1"), pl.lit("A").alias("A2"),
+            pl.lit(.2).alias("EAF"), pl.lit(.1).alias("BETA"),
+            pl.lit(.05).alias("SE"), pl.lit(2.).alias("Z"),
+            pl.lit(1000).alias("N"), pl.lit(1000).alias("NEFF"),
+            pl.lit("forward").alias("strand_action"),
+        )
+        adjusted, _, columns = harmonise_p_values("1", frame, columns, decision=scale)
+        export_gwas2vcf_input(
+            adjusted, columns, str(tmp_path), "study", chrom, genome_build="GRCh37",
+            layout=layout, input_config=adapter,
+        )
+        with (tmp_path / layout["adapter_input"].format(dataset_id="study", chromosome=chrom)).open(
+            newline="", encoding="utf-8"
+        ) as source:
+            raw = [row["PVAL"] for row in csv.DictReader(source, delimiter=adapter["delimiter"])]
+        expected_tokens.extend(raw)
+        with localcontext():
+            handler = PvalueHandler()
+            adapter_lp.extend(handler.neg_log_of_decimal(handler.parse_string(p)) for p in raw)
+
+    outputs = finalise_harmonisation_outputs(
+        str(tmp_path), "study", layout, adapter["delimiter"], ["1", "2"], {"1": 4, "2": 1},
+        threads=1, compression_executable=None, policies=policies,
+    )
+    result = outputs["raw_p_output"]
+    assert result["rows"] == 5 and result["floored"] == floored
+    assert result["action"] == overrides.get("pvalue.raw_p_output_action", "floor")
+    with gzip.open(result["path"], "rt", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter=adapter["delimiter"]))
+    assert [row["PVAL"] for row in rows] == (expected_tokens if expected_p is None else expected_p)
+    assert [row["CHR"] for row in rows] == ["1", "1", "1", "1", "2"]
+    assert expected_tokens[2:4] == ["1.2e-323", "1e-350"]
+    assert adapter_lp == pytest.approx([300., 307., 322.92081875, 350., 323.2], abs=1e-6)
+    for chrom, expected in (("1", expected_tokens[:4]), ("2", expected_tokens[4:])):
+        source_name = Path(layout["adapter_input"].format(dataset_id="study", chromosome=chrom)).name
+        archive = tmp_path / layout["adapter_input_archive"].format(dataset_id="study") / f"{source_name}.gz"
+        with gzip.open(archive, "rt", encoding="utf-8", newline="") as handle:
+            assert [row["PVAL"] for row in csv.DictReader(handle, delimiter=adapter["delimiter"])] == expected
+
+
+def test_raw_p_side_output_refuses_incomplete_rows_before_replacing_previous_file(tmp_path):
+    from postgwas.modules.harmonisation.cleanup import _write_raw_p_output
+
+    source = tmp_path / "chromosome.tsv"
+    source.write_text("SNP\tPVAL\nrs1\t1e-350\n", encoding="utf-8")
+    output = tmp_path / "compatibility.tsv.gz"
+    output.write_bytes(b"previous output")
+    with pytest.raises(RuntimeError, match="validated adapter input count is 2"):
+        _write_raw_p_output(
+            {"1": source}, output, {"pval_col": 1, "delimiter": "\t"}, {"1": 2},
+            default_policies(),
+        )
+    assert output.read_bytes() == b"previous output"
+    assert set(tmp_path.iterdir()) == {source, output}

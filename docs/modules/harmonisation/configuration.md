@@ -112,6 +112,31 @@ by the [GWAS Catalog summary-statistics format](https://www.ebi.ac.uk/gwas/docs/
 (`LP = -log10(p)`). Signed `log10(p)`, signed `ln(p)`, and positive `-ln(p)`
 are not accepted; convert them to raw p or non-negative `-log10(p)` first.
 
+#### Raw P-value compatibility output
+
+Harmonisation writes `<dataset>_raw_p_compatibility.tsv.gz` from the current,
+validated GWAS-to-VCF input rows. It includes the input-build coordinates and
+alleles supplied to the converter. VCF normalization, annotation and liftover
+occur separately and can change the final VCF row set.
+
+| CLI option | Canonical YAML key | Default |
+| --- | --- | --- |
+| `--raw-p-output-action {floor,preserve}` | `pvalue.raw_p_output_action` | `floor` |
+| `--raw-p-floor P` | `pvalue.raw_p_floor` | `1e-307` |
+
+In `floor` mode, a positive raw P below the cutoff is written at the cutoff.
+For example, an input of `1e-350` becomes `1e-307` in the compatibility table
+and retains LP 350 in GWAS-VCF. In `preserve` mode, the table passes through
+the decimal P supplied to the converter. The output path is configured via
+`output_layout.raw_p_output`. Its row count, floored count and effective
+policy are recorded in the dataset log and run manifest.
+
+The floor must be below 1 and at least twice the smallest normal binary64
+value, so P/2 remains normal for two-sided tail calculations. The default
+`1e-307` satisfies that bound in Python and R.
+[Python floating-point limits](https://docs.python.org/3/library/sys.html#sys.float_info) ·
+[R floating-point limits](https://stat.ethz.ch/R-manual/R-devel/library/base/html/zMachine.html)
+
 #### Reported raw P = 0
 
 | CLI option | Canonical YAML key | Packaged default |

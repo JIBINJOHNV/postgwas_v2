@@ -371,7 +371,7 @@ class HarmonisationOutputLayout(RootModel[dict[str, str]]):
             "sort_temp_directory", "merged_build_vcf", "merged_raw_vcf",
             "merged_not_lifted_vcf", "dataset_reject", "reject_summary",
             "run_manifest", "field_completeness", "qc_summary",
-            "gwas2vcf_summary", "dataset_log",
+            "gwas2vcf_summary", "dataset_log", "raw_p_output",
             "population_frequency_qc", "population_frequency_temporary",
             "screen_report", "html_report",
             "combined_log", "concordance_log", "concordance_summary",
@@ -404,6 +404,11 @@ class HarmonisationOutputLayout(RootModel[dict[str, str]]):
                     "%s must contain {dataset_id} and {chromosome} and end "
                     "with .parquet" % key
                 )
+        raw_p_pattern = self.root["raw_p_output"]
+        if "{dataset_id}" not in raw_p_pattern or not raw_p_pattern.lower().endswith(".tsv.gz"):
+            raise ValueError("raw_p_output must contain {dataset_id} and end with .tsv.gz")
+        if any(key != "raw_p_output" and value == raw_p_pattern for key, value in self.root.items()):
+            raise ValueError("raw_p_output must use its own output path")
         duplicate_pattern = self.root["post_orientation_duplicates"]
         if (
             "{dataset_id}" not in duplicate_pattern

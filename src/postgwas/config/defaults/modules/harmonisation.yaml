@@ -476,6 +476,7 @@ module:
     field_completeness: 'qc_summary/{dataset_id}_field_completeness.tsv'
     qc_summary: 'qc_summary/{dataset_id}_chromosomewise_harmonisation_metrics.tsv'
     gwas2vcf_summary: 'qc_summary/{dataset_id}_pre_vcf_column_statistics.tsv'
+    raw_p_output: '{dataset_id}_raw_p_compatibility.tsv.gz'
     population_frequency_qc: 'qc_summary/{dataset_id}_{build}_population_frequency_qc.json'
     population_frequency_temporary: 'qc_summary/.{dataset_id}_{build}_population_frequency_'
     # Plain-text stdout transcript at the dataset harmonisation root.
@@ -868,6 +869,8 @@ common:
   - effect.type
   - pvalue.type
   - pvalue.derive_partial_missing_se
+  - pvalue.raw_p_output_action
+  - pvalue.raw_p_floor
   - pvalue.zero_action
   - pvalue.zero_missing_se
   - validation.z_pval_tolerance_log10
@@ -1256,6 +1259,8 @@ group_order:
       - max_negative_fraction
       - type
       - output_column
+      - raw_p_output_action
+      - raw_p_floor
       - clip_low
       - derive_partial_missing_se
       - zero_action
@@ -3536,6 +3541,37 @@ policies:
       validator:
         allow_none: false
         kind: flag
+    raw_p_output_action:
+      default: floor
+      help: >-
+        Write positive raw P in the compatibility table. floor raises values below
+        pvalue.raw_p_floor to that value; preserve passes the canonical decimal text
+        through. This policy applies after harmonisation and GWAS-to-VCF conversion.
+      origin: cleanup.py:_write_raw_p_output
+      recommendation: null
+      type: enum
+      validator:
+        allow_none: false
+        kind: enum
+        members:
+        - floor
+        - preserve
+    raw_p_floor:
+      default: 1.0e-307
+      help: >-
+        Minimum positive P written in floor mode. The lower bound is twice the
+        smallest normal binary64 value so that P/2 remains normal in Python and R.
+        The floor is used only in the raw-P compatibility table.
+      origin: cleanup.py:_write_raw_p_output
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        kind: num
+        number_kind: float
+        minimum: 4.450147717014403e-308
+        maximum: 1.0
+        exclusive_maximum: true
     zero_action:
       default: recover
       help: >-

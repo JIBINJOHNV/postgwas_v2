@@ -209,6 +209,8 @@ CLI_OVERRIDE_PATHS = {
     "fixed_info": "modules.harmonisation.fixed_info.value",
     "exclude_chr_x": "modules.harmonisation.policies.chromosome.exclude_x",
     "zero_p_action": "modules.harmonisation.policies.pvalue.zero_action",
+    "raw_p_output_action": "modules.harmonisation.policies.pvalue.raw_p_output_action",
+    "raw_p_floor": "modules.harmonisation.policies.pvalue.raw_p_floor",
     "z_p_tolerance_log10": (
         "modules.harmonisation.policies.validation.z_pval_tolerance_log10"
     ),
@@ -689,6 +691,30 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "Applies to the study and relevant strong-signal band. "
             "Enter a value greater than 0 and at most 100",
             f"{minimum_zero_p_agreement * 100:g}%%",
+        ),
+    )
+    raw_output = parser.add_argument_group("Raw P-value output")
+    raw_output.add_argument(
+        "--raw-p-output-action",
+        choices=POLICIES["pvalue.raw_p_output_action"].validator.members,
+        metavar="ACTION",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Choose how to write positive P-values in the raw-P compatibility table. "
+            "floor raises values below the cutoff to that cutoff. preserve writes the "
+            "canonical decimal value. GWAS-VCF conversion uses the harmonised values",
+            policy_defaults.get("pvalue.raw_p_output_action"),
+        ),
+    )
+    raw_output.add_argument(
+        "--raw-p-floor",
+        type=float,
+        metavar="P",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Minimum raw P written in floor mode. Use a positive probability below one "
+            "whose half stays in the normal Float64 range",
+            policy_defaults.get("pvalue.raw_p_floor"),
         ),
     )
     return parser
@@ -1542,6 +1568,9 @@ def _assert_safe_reporting(config, rows, issues=(), *, source_files=()):
     destinations.extend(_screen_report_paths(config, rows, extra_dataset_ids=safe_ids).values())
     html_paths, _ = _html_report_paths(config, rows, extra_dataset_ids=safe_ids)
     destinations.extend(html_paths.values())
+    destinations.extend(_dataset_output_paths(
+        config, rows, output_key="raw_p_output", error_type=ReportInputCollisionError,
+    ).values())
     for dataset_id in dict.fromkeys([row.dataset_id for row in rows] + safe_ids):
         metadata = _runtime_path(config, root, "metadata_directory", dataset_id=dataset_id)
         destinations.extend(_runtime_path(config, metadata, key) for key in

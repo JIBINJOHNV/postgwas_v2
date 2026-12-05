@@ -418,7 +418,7 @@ def _attach_raw_source_provenance(df, pval_col, source_col):
         pl.coalesce(exact_log, numeric_log).alias(LOG_P_COLUMN),
         reported_zero.alias(REPORTED_ZERO_COLUMN),
         underflow.alias(FLOAT_UNDERFLOW_COLUMN),
-        pl.when(underflow)
+        pl.when(pl.col(row_column).is_in(log_override_indices))
         .then(pl.col(source_col))
         .otherwise(None)
         .cast(pl.String)
@@ -739,12 +739,15 @@ def convert_negative_log10_to_p_value(
             "that input column before harmonisation." % row_column
         )
     df = df.with_row_index(row_column)
-    underflow_rows = df.filter(underflow_expr).select(
-        row_column, source_col, "__lp_adjusted",
-    )
+    # Float64 subnormals have reduced precision even when they stay positive.
+    # Reconstruct decimal text from the original LP before it reaches the adapter.
+    tiny_raw_rows = df.filter(
+        pl.col("__lp_adjusted").is_finite()
+        & (pl.col("__raw_p") < sys.float_info.min)
+    ).select(row_column, source_col, "__lp_adjusted")
     exact_indices = []
     exact_values = []
-    for index, source_value, adjusted_value in underflow_rows.iter_rows():
+    for index, source_value, adjusted_value in tiny_raw_rows.iter_rows():
         original = _decimal_value(source_value)
         if original is None or (
             min_lp is not None and original < Decimal(str(min_lp))
@@ -753,7 +756,7 @@ def convert_negative_log10_to_p_value(
         if original is not None:
             exact_indices.append(index)
             exact_values.append(_raw_text_from_neglog10(original))
-    n_underflow = underflow_rows.height
+    n_underflow = df.select(underflow_expr.sum()).item() or 0
     if exact_indices:
         exact_overrides = pl.DataFrame({
             row_column: pl.Series(
@@ -1133,7 +1136,9 @@ def _harmonise_canonical_pvalues(
             pl.when(too_low | too_high)
             .then(None)
             .otherwise(pl.col(pval_col))
-            .alias(pval_col)
+            .alias(pval_col),
+            *(pl.when(too_low | too_high).then(None).otherwise(pl.col(column)).alias(column)
+              for column in (EXACT_RAW_P_COLUMN, LOG_P_COLUMN)),
         )
         ctx.qc(
             "p-value range",
@@ -1167,7 +1172,9 @@ def _harmonise_canonical_pvalues(
             .when(too_high)
             .then(pl.lit(clip_high))
             .otherwise(pl.col(pval_col))
-            .alias(pval_col)
+            .alias(pval_col),
+            *(pl.when(too_high).then(None).otherwise(pl.col(column)).alias(column)
+              for column in (EXACT_RAW_P_COLUMN, LOG_P_COLUMN)),
         )
         if n_out_of_range:
             ctx.qc(

@@ -17,11 +17,14 @@ from postgwas.config import load_configuration
 from postgwas.config.exporter import render_module_configuration
 from postgwas.config.loader import load_run_configuration_for_module
 from postgwas.core.errors import ConfigurationError
-from postgwas.modules.harmonisation.cli import _engine_defaults
+from postgwas.modules.harmonisation.cli import (
+    _engine_defaults, _load_harmonisation_configuration, get_harmonisation_parser,
+)
 from postgwas.modules.harmonisation.policies import (
     FIELD_LIFECYCLE,
     PolicyError,
     default_policies,
+    load_policies,
     registry_path,
 )
 from postgwas.modules.harmonisation.p_values import (
@@ -56,6 +59,27 @@ class HarmonisationConfigTests(unittest.TestCase):
             policies.with_overrides({
                 "strand.unmatched_action": "keep",
             })
+
+    def test_raw_p_output_configuration_drives_help_and_cli_overrides(self):
+        policy = default_policies()
+        self.assertEqual(policy.get("pvalue.raw_p_output_action"), "floor")
+        self.assertEqual(policy.get("pvalue.raw_p_floor"), 1e-307)
+        parser = get_harmonisation_parser()
+        help_text = parser.format_help()
+        self.assertIn("Default: 1e-307", help_text)
+        self.assertIn("Available options: floor, preserve", " ".join(help_text.split()))
+        empty = parser.parse_args([])
+        self.assertFalse(hasattr(empty, "raw_p_output_action"))
+        self.assertFalse(hasattr(empty, "raw_p_floor"))
+        opts = parser.parse_args([
+            "--raw-p-output-action", "preserve", "--raw-p-floor", "2.2e-307",
+        ])
+        resolved = load_policies(_load_harmonisation_configuration(opts).modules.harmonisation.policies)
+        self.assertEqual(resolved.get("pvalue.raw_p_output_action"), "preserve")
+        self.assertEqual(resolved.get("pvalue.raw_p_floor"), 2.2e-307)
+        for invalid in (0, 1e-308, 1, float("nan")):
+            with self.subTest(floor=invalid), self.assertRaisesRegex(PolicyError, "pvalue.raw_p_floor"):
+                policy.with_overrides({"pvalue.raw_p_floor": invalid})
 
     def test_raw_gwas2vcf_intermediate_is_deleted_by_default(self):
         policies = default_policies()

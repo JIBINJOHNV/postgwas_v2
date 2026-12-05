@@ -173,12 +173,14 @@ class Num(Validator):
         integer=False,
         allow_none=False,
         exclusive_minimum=False,
+        exclusive_maximum=False,
     ):
         self.minimum = minimum
         self.maximum = maximum
         self.integer = bool(integer)
         self.allow_none = bool(allow_none)
         self.exclusive_minimum = bool(exclusive_minimum)
+        self.exclusive_maximum = bool(exclusive_maximum)
         self.kind = "int" if integer else "float"
 
     def coerce(self, value):
@@ -221,8 +223,11 @@ class Num(Validator):
                 return "must be greater than %s (got %r)" % (self.minimum, value)
             if (not self.exclusive_minimum) and value < self.minimum:
                 return "must be at least %s (got %r)" % (self.minimum, value)
-        if self.maximum is not None and value > self.maximum:
-            return "must be at most %s (got %r)" % (self.maximum, value)
+        if self.maximum is not None:
+            if self.exclusive_maximum and value >= self.maximum:
+                return "must be less than %s (got %r)" % (self.maximum, value)
+            if value > self.maximum:
+                return "must be at most %s (got %r)" % (self.maximum, value)
         return None
 
     def describe(self):
@@ -608,6 +613,7 @@ def _validator_from_spec(spec, key):
             integer=bool(spec.get("integer", False)),
             allow_none=bool(spec.get("allow_none", False)),
             exclusive_minimum=bool(spec.get("exclusive_minimum", False)),
+            exclusive_maximum=bool(spec.get("exclusive_maximum", False)),
         )
     if kind == "text":
         return Text(

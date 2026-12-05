@@ -220,8 +220,8 @@ def export_gwas2vcf_input(
             and use_exact_raw
         ):
             # The vendored adapter accepts raw P as Decimal text and creates
-            # FORMAT/LP itself. Prefer exact underflow text at this boundary;
-            # changing the adapter contract to LP would be incorrect.
+            # FORMAT/LP itself. Prefer decimal text for subnormal or underflowed
+            # probabilities and for reconstructed values.
             expressions.append(
                 pl.coalesce(
                     pl.col(exact_raw_column).cast(pl.String, strict=False),
