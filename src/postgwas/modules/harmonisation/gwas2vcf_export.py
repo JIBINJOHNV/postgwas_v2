@@ -16,6 +16,9 @@ from .shared.column_mapping import (
 from .strand import EXPORTABLE_STRAND_ACTIONS, STRAND_ACTION_COLUMN
 
 
+from .pvalue_stage_counts import count_pvalues
+
+
 # This is the internal audit contract shared by the chromosome exporter and
 # the dataset-level atomic merge. These names are protocol invariants rather
 # than user-selectable study columns.
@@ -105,6 +108,8 @@ def export_gwas2vcf_input(
     layout: Dict[str, str],
     input_config: Dict,
     logger=None,
+    significance_thresholds=None,
+    pvalue_stage_evidence=None,
 ) -> pl.DataFrame:
     """Write one adapter input TSV, its index-based mapping, and QC summary."""
     required_keys = tuple(input_config["required_column_keys"])
@@ -239,6 +244,10 @@ def export_gwas2vcf_input(
                 "Float64 representation nor preserved exact raw text."
                 % (chromosome, missing_export_p)
             )
+    if pvalue_stage_evidence is not None and pvalue_column is not None:
+        pvalue_stage_evidence.update(
+            count_pvalues(export_df, pvalue_column, significance_thresholds)["raw"]
+        )
     values = {"dataset_id": gwas_outputname, "chromosome": chromosome}
     tsv_path = configured_output_path(
         output, layout["adapter_input"], **values,

@@ -3242,6 +3242,48 @@ policies:
   # 09  dataset 07      p-value scale - decided ONCE for the study
   # =================================================================
   pvalue:
+    significance_genome_wide:
+      default: 5.0e-8
+      help: P-value cutoff for counting genome-wide significance (inclusive) in the stage report.
+      origin: pvalue_stage_counts.py:significance_thresholds
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        exclusive_minimum: true
+        integer: false
+        kind: num
+        number_kind: float
+        minimum: 0.0
+        maximum: 1.0
+    significance_suggestive:
+      default: 1.0e-5
+      help: P-value cutoff for counting suggestive significance (strict) in the stage report.
+      origin: pvalue_stage_counts.py:significance_thresholds
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        exclusive_minimum: true
+        integer: false
+        kind: num
+        number_kind: float
+        minimum: 0.0
+        maximum: 1.0
+    significance_nominal:
+      default: 0.05
+      help: P-value cutoff for counting nominal significance (strict) in the stage report.
+      origin: pvalue_stage_counts.py:significance_thresholds
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        exclusive_minimum: true
+        integer: false
+        kind: num
+        number_kind: float
+        minimum: 0.0
+        maximum: 1.0
     mlogp_detect_threshold:
       default: 1.05
       help: |-

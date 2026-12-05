@@ -1300,6 +1300,28 @@ representation; later bcftools normalization continues to left-align them. With
 the canonical duplicate key, different ALT alleles at the same coordinate
 remain different variants because both REF and ALT stay in the key.
 
+## P-value counts by stage
+
+Harmonisation records cumulative counts for positive P-values at the
+`pvalue.significance_genome_wide` (inclusive), `pvalue.significance_suggestive`
+(strict), and `pvalue.significance_nominal` (strict) cutoffs. Their defaults
+are 5e-8, 1e-5 and 0.05. The
+[NHGRI-EBI GWAS Catalog](https://www.ebi.ac.uk/gwas/docs/faq/) documents the
+genome-wide convention and uses 1e-5 for inclusion of top associations.
+Zero P-values and missing or invalid values each have a separate count. This summary does not filter records or change the variant
+QC thresholds.
+
+The five results cover the original summary statistics before filtering or
+chromosome partitioning, the input sent to GWAS-to-VCF, the concatenated
+direct adapter output before cleanup, and each of the two final build VCFs.
+The first count uses the original P-value tokens and the resolved input
+scale. VCF counts use the stored log P-values as displayed by bcftools.
+A value at the printed cutoff can cross the exact threshold after rounding.
+The dataset log and HTML reports include counts at these printed boundaries.
+The terminal shows the five results together, and the manifest preserves the
+cutoffs, field, scale and counts for each stage. Missing stage evidence is
+displayed as unavailable.
+
 ## Merged-VCF QC assessment
 
 Before QC, each required merged VCF group is reconciled against the chromosomes

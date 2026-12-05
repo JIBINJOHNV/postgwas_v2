@@ -18,6 +18,9 @@ from urllib.parse import quote, urlsplit
 
 from postgwas.core.io.reports import write_html_report
 from postgwas.core.pipeline_logging import _elapsed
+from postgwas.modules.harmonisation.pvalue_stage_counts import (
+    COUNT_FIELDS, significance_headers, stage_labels,
+)
 from postgwas.modules.harmonisation.report_steps import (
     chromosome_steps, dataset_steps, post_merge_steps, summarise_chromosome_evidence,
 )
@@ -789,6 +792,7 @@ def _workflow_sections(record: Mapping[str, Any], manifest: Mapping[str, Any], r
             post.append(_frequency_section(record, manifest))
         if step["number"] == 4:
             post.extend((_vcf_section(record, manifest), _qc_rules_section(manifest), _statistical_section(record)))
+            post.append(_pvalue_stage_tables([(record, manifest)]))
     accounting = _input_section(record, manifest) + _mapping_details("Chromosome scheduling, completion and retries", {
         "Parallelism": dataset.get("parallelism") or {}, "Completed": dataset.get("completed"),
         "Failed": dataset.get("failed"), "Rounds": dataset.get("rounds"),
@@ -1343,6 +1347,46 @@ def _run_matrix(columns, rows):
     ])
 
 
+def _pvalue_stage_tables(columns):
+    """Present the same saved stage evidence in the dataset and run reports."""
+    audits = [manifest.get("pvalue_stage_counts") or {} for _, manifest in columns]
+    stages = dict(stage for audit in audits for stage in stage_labels(audit))
+    if not any(audits):
+        return ""
+    metrics = ("Records", "Genome-wide significant", "Below the suggestive cutoff",
+               "Nominally significant", "Zero P", "Missing or invalid P")
+
+    def counts(manifest, stage):
+        return ((manifest.get("pvalue_stage_counts") or {}).get("stages") or {}).get(stage) or {}
+
+    def thresholds(_, manifest):
+        values = (manifest.get("pvalue_stage_counts") or {}).get("thresholds")
+        return " · ".join(significance_headers(values)) if values else None
+
+    body = (
+        '<h3>P-value counts by stage</h3><p class="section-note">The original input is counted before filtering. '
+        'Threshold counts overlap and use positive P-values. VCF counts use the stored −log10(P) as displayed by bcftools. '
+        'Rounding at a cutoff can change the comparison.</p>'
+    )
+    body += _run_matrix(columns, [("Significance cutoffs", thresholds)])
+    for stage, label in stages.items():
+        rows = [
+            (name, lambda _, m, field=field: counts(m, stage).get(field))
+            for name, field in zip(metrics, COUNT_FIELDS)
+        ]
+        rows.extend([
+            ("P-value field", lambda _, m: counts(m, stage).get("field")),
+            ("P-value scale", lambda _, m: {"raw": "Raw P", "neglog10": "−log10(P)"}.get(
+                counts(m, stage).get("scale"))),
+            ("Records at printed VCF cutoffs", lambda _, m: " · ".join(
+                f"{key.replace('_', ' ')} {value:,}"
+                for key, value in counts(m, stage).get("printed_cutoff_counts", {}).items()
+            ) or None),
+        ])
+        body += f"<h4>{escape(label)}</h4>" + _run_matrix(columns, rows)
+    return body
+
+
 def _run_primary_sections(records, manifests):
     columns = [(record, manifests.get(str(record.get("dataset_id"))) or {}) for record in records]
     evidence = {id(record): summarise_chromosome_evidence(manifest) for record, manifest in columns}
@@ -1549,7 +1593,9 @@ def _run_primary_sections(records, manifests):
         ("build", "Genome build and strand", _run_matrix(columns, build)),
         ("effect", "Effect size", _run_matrix(columns, effect) + '<p class="section-note">If Z was calculated from BETA ÷ SE, agreement gives no independent validation of BETA or SE.</p>'),
         ("se", "Standard error", _run_matrix(columns, se)),
-        ("pvalue", "P-value", _run_matrix(columns, pvalue) + '<h3>Reported zero P-value recovery</h3>' + _run_matrix(columns, zero)),
+        ("pvalue", "P-value", _run_matrix(columns, pvalue)
+         + _pvalue_stage_tables(columns)
+         + '<h3>Reported zero P-value recovery</h3>' + _run_matrix(columns, zero)),
         ("info", "INFO score", _run_matrix(columns, info)),
         ("af", "Allele frequency", _run_matrix(columns, af)),
     ]

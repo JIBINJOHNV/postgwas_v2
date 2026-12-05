@@ -20,6 +20,7 @@ from .coordinates import filter_excluded_chromosomes, harmonise_coordinates_and_
 from .errors import SUMMARY_STATISTICS_READ_ERRORS, SummaryStatisticsReadError
 from .policies import FIELD_LIFECYCLE
 from .p_values import preserve_pvalue_source_text
+from .pvalue_stage_counts import count_pvalues, significance_thresholds
 from .rejects import (
     RejectCollector,
     ReconciliationError,
@@ -1654,6 +1655,7 @@ def read_summary_statistics(
     logger=None,
     rejects=None,
     input_line_count=None,
+    pvalue_stage_evidence=None,
 ):
     """Read the study file and apply the input-stage QC.
 
@@ -1673,6 +1675,11 @@ def read_summary_statistics(
         sumstat_file, sample_column_dict, policies=policies, logger=logger
     )
     python_read_count = df.height
+    pvalue_column = sample_column_dict.get("pval_col")
+    if pvalue_stage_evidence is not None and pvalue_column in df.columns:
+        pvalue_stage_evidence.update(count_pvalues(
+            df, pvalue_column, significance_thresholds(policies), scales=("raw", "neglog10"),
+        ))
 
     removed_coords = 0
     removed_unsupported_chromosomes = 0

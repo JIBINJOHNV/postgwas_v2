@@ -1281,6 +1281,8 @@ def _cross_check(values):
             )
 
     pair("pvalue.clip_low", "pvalue.clip_high", "p-value")
+    pair("pvalue.significance_genome_wide", "pvalue.significance_suggestive", "significance")
+    pair("pvalue.significance_suggestive", "pvalue.significance_nominal", "significance")
     pair("validation.study_z_p_strong_lp", "validation.study_z_p_strongest_lp", "study-wide Z–P")
     pair("validation.study_z_p_strongest_lp", "validation.study_z_p_extreme_lp", "study-wide Z–P")
     pair("info.clip_min", "info.clip_max", "imputation quality")

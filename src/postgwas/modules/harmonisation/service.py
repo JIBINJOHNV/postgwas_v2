@@ -133,6 +133,9 @@ from postgwas.modules.harmonisation.study_reporting import (
     StudyDecisionReporter,
 )
 from postgwas.modules.harmonisation.report_steps import zero_p_recovery_evidence
+from postgwas.modules.harmonisation.pvalue_stage_counts import (
+    assemble_stage_counts, render_stage_counts, significance_thresholds,
+)
 from postgwas.modules.harmonisation.sample_size import (
     harmonise_sample_sizes,
     prepare_missing_sample_sizes,
@@ -2537,6 +2540,7 @@ def process_one_chromosome(
             "gwas2vcf_export.export_gwas2vcf_input",
             rows_in=df.height,
         ) as ctx:
+            adapter_pvalue_counts = {}
             export_gwas2vcf_input(
                 df=df,
                 sample_column_dict=sample_column_dict,
@@ -2547,7 +2551,11 @@ def process_one_chromosome(
                 layout=output_layout,
                 input_config=gwas2vcf_input,
                 logger=logger,
+                significance_thresholds=significance_thresholds(pol),
+                pvalue_stage_evidence=adapter_pvalue_counts,
             )
+            if adapter_pvalue_counts:
+                ctx.extra["pvalue_counts"] = adapter_pvalue_counts
             exported_snvs = _ready_variant_type_counts(df, sample_column_dict)["snps"]
             ctx.extra["snv_rows"] = exported_snvs
             ctx.set_rows(df.height, removed=0)
@@ -2626,6 +2634,7 @@ def process_one_chromosome(
             "final_completeness_qc": final_check_qc,
             "gwas2vcf_exit_code": gwas2vcf_exit_code,
             "adapter_input_snv_rows": exported_snvs,
+            "adapter_pvalue_counts": adapter_pvalue_counts or None,
         }
         status = "ok"
         logger.info("Chromosome %s completed all %d steps." % (chromosome, CHR_STEP_TOTAL))
@@ -2954,6 +2963,7 @@ def _prepare_dataset_for_chromosome_processing(
     # ------------------------------------------------------------------
     # 03/08  read_summary_statistics — the expensive read
     # ------------------------------------------------------------------
+    input_pvalue_evidence = {}
     with logger.step(
         3, DATASET_STEP_TOTAL, "Read the summary statistics",
         "summary_statistics_io.read_summary_statistics",
@@ -2992,6 +3002,7 @@ def _prepare_dataset_for_chromosome_processing(
             policies=policies,
             logger=logger,
             input_line_count=input_line_count,
+            pvalue_stage_evidence=input_pvalue_evidence,
         )
         ctx.set_rows(df.height)
         ctx.rows_in = polars_rows
@@ -3236,9 +3247,13 @@ def _prepare_dataset_for_chromosome_processing(
         )
         raise
     study_decisions.update(strand_decision)
+    input_pvalue_counts = input_pvalue_evidence.get(study_decisions.get("pvalue_type"))
+    if input_pvalue_counts is not None:
+        study_decisions["input_pvalue_counts"] = input_pvalue_counts
     if study_decisions.get("pvalue_type") == "raw":
-        study_decisions["input_zero_p_spellings"] = raw_zero_token_counts(
-            source_snapshot, sample_column_dict["pval_col"],
+        study_decisions["input_zero_p_spellings"] = (
+            input_pvalue_counts["zero_spellings"] if input_pvalue_counts is not None else
+            raw_zero_token_counts(source_snapshot, sample_column_dict["pval_col"])
         )
     reporter.publish(study_decisions, ("Effect type", "Standard-error scale", "P-value type",
         STUDY_Z_P_SECTION, "BETA/Z direction for missing-SE recovery"), policies=policies)
@@ -4724,6 +4739,7 @@ def _run_post_merge_stages(
                      "vcf.concat_max_attempts", "vcf.on_merge_failure",
                      "vcf.min_valid_size_bytes"],
     ) as ctx:
+        thresholds = significance_thresholds(policies)
         concated_vcf_files = concat_vcfs_by_build(
             output_dir=sample_column_dict["output_folder"],
             gwas_outputname=sample_id,
@@ -4736,9 +4752,19 @@ def _run_post_merge_stages(
             vcf_config=vcf_config,
             provenance=vcf_provenance,
             logger=logger,
+            pvalue_thresholds=thresholds,
         )
+        pvalue_counts = assemble_stage_counts(
+            dataset_extra, concated_vcf_files,
+            (grch_version, vcf_config["target_builds"][grch_version]), thresholds,
+        )
+        concated_vcf_files.pop("pvalue_stage_counts", None)
         manifest["merged_vcfs"] = concated_vcf_files
         ctx.extra["merged_vcfs"] = concated_vcf_files
+        manifest["pvalue_stage_counts"] = pvalue_counts
+        ctx.extra["pvalue_stage_counts"] = pvalue_counts
+        logger.log("OBSERVED", "pvalue_stage_counts " + json.dumps(pvalue_counts, allow_nan=False),
+                   level=logger.level, screen=False, wrap=False)
 
     # =====================================================
     # POST MERGE 02/05 — population similarity on the raw input-build VCF
@@ -5222,6 +5248,9 @@ def _run_post_merge_stages(
                 else "successful_run_default_cleanup"
             ),
         }
+        pvalue_block = render_stage_counts(sample_id, pvalue_counts)
+        logger.log("OBSERVED", pvalue_block, level=logger.level, screen=False, wrap=False)
+        _announce(None, "\n" + pvalue_block + "\n")
         _announce(
             logger,
             "\n" + "\n".join(harmonisation_qc_takeaway_lines(

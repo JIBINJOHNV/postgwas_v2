@@ -30,6 +30,7 @@ from typing import Any, Dict, Mapping, Sequence
 
 
 from .policies import default_policies
+from .pvalue_stage_counts import count_merged_vcf
 from .shared.csq_contigs import resolve_csq_prefixes, csq_prefix_arguments, csq_target_contig
 from postgwas.core.paths import configured_output_path, resolve_executable
 from postgwas.core.processes import run_checked_command
@@ -874,6 +875,7 @@ def concat_vcfs_by_build(
     provenance: Mapping[str, Any] | None = None,
     policies=None,
     logger=None,
+    pvalue_thresholds=None,
 ):
     binaries = dict(executables)
     bash = binaries["bash"]
@@ -1082,7 +1084,7 @@ def concat_vcfs_by_build(
         tag, vcf_list, out, *, genome_build, merge_group, require_records,
     ):
         if not vcf_list:
-            return None, "no valid chromosome inputs", 0
+            return None, "no valid chromosome inputs", 0, None
 
         try:
             build_header = header_template.format(build=genome_build)
@@ -1220,7 +1222,7 @@ def concat_vcfs_by_build(
                         path=str(out), merge_group=merge_group,
                         header_count=len(provenance_headers),
                     )
-                return str(out), None, attempt
+                return str(out), None, attempt, count
             except RuntimeError as exc:
                 unlink_vcf(out)
                 failures.append("attempt %d/%d: %s" % (
@@ -1242,7 +1244,7 @@ def concat_vcfs_by_build(
                         else "warn"
                     ),
                 )
-        return None, " | ".join(failures), concat_max_attempts
+        return None, " | ".join(failures), concat_max_attempts, None
 
     # -------------------------------------------------------
     # PARALLEL EXECUTION
@@ -1333,8 +1335,10 @@ def concat_vcfs_by_build(
     failure_details = dict(
         (key, list(input_failures[key])) for key in merge_inputs
     )
+    indexed_counts = {}
     for key, future in futures.items():
-        path, failure, attempts_used = future.result()
+        path, failure, attempts_used, record_count = future.result()
+        indexed_counts[key] = record_count
         results[key] = path
         merge_attempts[key] = attempts_used
         if failure:
@@ -1350,6 +1354,19 @@ def concat_vcfs_by_build(
     optional_merge_failures = [
         key for key in merge_failures if key not in required_groups
     ]
+
+    if pvalue_thresholds is not None and not (required_merge_failures and on_merge_failure == "fail"):
+        stages = (
+            ("adapter_vcf", "gwas2vcf"),
+            *((build, build.lower()) for build in sorted(build_files)),
+        )
+        results["pvalue_stage_counts"] = {
+            stage: count_merged_vcf(
+                results[key], gwas_outputname, vcf_config, bcftools, pvalue_thresholds,
+                indexed_counts[key], logger,
+            )
+            for stage, key in stages if results.get(key) and key not in merge_failures
+        }
 
     # -------------------------------------------------------
     # CLEANUP
