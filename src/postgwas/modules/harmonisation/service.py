@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
-from concurrent.futures import Future, as_completed
+from concurrent.futures import Future, TimeoutError as FutureTimeout, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import get_context
 from tempfile import TemporaryDirectory
@@ -2682,6 +2682,13 @@ def process_one_chromosome(
 #  MULTIPROCESSING VERSION — Python 3.8 / Docker SAFE
 # ===============================================================
 
+def _memory_retry_worker_cap(workers, round_no, retry_limit, clean_before_retry):
+    """A memory retry must reduce concurrency and safely clean failed outputs."""
+    if workers <= 1 or round_no > retry_limit or not clean_before_retry:
+        return None
+    return max(1, workers // 2)
+
+
 def _run_one_round(
     pending,
     chr_file_by_chrom,
@@ -2697,6 +2704,7 @@ def _run_one_round(
     logger,
     progress=None,
     schedule=None,
+    memory_drain_timeout=None,
 ):
     """Run one pass over `pending`, printing exactly one block per chromosome.
 
@@ -2723,6 +2731,9 @@ def _run_one_round(
         else:
             print_chromosome_summary(**args)
 
+    stop_admission = False
+    drain_deadline = None
+    drain_timed_out = False
     started = {}   # type: Dict[str, float]
     try:
         with _bounded_chromosome_executor(
@@ -2761,8 +2772,8 @@ def _run_one_round(
                 future_to_chr[future] = chrom
                 started[chrom] = time.time()
 
-            while queue.pending or future_to_chr:
-                while (chrom := queue.admit()) is not None:
+            while future_to_chr or (queue.pending and not stop_admission):
+                while not stop_admission and (chrom := queue.admit()) is not None:
                     submit_chromosome(chrom)
                     if schedule and logger is not None:
                         logger.info(
@@ -2773,7 +2784,20 @@ def _run_one_round(
                                len(queue.active) * worker_kwargs["threads"],
                                queue.reserved, queue.budget)
                         )
-                future = next(iter(as_completed(future_to_chr)))
+                try:
+                    if drain_deadline is None:
+                        future = next(iter(as_completed(future_to_chr)))
+                    else:
+                        future = next(iter(as_completed(
+                            future_to_chr, timeout=max(0, drain_deadline - time.monotonic()),
+                        )))
+                except FutureTimeout:
+                    drain_deadline = None
+                    drain_timed_out = True
+                    if logger is not None:
+                        logger.error("Chromosome drain exceeded its deadline. Waiting for old workers to "
+                                     "exit safely. No memory recovery pool will be launched.")
+                    continue
                 chrom = future_to_chr.pop(future)
                 queue.complete(chrom)
                 attempt = attempts.get(chrom, 0) + 1
@@ -2781,20 +2805,18 @@ def _run_one_round(
                 try:
                     chrom_res, qc, screen_text, status = future.result()
                 except MemoryError as exc:
-                    for other_future in future_to_chr:
-                        if other_future is not future:
-                            other_future.cancel()
-                    message = (
-                        "Chromosome %s ran out of memory on attempt %d. PostGWAS "
-                        "stopped this dataset without retrying that chromosome, "
-                        "because the same memory settings would likely repeat the "
-                        "failure. Reduce concurrent chromosome workers, increase "
-                        "execution.memory_safety_factor (adaptive mode) or "
-                        "execution.memory_gb_per_chromosome (fixed mode), or provide more memory."
-                        % (chrom, attempt)
-                    )
+                    stop_admission = True
+                    if memory_drain_timeout is not None and drain_deadline is None and not drain_timed_out:
+                        drain_deadline = time.monotonic() + memory_drain_timeout
+                    message = ("Chromosome %s ran out of memory on attempt %d. "
+                               "Waiting for submitted chromosomes to finish before changing the worker cap."
+                               % (chrom, attempt))
                     if logger is not None:
                         logger.error(message)
+                    results[chrom] = {
+                        "status": "failed", "memory_exhausted": True,
+                        "qc": {"error": "MemoryError: %s" % exc}, "summary": None,
+                    }
                     emit_block(chrom, {
                         "attempt": attempt,
                         "status_label": "OUT OF MEMORY",
@@ -2813,7 +2835,7 @@ def _run_one_round(
                         progress.record_chromosome_result(
                             chrom, "failed", attempt,
                         )
-                    raise MemoryError(message) from exc
+                    continue
                 except BrokenProcessPool as exc:
                     # The worker died so hard it returned nothing.  Its log on
                     # disk is the source of truth, not the return value.
@@ -2840,9 +2862,10 @@ def _run_one_round(
                         progress.record_chromosome_result(
                             chrom, "failed", attempt,
                         )
-                    # No further jobs can be submitted to a broken executor.
-                    # The existing missing-result accounting covers queued jobs.
-                    break
+                    # Collect the remaining futures, including any completed
+                    # results already returned by siblings of the lost worker.
+                    stop_admission = True
+                    continue
                 except Exception as exc:
                     results[chrom] = {
                         "status": "failed",
@@ -2893,7 +2916,12 @@ def _run_one_round(
 
     # A chromosome whose future never came back at all (a pool torn down
     # mid-round) must not silently look successful.
+    if drain_timed_out:
+        raise MemoryError("The chromosome drain exceeded its deadline. No retry pool was started.")
     for chrom in pending:
+        if chrom not in started:
+            results[chrom] = {"status": "failed", "attempted": False}
+            continue
         if chrom not in results:
             results[chrom] = {
                 "status": "failed",
@@ -4039,7 +4067,7 @@ def harmonise_chromosomes(
                 ),
             )
             if clean_before_retry:
-                for chrom in pending:
+                for chrom in (item for item in pending if attempts[item]):
                     removed = remove_partial_chromosome_outputs(
                         output_dir_path,
                         sample_id,
@@ -4082,11 +4110,15 @@ def harmonise_chromosomes(
             logger=logger,
             progress=progress,
             schedule=schedule,
+            memory_drain_timeout=float(pol.get("execution.memory_drain_timeout_seconds")),
         )
 
-        for chrom in pending:
+        round_workers = min(workers, len(pending))
+        exhausted = [chrom for chrom, result in round_results.items() if result.get("memory_exhausted")]
+        for chrom, outcome in round_results.items():
+            if outcome.get("attempted") is False:
+                continue
             attempts[chrom] += 1
-            outcome = round_results.get(chrom, {})
             per_chr_qc[chrom] = outcome.get("qc", {"error": "no result"})
             if outcome.get("summary") is not None:
                 summaries[chrom] = outcome["summary"]
@@ -4108,6 +4140,28 @@ def harmonise_chromosomes(
 
         if not failed:
             break
+        if exhausted:
+            reduced_workers = _memory_retry_worker_cap(
+                round_workers, round_no, max_retry_rounds, clean_before_retry,
+            )
+            if reduced_workers is None:
+                raise MemoryError(
+                    "Chromosome(s) %s exhausted memory with %d concurrent worker(s). "
+                    "No further safe retry is available under the current retry and cleanup settings."
+                    % (", ".join(exhausted), round_workers)
+                )
+            workers = reduced_workers
+            dataset_extra["parallelism"].setdefault("memory_recovery", []).append({
+                "round": round_no, "previous_worker_cap": round_workers,
+                "next_worker_cap": workers, "chromosomes_with_memory_errors": exhausted,
+            })
+            _announce(logger, screen_field(
+                "warning", "Memory recovery",
+                "Previous workers have exited. Reducing the chromosome worker cap from %d to %d."
+                % (round_workers, workers), indent=4,
+            ), marker="WARNING")
+            pending = failed
+            continue
         if round_no > max_retry_rounds:
             _announce(
                 logger,

@@ -2204,6 +2204,14 @@ def _run_validated_rows(
                 )
                 failures.append(row.dataset_id)
                 break
+            except MemoryError as exc:
+                message = "Dataset %s stopped after memory exhaustion: %s" % (row.dataset_id, exc)
+                record_dataset(row, "FAILED", active_manifest_path, failure=message, failure_stage=active_stage)
+                _append_run_log(dataset_log, "ERROR", message)
+                _append_run_log(top_log, "ERROR", message)
+                print(screen_field("error", "Memory exhaustion", message, indent=4))
+                failures.append(row.dataset_id)
+                break
             except Exception as exc:
                 if active_stage == "dataset preparation":
                     record_dataset(row, "FAILED", active_manifest_path, failure=exc, failure_stage=active_stage)

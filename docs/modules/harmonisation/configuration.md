@@ -937,6 +937,22 @@ unusually wide tables or highly duplicated panels can exceed these estimates.
 Implementation references: [Python futures](https://docs.python.org/3/library/concurrent.futures.html)
 and [Arrow Parquet metadata](https://arrow.apache.org/docs/python/generated/pyarrow.parquet.RowGroupMetaData.html).
 
+### Recovery after chromosome memory exhaustion
+
+When a worker reports memory exhaustion, PostGWAS stops submitting chromosomes
+and collects the results of the jobs already submitted. The old pool exits
+before a new one starts. A new round uses half the previous worker cap, rounded
+down to at least one, and keeps that lower cap for the rest of the dataset.
+Chromosomes that completed are retained and undergo the standard merge
+validation. Only work that failed or did not start remains pending.
+
+Recovery uses the configured chromosome retry limit and requires retry cleanup
+to be enabled. A failure at one worker, exhausted retries, or a drain that
+exceeds the configured deadline ends recovery. After a drain deadline the
+scheduler still waits for the old pool to exit safely. It does not launch
+another pool. An unexplained broken pool is recorded as a worker failure.
+The dataset retry loop does not restart an exhausted run at its original cap.
+
 ## Runtime prerequisites
 
 ### Build-liftover allele handling

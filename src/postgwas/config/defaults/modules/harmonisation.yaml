@@ -6484,6 +6484,20 @@ policies:
         maximum: null
         minimum: 0.0
         number_kind: float
+    memory_drain_timeout_seconds:
+      default: 1800.0
+      help: Time allowed to drain submitted chromosomes after memory exhaustion before disabling recovery.
+      origin: service.py:_run_one_round
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        exclusive_minimum: true
+        integer: false
+        kind: num
+        minimum: 0.0
+        maximum: null
+        number_kind: float
     max_retry_rounds:
       default: 2
       help: |-
