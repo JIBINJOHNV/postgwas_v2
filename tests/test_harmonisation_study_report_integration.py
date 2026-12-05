@@ -1123,16 +1123,18 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
     }
     monkeypatch.setattr(cli, "_read_qc_assessment_report", lambda *args, **kwargs: assessment)
 
+    dataset["study_decisions"] = {"eaf_alignment": {
+        "decision": "effect_allele_frequency", "column": "EAF",
+        "panel": "ALFA", "populations": ["EUR"], "comparable_variants": 6,
+        "minimum_overlap": 2, "declared_eaf_correlation": 0.99,
+        "declared_eaf_mean_absolute_error": 0.015,
+        "inverted_eaf_correlation": -0.99, "inverted_eaf_mean_absolute_error": 0.7,
+    }}
+
     def reports(evidence):
         terminal = qc_reporting.harmonisation_qc_takeaway_lines(
             {}, assessment, genome_build_info={},
-            study_decisions={"eaf_alignment": {
-                "decision": "effect_allele_frequency", "column": "EAF",
-                "panel": "ALFA", "populations": ["EUR"], "comparable_variants": 6,
-                "minimum_overlap": 2, "declared_eaf_correlation": 0.99,
-                "declared_eaf_mean_absolute_error": 0.015,
-                "inverted_eaf_correlation": -0.99, "inverted_eaf_mean_absolute_error": 0.7,
-            }},
+            study_decisions=dataset["study_decisions"],
             population_frequency={}, dataset_summary=evidence, merge_summary={},
             primary_outputs={}, final_status="PARTIAL",
         )
@@ -1151,11 +1153,18 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
     section = output.split("Study EAF alignment", 1)[1].split("\n\n", 1)[0]
     assert "Reported EAF vs reference" in section
     assert "1 − reported EAF vs reference" in section
-    assert "Reported EAF matches the listed effect allele" in section
+    assert "Does EAF refer to the EA column?" in section
+    assert "Palindromic SNP orientation (A/T, C/G)" in " ".join(section.split())
     manifest = {"dataset": dataset}
     dataset_html = html_report.render_dataset_report(legacy_record, manifest)
     run_html = html_report.render_run_report([legacy_record], {"study": manifest})
     for report in (dataset_html, run_html):
+        assert "Study EAF alignment" in report
+        assert "Reported EAF vs reference" in report
+        assert "Does EAF refer to the EA column?" in report
+        assert "Yes · the ALFA EUR comparison supports this" in report
+        assert "Palindromic SNP orientation (A/T, C/G)" in report
+        assert "Study EAF can be used when the SNP passes its orientation checks" in report
         assert "Variants matched to reference" in report
         assert qc_reporting.REFERENCE_ALLELE_MATCH_DEFINITION in report
     if case in ("complete", "partial"):
@@ -1175,10 +1184,18 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
             service._announce(logger, output)
         finally:
             logger.close()
-        assert "Study EAF alignment" in capsys.readouterr().out
+        screen = " ".join(capsys.readouterr().out.split())
+        assert "Study EAF alignment" in screen
         log = Path(logger.log_path).read_text(encoding="utf-8")
         assert "Study EAF alignment" in log and "Reported EAF vs reference" in log
         log_messages = " ".join(line.partition("] DS ")[2].strip() for line in log.splitlines())
+        for text in (
+            "Does EAF refer to the EA column?",
+            "Yes · the ALFA EUR comparison supports this",
+            "Palindromic SNP orientation (A/T, C/G)",
+            "Study EAF can be used when the SNP passes its orientation checks",
+        ):
+            assert text in screen and text in log_messages
         assert qc_reporting.REFERENCE_ALLELE_MATCH_DEFINITION in log_messages
         assert "Original effect allele matched ALT" in log and "5 / 8" in log
         assert "Original effect allele matched REF" in log and "3 / 8" in log

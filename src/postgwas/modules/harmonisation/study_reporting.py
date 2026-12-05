@@ -796,11 +796,12 @@ def _eaf_alignment_verdict(alignment):
 
 def eaf_alignment_fields(alignment):
     """Format the study EAF evidence consistently across dataset reports."""
+    panel_parts = tuple(filter(None, (
+        alignment.get("panel"), ", ".join(alignment.get("populations", ())),
+    )))
     fields = [
         ("info", "Study frequency column", alignment.get("column") or "Unavailable"),
-        ("info", "Orientation panel", " · ".join(filter(None, (
-            alignment.get("panel"), ", ".join(alignment.get("populations", ())),
-        ))) or "Unavailable"),
+        ("info", "Orientation panel", " · ".join(panel_parts) or "Unavailable"),
         ("count", "Comparable non-palindromic SNPs", format_count(alignment.get("comparable_variants"))),
         ("count", "Minimum comparable SNPs", format_count(alignment.get("minimum_overlap"))),
     ]
@@ -812,6 +813,14 @@ def eaf_alignment_fields(alignment):
         fields.append(("info", label, metrics))
     kind, value = _eaf_alignment_verdict(alignment)
     fields.append((kind, "Decision", value))
+    if alignment["decision"] == "effect_allele_frequency":
+        panel = " ".join(panel_parts)
+        comparison = f"the {panel} comparison" if panel else "the reference comparison"
+        fields.extend([
+            ("success", "Does EAF refer to the EA column?", f"Yes · {comparison} supports this"),
+            ("success", "Palindromic SNP orientation (A/T, C/G)",
+             "Study EAF can be used when the SNP passes its orientation checks"),
+        ])
     return fields
 
 

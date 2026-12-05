@@ -32,7 +32,7 @@ from postgwas.modules.harmonisation.study_z_p_qc import (
     STUDY_Z_P_SECTION, study_z_p_band_label, study_z_p_test_summary,
 )
 from postgwas.modules.harmonisation.study_reporting import (
-    frequency_summary_fields,
+    eaf_alignment_fields, frequency_summary_fields,
 )
 
 
@@ -1030,6 +1030,11 @@ def _overview_alignment(record: Mapping, manifest: Mapping, evidence: Mapping) -
     sections = [("Study-wide decisions", _key_value_table(rows), 3)]
     if "study_z_p_agreement" in decisions:
         sections.append((STUDY_Z_P_SECTION, _study_z_p_table(decisions["study_z_p_agreement"]), 3))
+    if alignment := decisions.get("eaf_alignment"):
+        fields = eaf_alignment_fields(alignment)
+        sections.append(("Study EAF alignment", _key_value_table(
+            [(label, value) for _, label, value in fields],
+        ), 3))
     sections.append(("Strand and allele-frequency harmonisation", _key_value_table(strand) + note, 4))
     return sections
 
@@ -1609,6 +1614,17 @@ def _run_primary_sections(records, manifests):
         ("Removed · palindromic frequency conflict", field("strand_palindromic_frequency_conflict")),
         ("Missing EAF recorded at alignment", count("frequency", "missing_eaf_count")),
     ]
+    alignment_rows = {}
+    for record, manifest in columns:
+        if alignment := decision("eaf_alignment")(record, manifest):
+            for _, label, value in eaf_alignment_fields(alignment):
+                alignment_rows.setdefault(label, {})[id(record)] = value
+    alignment_table = (
+        '<h3>Study EAF alignment</h3>' + _run_matrix(columns, [
+            (label, lambda record, _, values=values: values.get(id(record)))
+            for label, values in alignment_rows.items()
+        ]) if alignment_rows else ""
+    )
     sections = [
         ("outcome", "Dataset outcome and outputs", _run_matrix(columns, outcome)),
         ("prepare", "Study preparation", _run_matrix(columns, setup)),
@@ -1619,7 +1635,7 @@ def _run_primary_sections(records, manifests):
          + _pvalue_stage_tables(columns)
          + '<h3>Reported zero P-value recovery</h3>' + _run_matrix(columns, zero)),
         ("info", "INFO score", _run_matrix(columns, info)),
-        ("af", "Allele frequency", _run_matrix(columns, af)),
+        ("af", "Allele frequency", _run_matrix(columns, af) + alignment_table),
     ]
     return _run_vcf_sections(columns, sections, outcome, build)
 

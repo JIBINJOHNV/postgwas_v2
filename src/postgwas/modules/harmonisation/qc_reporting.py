@@ -568,10 +568,6 @@ def harmonisation_qc_takeaway_lines(
     ]
     study_alignment = study_decisions.get("eaf_alignment")
     study_alignment_details = eaf_alignment_fields(study_alignment) if study_alignment else []
-    if study_alignment and study_alignment.get("decision") == "effect_allele_frequency":
-        study_alignment_details.append((
-            "success", "Frequency interpretation", "Reported EAF matches the listed effect allele",
-        ))
     if orientation_status != "unavailable":
         alignment_details.append(("info", "Reference panel", reference_text))
         matched_count = orientation["variants_matched"]
