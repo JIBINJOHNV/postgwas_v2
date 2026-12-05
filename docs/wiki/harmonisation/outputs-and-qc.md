@@ -412,8 +412,12 @@ consolidated header and exact row count are validated before the source shards
 are removed; a failed write or validation leaves every shard intact and fails
 dataset finalization.
 
-`qc_summary/<dataset>_reject_reasons.tsv` reports every registered reason by
-source and total, including explicit zeros.
+`qc_summary/<dataset>_reject_reasons.tsv` groups the rejected rows by their
+recorded step and reason, with counts by source and a total. A reason can
+appear under multiple steps if it applies to different variants. Each variant
+is counted once, at the step that rejected it. The table lists observed
+step and reason pairs. With no rejections, it contains only the header and
+the zero total.
 `qc_summary/<dataset>_duplicates.tsv` records all duplicate-group members,
 their classification, conflicting fields, selection status, and action.
 

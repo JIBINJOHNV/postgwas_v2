@@ -6717,12 +6717,12 @@ policies:
         Values:
           true - rejected/{sample}_input_rejected.tsv.gz and rejected/{sample}_chr{N}_rejected.tsv.gz
             are written (header-only when nothing was rejected, so an absent file means the step never
-            ran), combined into {sample}_rejected_variants.tsv.gz, and summarised as a reason-by-
-            chromosome table in qc_summary/{sample}_reject_reasons.tsv.
+            ran), combined into {sample}_rejected_variants.tsv.gz, and summarised by recorded rejection step,
+            reason and chromosome in qc_summary/{sample}_reject_reasons.tsv.
           false - a WARNING is logged, removals are still counted in the log, nothing is written, and
             the dataset reconciliation is reported as unavailable.
-        Example: 12,043 variants dropped at chromosome step 03 appear as rows carrying reject_step
-          "03", reject_reason "eaf_out_of_range" and every column the study supplied. With this off the
+        Example: 12,043 variants dropped during allele-frequency harmonisation appear as rows carrying
+          reject_step "04 eaf_harmonisation", reject_reason "eaf_out_of_range" and every column the study supplied. With this off the
           log still says 12,043 were removed, but you cannot see which variants they were.
         Note: the chromosome assertion (rows read = rejected + exported) and the dataset assertion
           (parsed rows = recorded rejects + exports + explicitly unprocessed failed-chromosome rows)

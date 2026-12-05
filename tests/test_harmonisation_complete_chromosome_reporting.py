@@ -68,3 +68,62 @@ def test_duplicate_policy_is_saved_without_changing_scientific_rows(tmp_path):
     assert saved['conflicting_action']==policies.get('duplicates.conflicting_action')
     assert saved['selection_order']==policies.get('duplicates.selection_order')
     assert retained.equals(frame) and stats['rows_removed']==0
+
+
+def test_reject_summary_uses_recorded_steps_and_reconciles_counts(tmp_path):
+    import csv
+
+    import polars as pl
+
+    from postgwas.modules.harmonisation.effect_from_z import STEP_LABEL as RECONSTRUCTION_STEP
+    from postgwas.modules.harmonisation.effect_validation import STEP_LABEL as VALIDATION_STEP
+    from postgwas.modules.harmonisation.rejects import (
+        SOURCE_INPUT_ROW_COLUMN,
+        RejectCollector,
+        concat_reject_files,
+    )
+    from postgwas.modules.harmonisation.service import _write_reject_reason_table
+
+    source = pl.DataFrame({"variant": ["rs1", "rs2", "rs3"]}).with_row_index(
+        SOURCE_INPUT_ROW_COLUMN,
+    )
+    shard = tmp_path / "chr1.tsv"
+    rejects = RejectCollector(source, None, str(shard), "\t", compress=False)
+    survivors = rejects.reject(source, pl.col("variant") == "rs1", RECONSTRUCTION_STEP, "z_invalid")
+    survivors = rejects.reject(survivors, pl.col("variant") == "rs2", VALIDATION_STEP, "z_invalid")
+    assert survivors["variant"].to_list() == ["rs3"]
+    rejects.flush()
+
+    combined = concat_reject_files(
+        [shard], tmp_path / "rejected.tsv.gz", delimiter="\t", batch_rows=1,
+    )
+    counts = combined["reject_counts_by_step_and_reason_by_source"][str(shard)]
+    path, totals = _write_reject_reason_table(
+        tmp_path / "reject_reasons.tsv", {"input": {}, "1": counts, "2": {}}, "\t",
+    )
+    with open(path, encoding="utf-8") as handle:
+        summary = list(csv.DictReader(handle, delimiter="\t"))
+    rows = pl.read_csv(combined["path"], separator="\t", infer_schema_length=0)
+    assert [(row["step"], row["reject_reason"]) for row in summary[:-1]] == list(
+        rows.select("reject_step", "reject_reason").iter_rows()
+    )
+    assert [(row["input"], row["1"], row["2"], row["total"]) for row in summary[:-1]] == [
+        ("0", "1", "0", "1"), ("0", "1", "0", "1"),
+    ]
+    assert summary[-1]["reject_reason"] == "TOTAL"
+    assert int(summary[-1]["total"]) == totals["z_invalid"] == combined["rows"] == 2
+    assert "eaf_unmatched_external" not in totals
+
+
+def test_empty_reject_summary_has_only_zero_total(tmp_path):
+    import csv
+
+    from postgwas.modules.harmonisation.service import _write_reject_reason_table
+
+    path, totals = _write_reject_reason_table(
+        tmp_path / "reject_reasons.tsv", {"input": {}, "1": {}}, "\t",
+    )
+    with open(path, encoding="utf-8") as handle:
+        summary = list(csv.DictReader(handle, delimiter="\t"))
+    assert [(row["reject_reason"], row["total"]) for row in summary] == [("TOTAL", "0")]
+    assert sum(totals.values()) == 0

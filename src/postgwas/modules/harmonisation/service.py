@@ -89,7 +89,6 @@ from postgwas.modules.harmonisation.rejects import (
     reconcile,
     resolved_reject_output_path,
     REASONS,
-    REASON_STEPS,
 )
 from postgwas.modules.harmonisation.summary_statistics_io import (
     finalise_field_completeness_report,
@@ -1319,35 +1318,31 @@ def _combined_dataset_status(chromosome_status, merge_status):
 
 
 def _write_reject_reason_table(path, counts_by_source, delimiter, logger=None):
-    # type: (Any, Dict[str, Dict[str, int]], Any, Any) -> Tuple[str, Dict[str, int]]
-    """``qc_summary/{sample}_reject_reasons.tsv`` — reason x chromosome counts.
-
-    Every registered reason is written even when it never fired, so a zero is
-    positive evidence that the check ran; a missing row would be ambiguous.
-    """
+    # type: (Any, Dict[str, Dict[Tuple[str, str], int]], Any, Any) -> Tuple[str, Dict[str, int]]
+    """Summarise observed rejection step and reason pairs by source."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
     sources = sorted(counts_by_source, key=lambda name: (name != "input", _chromosome_sort_key(name)))
-    reasons = sorted(REASONS, key=lambda code: (REASON_STEPS.get(code, "99"), code))
+    pairs = sorted({pair for counts in counts_by_source.values() for pair in counts})
 
     lines = [delimiter.join(["step", "reject_reason"] + sources + ["total", "description"])]
     column_totals = dict((name, 0) for name in sources)
-    reason_totals = {}  # type: Dict[str, int]
+    reason_totals = dict.fromkeys(REASONS, 0)
     grand_total = 0
-    for reason in reasons:
+    for step, reason in pairs:
         row_total = 0
         cells = []
         for name in sources:
-            value = int(counts_by_source.get(name, {}).get(reason, 0))
+            value = int(counts_by_source[name].get((step, reason), 0))
             cells.append(str(value))
             row_total += value
             column_totals[name] += value
         grand_total += row_total
-        reason_totals[reason] = row_total
+        reason_totals[reason] += row_total
         lines.append(
             delimiter.join(
-                [REASON_STEPS.get(reason, ""), reason]
+                [step, reason]
                 + cells
                 + [str(row_total), REASONS[reason]]
             )
@@ -4288,10 +4283,10 @@ def harmonise_chromosomes(
         )
         counts_by_source = dict(
             (source, {}) for source in ["input"] + all_chromosomes
-        )  # type: Dict[str, Dict[str, int]]
+        )  # type: Dict[str, Dict[Tuple[str, str], int]]
         combined_rows_by_path = combined.get("rows_by_source") or {}
         combined_reasons_by_path = (
-            combined.get("reject_counts_by_source") or {}
+            combined.get("reject_counts_by_step_and_reason_by_source") or {}
         )
         for path, source in reject_source_labels.items():
             reject_rows_by_source[source] = _required_row_count(
@@ -4307,7 +4302,7 @@ def harmonise_chromosomes(
                     status="FAILED",
                 )
             validated_reasons = {}
-            for reason, count in source_reasons.items():
+            for (step, reason), count in source_reasons.items():
                 if reason not in REASONS:
                     raise PipelineError(
                         "Combined rejection provenance returned the "
@@ -4316,9 +4311,9 @@ def harmonise_chromosomes(
                         results=per_chr_qc,
                         status="FAILED",
                     )
-                validated_reasons[reason] = _required_row_count(
+                validated_reasons[(step, reason)] = _required_row_count(
                     count,
-                    "combined reject reason %s for %s" % (reason, source),
+                    "combined reject step %s and reason %s for %s" % (step, reason, source),
                 )
             if sum(validated_reasons.values()) != reject_rows_by_source[source]:
                 raise PipelineError(

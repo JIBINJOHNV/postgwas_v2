@@ -48,7 +48,6 @@ import polars as pl
 
 __all__ = [
     "REASONS",
-    "REASON_STEPS",
     "SOURCE_INPUT_ROW_COLUMN",
     "RejectCollector",
     "RejectOutputError",
@@ -66,12 +65,12 @@ __all__ = [
 # =============================================================================
 
 _REASONS = {
-    # -- step 01, reading -----------------------------------------------------
+    # -- reading -----------------------------------------------------
     "missing_read_mandatory_value":
         "A read-stage mandatory value was empty after configured missing-token "
         "parsing, or every value in a mandatory alternative group was empty.",
 
-    # -- step 02, coordinates and alleles -------------------------------------
+    # -- coordinates and alleles -------------------------------------
     "invalid_chromosome":
         "The chromosome value is missing or cannot be interpreted.",
     "invalid_position":
@@ -99,7 +98,7 @@ _REASONS = {
         "with opposite effect/other-allele order, so their effect and frequency "
         "values cannot be reconciled safely before reference orientation.",
 
-    # -- step 03, effect allele frequency -------------------------------------
+    # -- effect allele frequency -------------------------------------
     "eaf_out_of_range":
         "The frequency is non-finite or is outside the valid interval from 0 to 1.",
     "eaf_degenerate":
@@ -107,8 +106,6 @@ _REASONS = {
         "effect reconstruction from Z because its denominator becomes zero.",
     "eaf_null":
         "The frequency is missing and could not be recovered from any reference.",
-    "eaf_unmatched_external":
-        "The variant is not in the external frequency reference.",
     "palindromic_ambiguous":
         "The variant is palindromic (A/T or C/G), and its internal study frequency "
         "is near 0.5 or does not uniquely identify one reference orientation.",
@@ -142,17 +139,17 @@ _REASONS = {
         "do not support this specific ALT frequency/effect swap. Reference AF "
         "was not substituted; original study values remain in rejection provenance.",
 
-    # -- step 04, sample size --------------------------------------------------
+    # -- sample size --------------------------------------------------
     "neff_invalid":
         "The effective sample size is missing, zero, negative or infinite.",
     "sample_size_invalid":
         "The case or control count is missing or not a usable number.",
 
-    # -- step 05, effect type --------------------------------------------------
+    # -- effect type --------------------------------------------------
     "effect_non_positive_or":
         "The odds ratio is zero or negative, so it has no logarithm.",
 
-    # -- step 06, Z score ------------------------------------------------------
+    # -- Z score ------------------------------------------------------
     "z_invalid":
         "The Z score is missing or is not a finite number.",
     "beta_z_sign_discordant":
@@ -166,7 +163,7 @@ _REASONS = {
         "The denominator required to reconstruct BETA and SE from Z is missing, "
         "non-finite or not positive.",
 
-    # -- step 07, p-value ------------------------------------------------------
+    # -- p-value ------------------------------------------------------
     "pval_out_of_range":
         "The p-value is outside the range from just above 0 to 1.",
     "pval_null":
@@ -185,13 +182,13 @@ _REASONS = {
     "zero_p_low_agreement":
         "Agreement on original positive P values is below the configured recovery minimum.",
 
-    # -- step 08, standard error from p-value -------------------------------
+    # -- standard error from p-value -------------------------------
     "zero_p_missing_se":
         "The reported p-value is zero and neither a supplied standard error nor a "
         "usable Z score is available, so an exact standard error cannot be "
         "reconstructed.",
 
-    # -- step 10, effect statistics validation ---------------------------------
+    # -- effect statistics validation ---------------------------------
     "se_null":
         "The standard error is missing.",
     "se_non_finite":
@@ -213,13 +210,13 @@ _REASONS = {
     "z_pval_discordant":
         "The Z score and the p-value do not agree with each other.",
 
-    # -- step 11, imputation quality -------------------------------------------
+    # -- imputation quality -------------------------------------------
     "info_out_of_range":
         "The imputation quality is outside the allowed window.",
     "info_missing":
         "The imputation quality is missing.",
 
-    # -- step 13, final completeness check --------------------------------------
+    # -- final completeness check --------------------------------------
     "final_missing_chr":
         "The chromosome is missing at the final check, immediately before export.",
     "final_missing_pos":
@@ -247,72 +244,7 @@ _REASONS = {
         "The configured sample size is missing at the final check, immediately before export.",
 }
 
-_REASON_STEPS = {
-    "missing_read_mandatory_value": "01",
-    "invalid_chromosome": "02",
-    "invalid_position": "02",
-    "unsupported_chromosome": "02",
-    "chromosome_excluded_by_user": "02",
-    "non_standard_allele": "02",
-    "null_allele": "02",
-    "duplicate_variant": "02",
-    "conflicting_duplicate": "02",
-    "swapped_orientation_duplicate": "02",
-    "eaf_out_of_range": "03",
-    "eaf_degenerate": "03",
-    "eaf_null": "03",
-    "eaf_unmatched_external": "03",
-    "palindromic_ambiguous": "03",
-    "palindromic_orientation_unavailable": "03",
-    "palindromic_frequency_discordant": "03",
-    "palindromic_frequency_conflict": "03",
-    "af_discordant": "03",
-    "reference_unmatched": "03",
-    "reference_ambiguous": "03",
-    "native_multiallelic_eaf_swap_unsupported": "03",
-    "multiallelic_effect_orientation_unsupported": "03",
-    "neff_invalid": "04",
-    "sample_size_invalid": "04",
-    "effect_non_positive_or": "05",
-    "z_invalid": "06",
-    "beta_z_sign_discordant": "06",
-    "effect_from_z_low_effective_variance": "06",
-    "effect_from_z_invalid_denominator": "06",
-    "pval_out_of_range": "07",
-    "pval_null": "07",
-    "zero_p_rejected": "07",
-    "zero_p_no_usable_z": "07",
-    "zero_p_conflicting_statistics": "07",
-    "zero_p_reporting_limit": "07",
-    "zero_p_insufficient_evidence": "07",
-    "zero_p_low_agreement": "07",
-    "zero_p_missing_se": "08",
-    "se_null": "10",
-    "se_non_finite": "10",
-    "se_non_positive": "10",
-    "se_from_clipped_pval": "10",
-    "beta_invalid": "10",
-    "beta_zero": "10",
-    "beta_se_z_discordant": "10",
-    "z_pval_discordant": "10",
-    "info_out_of_range": "11",
-    "info_missing": "11",
-    "final_missing_chr": "13",
-    "final_missing_pos": "13",
-    "final_missing_snp": "13",
-    "final_missing_ea": "13",
-    "final_missing_oa": "13",
-    "final_missing_eaf": "13",
-    "final_missing_beta": "13",
-    "final_missing_se": "13",
-    "final_missing_zscore": "13",
-    "final_missing_pval": "13",
-    "final_missing_info": "13",
-    "final_missing_n": "13",
-}
-
 REASONS = MappingProxyType(dict((k, " ".join(v.split())) for k, v in _REASONS.items()))
-REASON_STEPS = MappingProxyType(dict(_REASON_STEPS))
 
 #: The three appended columns, in the order they are written.  Reason is last.
 REJECT_COLUMNS = ("reject_step", "reject_detail", "reject_reason")
@@ -839,23 +771,28 @@ def _iter_reject_batches(source, delimiter, batch_rows, multiline_safe):
 def _write_reject_batch_stream(
     paths, path, columns, delimiter, compressed, batch_rows, multiline_safe,
 ):
-    """Write one attempt and return exact per-source rows and reasons."""
+    """Write one attempt and return exact per-source rows and step/reason counts."""
     opener = gzip.open if compressed else open
     rows_written = 0
     rows_by_source = {}
-    reasons_by_source = {}
+    steps_and_reasons_by_source = {}
     wrote_header = False
     with opener(path, "wb") as handle:
         for source in paths:
             source = str(source)
             source_rows = 0
-            source_reasons = {}
+            source_counts = {}
             for frame in _iter_reject_batches(
                 source, delimiter, batch_rows, multiline_safe,
             ):
                 frame = _normalise_reject_batch(frame, columns)
-                reason_counts = frame.group_by("reject_reason").len()
-                for reason, count in reason_counts.iter_rows():
+                counts = frame.group_by("reject_step", "reject_reason").len()
+                for step, reason, count in counts.iter_rows():
+                    if step is None or not step.strip():
+                        raise RejectOutputError(
+                            "Required rejected-variants file %s contains %d "
+                            "row(s) without a reject_step." % (source, int(count))
+                        )
                     if reason is None:
                         raise RejectOutputError(
                             "Required rejected-variants file %s contains %d "
@@ -869,9 +806,8 @@ def _write_reject_batch_stream(
                             "unregistered reject_reason %r."
                             % (source, reason)
                         )
-                    source_reasons[reason] = (
-                        source_reasons.get(reason, 0) + int(count)
-                    )
+                    pair = (step, reason)
+                    source_counts[pair] = source_counts.get(pair, 0) + int(count)
                 frame.write_csv(
                     handle,
                     separator=delimiter,
@@ -881,7 +817,7 @@ def _write_reject_batch_stream(
                 source_rows += frame.height
                 wrote_header = True
             rows_by_source[source] = int(source_rows)
-            reasons_by_source[source] = source_reasons
+            steps_and_reasons_by_source[source] = source_counts
         if not wrote_header:
             pl.DataFrame(
                 dict(
@@ -889,7 +825,7 @@ def _write_reject_batch_stream(
                     for column in columns
                 )
             ).write_csv(handle, separator=delimiter)
-    return rows_written, rows_by_source, reasons_by_source
+    return rows_written, rows_by_source, steps_and_reasons_by_source
 
 
 def _write_reject_batches(
@@ -1047,7 +983,7 @@ def concat_reject_files(
         (
             rows_written,
             rows_by_source,
-            reject_counts_by_source,
+            reject_counts_by_step_and_reason_by_source,
         ) = _write_reject_batches(
             used,
             temporary,
@@ -1102,11 +1038,19 @@ def concat_reject_files(
                     method = getattr(logger, "warn", None) or logger.error
                     method(warning)
 
+    reject_counts_by_source = {}
+    for source, counts in reject_counts_by_step_and_reason_by_source.items():
+        reason_counts = {}
+        for (_, reason), count in counts.items():
+            reason_counts[reason] = reason_counts.get(reason, 0) + count
+        reject_counts_by_source[source] = reason_counts
+
     result = {
         "path": out_path,
         "rows": rows_written,
         "rows_by_source": rows_by_source,
         "reject_counts_by_source": reject_counts_by_source,
+        "reject_counts_by_step_and_reason_by_source": reject_counts_by_step_and_reason_by_source,
         "batch_rows": batch_rows,
         "files_used": used,
         "files_missing": missing,
