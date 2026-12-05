@@ -652,6 +652,34 @@ def registry_path():
     )
 
 
+def _validate_required_input_groups(groups, location):
+    """Validate both packaged and overridden required-input alternatives."""
+    if not isinstance(groups, dict):
+        raise RegistryError("%s: 'required_inputs' must be a mapping." % location)
+    for name, spec in groups.items():
+        if not isinstance(spec, dict) or not isinstance(spec.get("any_of"), list):
+            raise RegistryError(
+                "%s: required_inputs.%s needs an 'any_of' list of alternatives."
+                % (location, name)
+            )
+        for alternative in spec["any_of"]:
+            if not isinstance(alternative, list) or not alternative:
+                raise RegistryError(
+                    "%s: required_inputs.%s: each alternative must be a non-empty "
+                    "list of config keys." % (location, name)
+                )
+            for key in alternative:
+                if not isinstance(key, str) or not key.strip():
+                    raise RegistryError(
+                        f"{location}: required_inputs.{name}: expected a non-empty config key, got {key!r}."
+                    )
+                if key.lstrip().startswith("@"):
+                    raise RegistryError(
+                        f"{location}: required_inputs.{name}: unsupported virtual input {key!r}. "
+                        "Use a configuration key for a supplied input."
+                    )
+
+
 def load_registry(path=None):
     """Read the canonical harmonisation YAML and build the policy registry."""
     location = path or registry_path()
@@ -788,20 +816,7 @@ def load_registry(path=None):
     FIELD_LIFECYCLE = lifecycle
 
     groups = document.get("required_inputs") or {}
-    if not isinstance(groups, dict):
-        raise RegistryError("%s: 'required_inputs' must be a mapping." % location)
-    for name, spec in groups.items():
-        if not isinstance(spec, dict) or not isinstance(spec.get("any_of"), list):
-            raise RegistryError(
-                "%s: required_inputs.%s needs an 'any_of' list of alternatives."
-                % (location, name)
-            )
-        for alternative in spec["any_of"]:
-            if not isinstance(alternative, list) or not alternative:
-                raise RegistryError(
-                    "%s: required_inputs.%s: each alternative must be a non-empty "
-                    "list of config keys." % (location, name)
-                )
+    _validate_required_input_groups(groups, location)
     REQUIRED_INPUTS = groups
     return built
 
@@ -1001,11 +1016,10 @@ class Policies(object):
         )
         # What a dataset must supply.  Travels with the policies so a worker or
         # a validator always sees the same rules the run was configured with.
-        object.__setattr__(
-            self, "required_inputs",
-            copy.deepcopy(required_inputs if required_inputs is not None
-                          else REQUIRED_INPUTS),
-        )
+        requirements = required_inputs if required_inputs is not None else REQUIRED_INPUTS
+        if required_inputs is not None:
+            _validate_required_input_groups(requirements, "Harmonisation configuration")
+        object.__setattr__(self, "required_inputs", copy.deepcopy(requirements))
 
     def with_required_inputs(self, override):
         """A copy whose requirement groups are replaced by `override`."""

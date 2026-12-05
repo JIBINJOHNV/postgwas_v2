@@ -957,6 +957,11 @@ The dataset retry loop does not restart an exhausted run at its original cap.
 
 ### Build-liftover allele handling
 
+Harmonisation creates GWAS-VCFs with the adapter's entry point and lifts
+variants with the configured bcftools liftover plugin. The adapter directory
+also contains a legacy CrossMap script, `liftover_vcf.py`. It is an inactive
+vendor artifact outside the supported harmonisation workflow.
+
 `vcf.liftover_swap` has two values. The shipped `exclude` default counts and
 removes successfully harmonised records marked `SWAP=1` or `SWAP=-1`; `keep`
 retains them. Both modes use the same mandatory allele-aware correction. There

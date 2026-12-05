@@ -623,16 +623,6 @@ def _positive_int(
 # required_inputs -- declarative, in config column names
 # ---------------------------------------------------------------------------
 
-def _resolve_virtual(cfg, token):
-    """Resolve an '@name' alternative that is not a config column."""
-    return False
-
-
-def _alternative_text(alternative):
-    """'chr_col + pos_col', or a plain key, or the prose for an '@' token."""
-    return " + ".join(alternative)
-
-
 def _check_required_inputs(cfg, requirements=None, policies=None):
     """Evaluate every required_inputs group against one config row."""
     groups = requirements
@@ -646,31 +636,17 @@ def _check_required_inputs(cfg, requirements=None, policies=None):
         if not spec.get("required", True):
             continue
         alternatives = spec.get("any_of") or []
-        satisfied = False
-        for alternative in alternatives:
-            ok = True
-            for key in alternative:
-                if key.startswith("@"):
-                    if not _resolve_virtual(cfg, key):
-                        ok = False
-                        break
-                elif not _is_set(cfg.get(key)):
-                    ok = False
-                    break
-            if ok:
-                satisfied = True
-                break
-        if satisfied:
+        if any(all(_is_set(cfg.get(key)) for key in alternative) for alternative in alternatives):
             continue
 
         label = spec.get("label", name)
-        options = "; or ".join(_alternative_text(a) for a in alternatives)
+        options = "; or ".join(" + ".join(alternative) for alternative in alternatives)
         # Show what the config currently says for each key involved, so the
         # user can see which one they left as NA.
         seen, current = [], []
         for alternative in alternatives:
             for key in alternative:
-                if key.startswith("@") or key in seen:
+                if key in seen:
                     continue
                 seen.append(key)
                 current.append("%s=%s" % (key, cfg.get(key, "(absent)")))

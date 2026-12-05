@@ -944,8 +944,7 @@ common:
 #
 # Each group lists `any_of`: a set of alternatives, and a dataset satisfies the
 # group when EVERY key in ANY ONE alternative is set (i.e. not blank and not NA).
-# Names beginning with '@' are not config columns; they are satisfied by the
-# defaults YAML instead, and are explained in the group's `why`.
+# Alternatives contain only configuration keys for supplied inputs.
 #
 # Stage 1 checks that these keys are SET in the config.  Stage 2 then checks
 # that the columns they name are actually PRESENT in the sumstat file header.
