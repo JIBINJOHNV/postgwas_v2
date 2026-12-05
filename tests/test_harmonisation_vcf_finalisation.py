@@ -116,3 +116,36 @@ def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_in
             assert lines[-2] == '##postgwas_qc_total_passed="1 of 2 (50.00%)"'
         else:
             assert not any(line.startswith("##postgwas_qc_") for line in lines)
+
+
+@pytest.mark.parametrize("fail_query", [False, True])
+def test_vcf_projection_publishes_only_complete_output(tmp_path, monkeypatch, fail_query):
+    source = tmp_path / "study.vcf.gz"
+    source.write_bytes(b"source")
+    destination = tmp_path / "projection.tsv"
+    destination.write_bytes(b"previous output\n")
+
+    def query(_arguments, _purpose, *, stdout_path, append_stdout, **_kwargs):
+        assert append_stdout
+        assert stdout_path.read_bytes() == b"CHROM\tPOS\n"
+        with stdout_path.open("ab") as handle:
+            handle.write(b"1\t100\n")
+        if fail_query:
+            raise vcf_io.VcfQueryError("query failed after writing data")
+
+    monkeypatch.setattr(vcf_io, "run_checked_command", query)
+
+    def extract():
+        return vcf_io.extract_vcf_table(
+            source, destination, "study", {"CHROM": "%CHROM", "POS": "%POS"},
+            "bcftools", delimiter="\t", io_buffer_bytes=128, validated_sample="study",
+        )
+
+    if fail_query:
+        with pytest.raises(vcf_io.VcfQueryError, match="query failed"):
+            extract()
+        assert destination.read_bytes() == b"previous output\n"
+    else:
+        assert extract() == str(destination)
+        assert destination.read_bytes() == b"CHROM\tPOS\n1\t100\n"
+    assert set(tmp_path.iterdir()) == {source, destination}

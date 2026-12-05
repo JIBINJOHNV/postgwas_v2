@@ -516,16 +516,15 @@ class RejectCollector(object):
         )
         try:
             source_rows = (
-                source.select([
-                    pl.col(self.source_row_column)
-                    .cast(pl.UInt64, strict=True)
-                    .alias(self.source_row_column),
+                source.with_columns(pl.col(self.source_row_column).cast(pl.UInt64, strict=True))
+                .join(wanted_ids.lazy(), on=self.source_row_column, how="semi")
+                .select([
+                    pl.col(self.source_row_column),
                     *[
                         pl.col(name).cast(pl.Utf8, strict=False).alias(name)
                         for name in self.original_columns
                     ],
                 ])
-                .join(wanted_ids.lazy(), on=self.source_row_column, how="semi")
                 .collect()
             )
         except Exception as exc:

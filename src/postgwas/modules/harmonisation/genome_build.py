@@ -218,19 +218,6 @@ def infer_genome_build(
                 label="study",
             )
 
-        references = {
-            name: _load_reference(
-                path,
-                name,
-                step,
-                deduplicate,
-                reference_column_mapping,
-                policies,
-            )
-            for name, path in reference_files.items()
-            if mode == "auto" or name == mode
-        }
-
         # One coordinate join supplies both build evidence and strand evidence.
         # Palindromic SNPs are excluded from strand counts because forward and
         # reverse-complement representations are indistinguishable.
@@ -298,20 +285,18 @@ def infer_genome_build(
             matched_rows = classified.filter(
                 pl.col("__build_forward") | pl.col("__build_reverse")
             )
-            matched = matched_rows.select(study_row).unique().height
             matched_reference_markers = matched_rows.select(
                 reference_marker_columns
             ).unique().height
-            informative = classified.filter(pl.col("__build_informative"))
-            forward_rows = informative.filter(
-                pl.col("__build_forward") & ~pl.col("__build_reverse")
-            ).select(study_row).unique().height
-            reverse_rows = informative.filter(
-                pl.col("__build_reverse") & ~pl.col("__build_forward")
-            ).select(study_row).unique().height
-            ambiguous_rows = informative.filter(
-                pl.col("__build_forward") & pl.col("__build_reverse")
-            ).select(study_row).unique().height
+            forward = pl.col("__build_forward")
+            reverse = pl.col("__build_reverse")
+            informative = pl.col("__build_informative")
+            matched, forward_rows, reverse_rows, ambiguous_rows = classified.select(
+                pl.col(study_row).filter(forward | reverse).n_unique().alias("matched"),
+                pl.col(study_row).filter(informative & forward & ~reverse).n_unique().alias("forward"),
+                pl.col(study_row).filter(informative & reverse & ~forward).n_unique().alias("reverse"),
+                pl.col(study_row).filter(informative & forward & reverse).n_unique().alias("ambiguous"),
+            ).row(0)
             # DNA SNP substitutions are an algorithmic evidence invariant:
             # indels, missing/ambiguous bases and identical alleles cannot
             # supply the fallback's distinct SNP-locus floor.
@@ -344,10 +329,13 @@ def infer_genome_build(
                 ).unique().to_list(),
             }
 
-        # --- Compute match statistics -------------------------------------
+        # Release each reference after retaining its compact cross-build evidence.
         evidence_by_build = {
-            name: match_evidence(reference)
-            for name, reference in references.items()
+            name: match_evidence(_load_reference(
+                path, name, step, deduplicate, reference_column_mapping, policies,
+            ))
+            for name, path in reference_files.items()
+            if mode == "auto" or name == mode
         }
         orientation_evidence = {
             name: evidence["summary"] for name, evidence in evidence_by_build.items()

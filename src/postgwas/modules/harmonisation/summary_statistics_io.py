@@ -1321,18 +1321,17 @@ def resolve_duplicate_variants(
     swapped_orientation_col = _temporary_column(
         used_names, "__postgwas_duplicate_swapped_orientation",
     )
-    working = (
-        working.with_columns(key_expressions)
-        .with_columns([
-            pl.struct(key_columns).is_duplicated().alias(duplicate_col),
-            (
-                pl.col(ordered_allele_col).n_unique().over(key_columns) > 1
-                if ordered_allele_col is not None
-                else pl.lit(False)
-            ).alias(swapped_orientation_col),
-        ])
+    working = working.with_columns(key_expressions).with_columns(
+        pl.struct(key_columns).is_duplicated().alias(duplicate_col)
     )
-    duplicate_rows = working.filter(pl.col(duplicate_col))
+    # is_duplicated retains whole key groups, so group-wise evidence is unchanged.
+    duplicate_rows = working.filter(pl.col(duplicate_col)).with_columns(
+        (
+            pl.col(ordered_allele_col).n_unique().over(key_columns) > 1
+            if ordered_allele_col is not None
+            else pl.lit(False)
+        ).alias(swapped_orientation_col)
+    )
     if duplicate_rows.is_empty():
         statistics = {
             "duplicate_groups": 0,
@@ -1595,7 +1594,7 @@ def resolve_duplicate_variants(
         ),
     )
 
-    selected_input_rows = retained_duplicates.get_column(input_order_col).to_list()
+    selected_input_rows = retained_duplicates.get_column(input_order_col)
     retained = working.filter(
         ~pl.col(duplicate_col)
         | pl.col(input_order_col).is_in(selected_input_rows)

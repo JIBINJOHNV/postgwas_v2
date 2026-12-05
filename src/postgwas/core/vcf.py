@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 from typing import Iterable, Mapping, Sequence, Type
 
 from postgwas.core.errors import FormattingError
@@ -788,25 +789,22 @@ def extract_vcf_table(
         arguments.extend(["--include", include_expression])
     arguments.extend(["--format", query, str(vcf)])
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_suffix(destination.suffix + ".body")
     try:
-        run_checked_command(
-            arguments,
-            purpose,
-            logger=logger,
-            error_type=error_type,
-            stdout_path=temporary,
-        )
-        with destination.open("w", encoding="utf-8", newline="") as output:
-            output.write(delimiter.join(columns) + "\n")
-            with temporary.open("r", encoding="utf-8") as body:
-                for block in iter(lambda: body.read(io_buffer_bytes), ""):
-                    output.write(block)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=destination.parent) as staging_directory:
+            staged = Path(staging_directory) / destination.name
+            staged.write_text(delimiter.join(columns) + "\n", encoding="utf-8")
+            run_checked_command(
+                arguments,
+                purpose,
+                logger=logger,
+                error_type=error_type,
+                stdout_path=staged,
+                append_stdout=True,
+            )
+            staged.replace(destination)
     except OSError as exc:
         raise error_type("Cannot write extracted VCF table %s: %s" % (destination, exc)) from exc
-    finally:
-        temporary.unlink(missing_ok=True)
 
     if logger is not None and hasattr(logger, "record"):
         logger.record("OUTPUT", "vcf_table", path=str(destination), sample=sample)
