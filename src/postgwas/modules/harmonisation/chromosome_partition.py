@@ -90,8 +90,13 @@ def _write_parquet_atomically(
             frame.write_parquet(temporary_path, compression=compression)
 
         scan = pl.scan_parquet(temporary_path)
-        observed_schema = list(dict(scan.schema).items())
-        expected_schema = list(frame.schema.items())
+        if hasattr(scan, "collect_schema"):
+            observed_schema = list(scan.collect_schema().items())
+            expected_schema = (list(frame.collect_schema().items()) if isinstance(frame, pl.LazyFrame)
+                               else list(frame.schema.items()))
+        else:
+            observed_schema = list(scan.schema.items())
+            expected_schema = list(frame.schema.items())
         if observed_schema != expected_schema:
             raise ValueError(
                 "Parquet schema validation failed for chromosome work file %s: "

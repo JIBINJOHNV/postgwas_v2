@@ -119,6 +119,7 @@ def resolve_executable(
     label: str,
     *,
     error_type: Type[Exception] = RuntimeError,
+    preserve_invocation_path: bool = False,
 ) -> str:
     """Resolve an explicit executable path or search PATH for a command name."""
     candidate = Path(value).expanduser()
@@ -129,7 +130,9 @@ def resolve_executable(
                 "%s does not exist or is empty: %s. Check the configured executable path."
                 % (label, resolved)
             )
-        return str(resolved)
+        # Python virtual environments locate pyvenv.cfg relative to the
+        # invocation path, which may be a symlink outside the environment.
+        return str(candidate.absolute() if preserve_invocation_path else resolved)
     resolved = shutil.which(str(value))
     if not resolved:
         raise error_type(

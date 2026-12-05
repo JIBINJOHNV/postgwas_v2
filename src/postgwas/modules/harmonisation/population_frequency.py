@@ -84,8 +84,13 @@ def assess_population_frequency_table(
             expressions.append(pair_coverage.sum().alias("%s_usable_pairs" % population))
             population_complete = pl.when(complete).then(pl.col(population))
             expressions.extend([
-                pl.corr(
-                    study_complete, population_complete, method="pearson"
+                # Pearson correlation is undefined for a constant series.
+                # Guard before ranking, independent of reduction roundoff.
+                pl.when(
+                    (study_complete.min() < study_complete.max())
+                    & (population_complete.min() < population_complete.max())
+                ).then(
+                    pl.corr(study_complete, population_complete, method="pearson")
                 ).alias("%s_correlation" % population),
                 pl.when(complete)
                 .then((pl.col("STUDY_AF") - pl.col(population)).abs())

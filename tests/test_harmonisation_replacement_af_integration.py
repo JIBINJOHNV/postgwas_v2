@@ -517,13 +517,14 @@ def test_preparation_and_adoption_read_and_match_distinct_source_once(tmp_path, 
 
 
 def test_streaming_atomic_partition_writer_checks_rows_and_preserves_old_file(tmp_path):
+    from postgwas.core.dataframes import LEFT_JOIN_ORDER
     from postgwas.modules.harmonisation.chromosome_partition import _write_parquet_atomically
     path = tmp_path / "work.parquet"
     original = pl.DataFrame({"row": [1, 2], "value": ["a", "b"]})
     original.write_parquet(path)
     before = path.read_bytes()
     nested = pl.DataFrame({"row": [1, 2], "cache": [[{"value": .8}], [{"value": .2}]]})
-    joined = pl.scan_parquet(path).join(nested.lazy(), on="row", how="left", coalesce=True)
+    joined = pl.scan_parquet(path).join(nested.lazy(), on="row", how="left", coalesce=True, **LEFT_JOIN_ORDER)
     with pytest.raises(ValueError, match="row-count"):
         _write_parquet_atomically(joined, path, compression="zstd", expected_rows=3)
     assert path.read_bytes() == before
@@ -572,8 +573,14 @@ def test_publication_failure_never_issues_approval_or_leaves_temporary_files(tmp
     parts = fixture(tmp_path, chromosomes=("1", "2"))
     before = {path: Path(path).read_bytes() for path in parts[5].paths.values()}
     if failure == "sink":
-        def failed_sink(*args, **kwargs):
-            raise RuntimeError("streaming publication failed")
+        sink = pl.LazyFrame.sink_parquet
+
+        def failed_sink(frame, destination, *args, **kwargs):
+            if isinstance(destination, (str, Path)) and any(
+                Path(destination).name.startswith(f".{Path(path).name}.") for path in before
+            ):
+                raise RuntimeError("streaming publication failed")
+            return sink(frame, destination, *args, **kwargs)
         monkeypatch.setattr(pl.LazyFrame, "sink_parquet", failed_sink)
     else:
         writer = af._write_parquet_atomically
@@ -857,14 +864,23 @@ def test_partition_scientific_mutation_during_publication_never_approves(tmp_pat
             return writer(frame, destination, **kwargs)
         monkeypatch.setattr(af, "_write_parquet_atomically", mutate_before)
     else:
+        from io import BytesIO
+
+        changed_parquet = BytesIO()
+        changed.write_parquet(changed_parquet)
         sink = pl.LazyFrame.sink_parquet
-        def mutate_after(frame, *args, **kwargs):
-            if when == "before_stream":
-                changed.write_parquet(path)
-            result = sink(frame, *args, **kwargs)
-            if when == "after_stream":
-                changed.write_parquet(path)
+
+        def mutate_after(frame, destination, *args, **kwargs):
+            is_publication = isinstance(destination, (str, Path)) and Path(destination).name.startswith(
+                f".{path.name}."
+            )
+            if is_publication and when == "before_stream":
+                path.write_bytes(changed_parquet.getvalue())
+            result = sink(frame, destination, *args, **kwargs)
+            if is_publication and when == "after_stream":
+                path.write_bytes(changed_parquet.getvalue())
             return result
+
         monkeypatch.setattr(pl.LazyFrame, "sink_parquet", mutate_after)
     with pytest.raises(af.StudyAlleleFrequencyError, match="partition changed") as caught:
         validate(parts)

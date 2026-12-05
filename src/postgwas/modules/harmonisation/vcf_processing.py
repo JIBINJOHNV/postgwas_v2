@@ -161,6 +161,7 @@ def require_binaries(
     found = {
         name: resolve_executable(
             value, "%s executable" % name, error_type=MissingExecutableError,
+            preserve_invocation_path=name == "python",
         )
         for name, value in executables.items()
     }

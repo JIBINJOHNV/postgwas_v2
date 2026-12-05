@@ -88,6 +88,7 @@ def run_gwas2vcf(
     cmd = [
         resolve_executable(
             python_bin, "Python executable", error_type=RuntimeError,
+            preserve_invocation_path=True,
         ),
         main_script_path,
         "--data",
