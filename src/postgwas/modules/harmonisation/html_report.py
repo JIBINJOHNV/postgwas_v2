@@ -21,9 +21,13 @@ from postgwas.core.pipeline_logging import _elapsed
 from postgwas.modules.harmonisation.pvalue_stage_counts import (
     COUNT_FIELDS, significance_headers, stage_labels,
 )
+from postgwas.modules.harmonisation.qc_reporting import (
+    REFERENCE_ALLELE_MATCH_DEFINITION, REFERENCE_ALLELE_MATCH_LABEL, effect_allele_match_counts,
+)
 from postgwas.modules.harmonisation.report_steps import (
     chromosome_steps, dataset_steps, post_merge_steps, summarise_chromosome_evidence,
 )
+from postgwas.modules.harmonisation.strand import RESOLVED_STRAND_ACTIONS
 from postgwas.modules.harmonisation.study_z_p_qc import (
     STUDY_Z_P_SECTION, study_z_p_band_label, study_z_p_test_summary,
 )
@@ -327,7 +331,7 @@ def _strand_section(record: Mapping[str, Any]) -> str:
         ("Chromosomes expected", record.get("strand_chromosomes_expected")),
         ("Chromosomes completed", record.get("strand_chromosomes_completed")),
         ("Variants evaluated", record.get("strand_variants_evaluated")),
-        ("Matched", record.get("strand_matched")),
+        (REFERENCE_ALLELE_MATCH_LABEL, record.get("strand_matched")),
         ("Forward", record.get("strand_forward")),
         ("Forward swapped", record.get("strand_forward_swapped")),
         ("Reverse complement", record.get("strand_reverse_complement")),
@@ -934,6 +938,15 @@ def _study_z_p_table(agreement: Mapping[str, Any]) -> str:
     )
 
 
+def _reference_allele_match_ratios(record: Mapping) -> dict[str, str]:
+    matched = record.get("strand_matched")
+    counts = effect_allele_match_counts(
+        matched, {action: record.get(f"strand_{action}") for action in RESOLVED_STRAND_ACTIONS},
+        accounting_balanced=record.get("strand_accounting_balanced") is True,
+    )
+    return {label: _ratio(count, matched, "reference-matched variants") for label, count in counts}
+
+
 def _overview_alignment(record: Mapping, manifest: Mapping, evidence: Mapping) -> list[tuple[str, str, int]]:
     dataset = manifest.get("dataset") or {}
     decisions = dataset.get("study_decisions") or {}
@@ -969,8 +982,11 @@ def _overview_alignment(record: Mapping, manifest: Mapping, evidence: Mapping) -
         ("Strand reference", _text(record.get("strand_reference_panel")) + " / " + _text(record.get("strand_reference_population"))),
         ("Study strand consensus", record.get("strand_consensus")),
         ("Consensus support", _fraction(consensus.get("dominant_fraction")) + " among " + _text(consensus.get("informative")) + " informative variants"),
-        ("Allele matches", _ratio(record.get("strand_matched"), record.get("strand_variants_evaluated"), "evaluated variants")),
+        ("Chromosomes with orientation evidence", _ratio(record.get("strand_chromosomes_summarized"), record.get("strand_chromosomes_expected"), "expected chromosomes")),
+        (REFERENCE_ALLELE_MATCH_LABEL, _ratio(record.get("strand_matched"), record.get("strand_variants_evaluated"), "evaluated variants")),
+        ("What the count includes", REFERENCE_ALLELE_MATCH_DEFINITION),
     ]
+    strand.extend(_reference_allele_match_ratios(record).items())
     strand.extend((label, _ratio(record.get(key), record.get("strand_variants_evaluated"), "evaluated variants")) for label, key in (
         ("Forward / unchanged", "strand_forward"), ("Forward / allele-swapped", "strand_forward_swapped"),
         ("Reverse-complement", "strand_reverse_complement"), ("Reverse-complement + swap", "strand_reverse_complement_swapped"),
@@ -1469,12 +1485,18 @@ def _run_primary_sections(records, manifests):
         ("Chromosome column", "chr_col"), ("Position column", "pos_col"),
         ("Effect allele column", "ea_col"), ("Other allele column", "oa_col"),
     ))
+    reference_matches = {id(record): _reference_allele_match_ratios(record) for record, _ in columns}
+    reference_match_labels = dict.fromkeys(label for rows in reference_matches.values() for label in rows)
     build = [
         ("Source genome build", field("genome_build")),
         ("How the build was selected", field("genome_build_source")),
         ("Variants used to compare builds", manifest_value("dataset", "genome_build", "testable_variants")),
         ("Strand decision", field("strand_consensus")),
-        ("Allele-compatible strand matches", field("strand_matched")),
+        ("Chromosomes with orientation evidence", lambda r, _: _ratio(
+            r.get("strand_chromosomes_summarized"), r.get("strand_chromosomes_expected"), "expected chromosomes")),
+        (REFERENCE_ALLELE_MATCH_LABEL, field("strand_matched")),
+        *[(label, lambda record, _, label=label: reference_matches[id(record)].get(label))
+          for label in reference_match_labels],
         ("Forward strand matches", field("strand_forward")),
         ("Reverse-complement matches", field("strand_reverse_complement")),
         ("Ambiguous matches excluded from strand inference", decision("ambiguous")),
@@ -1689,7 +1711,10 @@ def _run_vcf_sections(columns, sections, outcome, build_rows):
             'If either frequency is missing, the variant is left out of that percentage. '
             'The recorded reference-frequency rule below says whether missing values also fail QC.</p>')
     sections[0] = ("outcome", "Dataset outcome and outputs", _run_matrix(columns, outcome) + cutoff_note)
-    sections[2] = ("build", "Genome build and strand", _run_matrix(columns, build_rows))
+    sections[2] = (
+        "build", "Genome build and strand", _run_matrix(columns, build_rows)
+        + '<p class="section-note">%s</p>' % escape(REFERENCE_ALLELE_MATCH_DEFINITION),
+    )
 
     def population(manifest):
         return manifest.get("population_frequency_qc") or {}

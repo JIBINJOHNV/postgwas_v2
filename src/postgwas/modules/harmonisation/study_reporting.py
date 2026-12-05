@@ -794,7 +794,8 @@ def _eaf_alignment_verdict(alignment):
     return "warning", f"Inconclusive ({reason}) · EAF cannot resolve A/T or C/G SNPs"
 
 
-def _eaf_alignment_fields(alignment):
+def eaf_alignment_fields(alignment):
+    """Format the study EAF evidence consistently across dataset reports."""
     fields = [
         ("info", "Study frequency column", alignment.get("column") or "Unavailable"),
         ("info", "Orientation panel", " · ".join(filter(None, (
@@ -1006,7 +1007,7 @@ def render_study_decisions(
             lines.extend(screen_summary_card(kind, title, fields))
             if title == "Allele frequency" and decisions.get("eaf_alignment") is not None:
                 lines.extend(screen_summary_card(
-                    "genetic", "Study EAF alignment", _eaf_alignment_fields(decisions["eaf_alignment"]),
+                    "genetic", "Study EAF alignment", eaf_alignment_fields(decisions["eaf_alignment"]),
                 ))
     if failure:
         lines.extend(screen_summary_card("error", "Dataset stopped", [("error", "Reason", str(failure))]))

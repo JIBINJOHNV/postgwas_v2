@@ -2641,7 +2641,6 @@ def process_one_chromosome(
             "effect_from_z_qc": beta_qc,
             "beta_or_oddsratio_qc": or_qc,
             "pval_detection_and_conversion_qc": pval_qc,
-        logger.log_recorded_checks()
             "se_from_beta_pvalue_qc": se_qc,
             "z_from_beta_se_qc": z_qc,
             "effect_statistics_validation_qc": effect_validation_qc,
@@ -2672,6 +2671,7 @@ def process_one_chromosome(
         if rejects is not None:
             status = _finalize_chromosome_rejects(rejects, status, qc_dict)
 
+        logger.log_recorded_checks()
         summary = logger.summary()
         summary["stage_qc"] = dict(qc_dict)
         if reconciliation:
@@ -4804,6 +4804,8 @@ def _run_post_merge_stages(
     dataset_extra,
     qc_results,
     chromosome_qc_frame,
+    default_eaf_reference_source,
+    default_eaf_reference_column,
     default_comparison_af,
     comparison_cols,
     output_layout,
@@ -5377,8 +5379,8 @@ def _run_post_merge_stages(
                 primary_outputs=primary_outputs,
                 final_status=status,
                 dataset_id=sample_id,
-                reference_source=default_comparison_af,
-                reference_population=comparison_cols,
+                reference_source=default_eaf_reference_source,
+                reference_population=default_eaf_reference_column,
             )) + "\n",
         )
 
@@ -5823,6 +5825,8 @@ def run_harmonisation_pipeline(
             dataset_extra=dataset_extra,
             qc_results=qc_results,
             chromosome_qc_frame=postgwas_qc_df2,
+            default_eaf_reference_source=default_eaf_reference_source,
+            default_eaf_reference_column=default_eaf_reference_column,
             default_comparison_af=default_comparison_af,
             comparison_cols=comparison_cols,
             output_layout=output_layout,

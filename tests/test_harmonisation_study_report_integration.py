@@ -948,9 +948,9 @@ def test_raw_p_side_output_refuses_incomplete_rows_before_replacing_previous_fil
     ("unbalanced", "inconsistent", 8),
 ])
 def test_terminal_and_flat_reports_reuse_final_strand_counts(
-    tmp_path, monkeypatch, case, expected_status, matched,
+    tmp_path, monkeypatch, capsys, case, expected_status, matched,
 ):
-    from postgwas.modules.harmonisation import cli, qc_reporting
+    from postgwas.modules.harmonisation import cli, html_report, qc_reporting
     from postgwas.modules.harmonisation.sample_sheet import HarmonisationSampleSheetRow
 
     dataset = {
@@ -963,12 +963,18 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
                     "eaf_qc": {
                         "strand_orientation": {
                             "status": "success",
-                            "initial_variants": 10,
-                            "final_variants": 7 if case == "unbalanced" else 8,
+                            "initial_variants": 11,
+                            "final_variants": 8 if case == "unbalanced" else 9,
                             "reference_file": "panel.tsv.gz",
                             "reference_population_column": "EUR",
                             "study_strand_consensus": "forward",
-                            "actions": {"forward": 5, "forward_swapped": 3},
+                            "actions": {
+                                "forward": 4,
+                                "forward_swapped": 2,
+                                "reverse_complement": 1,
+                                "reverse_complement_swapped": 1,
+                                "reference_unmatched_retained": 1,
+                            },
                             "reference_unmatched": 1,
                             "palindromic_ambiguous": 1,
                             "reference_ambiguous": 0,
@@ -1006,7 +1012,14 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
 
     def reports(evidence):
         terminal = qc_reporting.harmonisation_qc_takeaway_lines(
-            {}, assessment, genome_build_info={}, study_decisions={},
+            {}, assessment, genome_build_info={},
+            study_decisions={"eaf_alignment": {
+                "decision": "effect_allele_frequency", "column": "EAF",
+                "panel": "ALFA", "populations": ["EUR"], "comparable_variants": 6,
+                "minimum_overlap": 2, "declared_eaf_correlation": 0.99,
+                "declared_eaf_mean_absolute_error": 0.015,
+                "inverted_eaf_correlation": -0.99, "inverted_eaf_mean_absolute_error": 0.7,
+            }},
             population_frequency={}, dataset_summary=evidence, merge_summary={},
             primary_outputs={}, final_status="PARTIAL",
         )
@@ -1021,6 +1034,45 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
     legacy_terminal, legacy_record = reports(dataset)
     assert legacy_record["strand_status"] == expected_status
     assert legacy_record["strand_matched"] == matched
+    output = "\n".join(legacy_terminal)
+    section = output.split("Study EAF alignment", 1)[1].split("\n\n", 1)[0]
+    assert "Reported EAF vs reference" in section
+    assert "1 − reported EAF vs reference" in section
+    assert "Reported EAF matches the listed effect allele" in section
+    manifest = {"dataset": dataset}
+    dataset_html = html_report.render_dataset_report(legacy_record, manifest)
+    run_html = html_report.render_run_report([legacy_record], {"study": manifest})
+    for report in (dataset_html, run_html):
+        assert "Variants matched to reference" in report
+        assert qc_reporting.REFERENCE_ALLELE_MATCH_DEFINITION in report
+    if case in ("complete", "partial"):
+        assert "Variants matched to reference" in section
+        assert qc_reporting.REFERENCE_ALLELE_MATCH_DEFINITION in " ".join(section.split())
+        assert "Original effect allele matched ALT" in section and "5 / 8" in section
+        assert "Original effect allele matched REF" in section and "3 / 8" in section
+        assert "Original effect allele matched ALT</th><td>5 / 8" in dataset_html
+        assert "Original effect allele matched REF</th><td>3 / 8" in dataset_html
+        assert "Original effect allele matched ALT</td><td>5 / 8" in run_html
+        assert "Original effect allele matched REF</td><td>3 / 8" in run_html
+        if case == "partial":
+            assert "1 / 2 (50.0000% of expected chromosomes)" in dataset_html
+            assert "1 / 2 (50.0000% of expected chromosomes)" in run_html
+        logger = PipelineLogger("study", "dataset", str(tmp_path))
+        try:
+            service._announce(logger, output)
+        finally:
+            logger.close()
+        assert "Study EAF alignment" in capsys.readouterr().out
+        log = Path(logger.log_path).read_text(encoding="utf-8")
+        assert "Study EAF alignment" in log and "Reported EAF vs reference" in log
+        log_messages = " ".join(line.partition("] DS ")[2].strip() for line in log.splitlines())
+        assert qc_reporting.REFERENCE_ALLELE_MATCH_DEFINITION in log_messages
+        assert "Original effect allele matched ALT" in log and "5 / 8" in log
+        assert "Original effect allele matched REF" in log and "3 / 8" in log
+    else:
+        assert "Original effect allele" not in output
+        assert "Original effect allele matched" not in dataset_html
+        assert "Original effect allele matched" not in run_html
     summary = qc_reporting.summarise_strand_orientation(dataset)
     saved_dataset = json.loads(json.dumps({
         **dataset, qc_reporting.STRAND_ORIENTATION_SUMMARY_KEY: summary,

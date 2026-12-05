@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from typing import Any
+from typing import Any, Mapping
 
 from postgwas.core.ui.screen import (
     screen_line,
@@ -24,6 +24,7 @@ from .strand import (
     REFERENCE_UNMATCHED_RETAINED_ACTIONS,
     RESOLVED_STRAND_ACTIONS,
 )
+from .study_reporting import eaf_alignment_fields
 
 
 def effect_scale_description(effect_type: Any) -> str:
@@ -38,6 +39,11 @@ def effect_scale_description(effect_type: Any) -> str:
 
 _ORIENTED_STRAND_ACTIONS = RESOLVED_STRAND_ACTIONS
 STRAND_ORIENTATION_SUMMARY_KEY = "strand_orientation_summary"
+REFERENCE_ALLELE_MATCH_LABEL = "Variants matched to reference"
+REFERENCE_ALLELE_MATCH_DEFINITION = (
+    "Study alleles aligned to REF and ALT at the same position, directly or after a strand "
+    "complement, an allele swap, or both. Variants retained without a reference match are excluded."
+)
 
 
 def _nonnegative_integer(value: Any) -> int | None:
@@ -286,6 +292,26 @@ def get_strand_orientation_summary(
     if isinstance(saved, dict) and saved:
         return saved
     return summarise_strand_orientation(dataset_summary)
+
+
+def effect_allele_match_counts(
+    matched: int | None, actions: Mapping[str, Any], *, accounting_balanced: bool,
+) -> list[tuple[str, int]]:
+    """Break down recorded reference matches by the original effect allele."""
+    if not accounting_balanced or not matched:
+        return []
+    counts = {
+        name: count for name in _ORIENTED_STRAND_ACTIONS
+        if (count := _nonnegative_integer(actions.get(name))) is not None
+    }
+    if len(counts) != len(_ORIENTED_STRAND_ACTIONS):
+        return []
+    # A swap puts an original effect allele that matched REF onto ALT.
+    alt = counts["forward"] + counts["reverse_complement"]
+    ref = counts["forward_swapped"] + counts["reverse_complement_swapped"]
+    if alt + ref != matched:
+        return []
+    return [("Original effect allele matched ALT", alt), ("Original effect allele matched REF", ref)]
 
 
 def harmonisation_qc_summary_lines(
@@ -540,8 +566,34 @@ def harmonisation_qc_takeaway_lines(
         ),
         ("genetic", "Strand consensus", strand_text),
     ]
+    study_alignment = study_decisions.get("eaf_alignment")
+    study_alignment_details = eaf_alignment_fields(study_alignment) if study_alignment else []
+    if study_alignment and study_alignment.get("decision") == "effect_allele_frequency":
+        study_alignment_details.append((
+            "success", "Frequency interpretation", "Reported EAF matches the listed effect allele",
+        ))
     if orientation_status != "unavailable":
         alignment_details.append(("info", "Reference panel", reference_text))
+        matched_count = orientation["variants_matched"]
+        matches = effect_allele_match_counts(
+            matched_count, orientation, accounting_balanced=orientation["accounting_balanced"],
+        )
+        if matches:
+            matched = format_metric_count(matched_count)
+            effect_allele_details = [
+                ("count", REFERENCE_ALLELE_MATCH_LABEL, "%s across %s / %s chromosomes" % (
+                    matched, format_metric_count(orientation["chromosomes_summarized"]),
+                    format_metric_count(orientation["chromosomes_expected"]),
+                )),
+                ("info", "What the count includes", REFERENCE_ALLELE_MATCH_DEFINITION),
+            ]
+            effect_allele_details.extend(
+                ("count", label, f"{format_metric_count(count)} / {matched}") for label, count in matches
+            )
+            if study_alignment_details:
+                study_alignment_details.extend(effect_allele_details)
+            else:
+                alignment_details.extend(effect_allele_details)
         palindrome_counts = orientation.get("palindromic_resolution_counts")
         if palindrome_counts is not None:
             labels = {
@@ -640,6 +692,8 @@ def harmonisation_qc_takeaway_lines(
         "Genome build and strand alignment",
         alignment_details,
     )
+    if study_alignment_details:
+        add_card("genetic", "Study EAF alignment", study_alignment_details)
 
     frequency_type = str(
         study_decisions.get("frequency_type") or "unresolved"

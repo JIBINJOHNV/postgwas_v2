@@ -1191,9 +1191,17 @@ summarized chromosome counts and checks:
 
 ```text
 evaluated variants = retained variants + strand-stage removals
-retained variants = forward + forward-swapped
-                    + reverse-complement + reverse-complement-swapped
+matched variants = forward + forward-swapped
+                   + reverse-complement + reverse-complement-swapped
+retained variants = matched variants + unmatched variants retained by policy
 ```
+
+The final terminal summary, dataset log, and HTML reports describe matched
+variants as those whose study alleles align to the reference REF and ALT at the
+same position. The original study effect allele matches ALT in the two
+non-swapped outcomes and REF in the two swapped outcomes. These counts use the
+matched variants as their denominator. The study EAF check uses its own set of
+comparable non-palindromic SNPs.
 
 The CSV is marked `partial`, `mixed`, or `inconsistent` when chromosome
 coverage, status, or arithmetic does not support a complete result. No summary
