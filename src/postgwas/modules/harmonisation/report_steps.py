@@ -416,6 +416,23 @@ def summarise_chromosome_evidence(manifest: Mapping[str, Any]) -> dict:
         for name, number in (("frequency", 4), ("pvalues", 7), ("validation", 10), ("info", 11)):
             payloads[name][chromosome] = dict(stages[number])
         payloads["validation"][chromosome].update(_mapping(stages[10].get("basic_matched_by_reason")))
+        payloads["validation"][chromosome].update({
+            "removed_" + reason: value
+            for reason, value in _mapping(stages[10].get("basic_removed_by_reason")).items()
+        })
+        payloads["effects"][chromosome].update({
+            key: stages[stage].get(key)
+            for stage, keys in (
+                (3, ("initial_variants", "final_total", "or_non_positive_count")),
+                (8, ("se_missing_on_entry", "variants_remaining", "variants_removed_total")),
+            ) for key in keys
+        })
+        payloads["pvalues"][chromosome]["pvalue_validation_initial_variants"] = stages[7].get(
+            "pvalue_validation_initial_variants"
+        )
+        payloads["pvalues"][chromosome]["final_total_variants_with_pvalues"] = stages[7].get(
+            "final_total_variants_with_pvalues"
+        )
         if stages[11]:
             payloads["info"][chromosome]["removed_total"] = _count_difference(
                 stages[11].get("initial_variants"), stages[11].get("final_variants"))
@@ -444,7 +461,8 @@ def summarise_chromosome_evidence(manifest: Mapping[str, Any]) -> dict:
     fields = {
         "effects": (("beta_derived_from_z", "se_reconstructed_from_z", "se_recovered_from_z", "se_unavailable_from_z",
                      "se_from_pvalue", "se_missing_recovered_from_pvalue", "se_from_clipped_pval", "se_from_zero_p_approximation",
-                     "beta_z_sign_mismatches", "removed_beta_z_sign_mismatches"),
+                     "beta_z_sign_mismatches", "removed_beta_z_sign_mismatches", "initial_variants", "final_total",
+                     "or_non_positive_count", "se_missing_on_entry", "variants_remaining", "variants_removed_total"),
                     ("effect_type", "effect_col", "conversion", "se_input_scale", "has_beta", "has_se", "has_zscore",
                      "beta_computed", "se_computed", "effect_estimate_method_label", "effect_estimate_beta_formula",
                      "effect_estimate_se_formula", "effect_estimate_scale", "effect_estimate_citation", "z_source")),
@@ -455,10 +473,12 @@ def summarise_chromosome_evidence(manifest: Mapping[str, Any]) -> dict:
                        "eaf_replacement_source_column", "eaf_replacement_source_file")),
         "pvalues": (("variants_with_pvalues_clipped_low", "variants_with_pvalues_clipped_high", "variants_with_zero_pvalues_replaced",
                      "zero_p_reported", "zero_p_recovered", "zero_p_recovered_capped", "zero_p_force_capped", "zero_p_rejected",
-                     "pvalues_preserved_below_float64", "variants_with_null_pvalues_removed", "variants_with_lt0_pvalues_removed",
+                     "pvalues_preserved_below_float64", "pvalue_validation_initial_variants", "final_total_variants_with_pvalues",
+                     "variants_with_null_pvalues_removed", "variants_with_lt0_pvalues_removed",
                      "variants_with_non_finite_pvalues_removed", "variants_with_gt1_05_pvalues_removed"),
                     ("detected_scale", "pvalue_column", "pvalue_decision_source", "pvalue_out_of_range_action", "zero_p_action")),
-        "validation": (("removed_total", "variants_removed_invalid_beta_se", "se_null", "se_non_finite", "se_non_positive", "beta_invalid", "beta_zero", "z_invalid"),
+        "validation": (("removed_total", "variants_removed_invalid_beta_se", "se_null", "se_non_finite", "se_non_positive", "beta_invalid", "beta_zero", "z_invalid", "removed_beta_invalid", "removed_beta_zero",
+                        "removed_se_null", "removed_se_non_finite", "removed_se_non_positive"),
                        ("beta_zero_action",)),
         "sample_size": (("initial_variants", "final_variants", "variants_affected", "variants_removed", "variants_imputed"),
                         ("trait_type", "Neff_status", "ncase_source", "ncontrol_source", "missing_action")),
@@ -470,6 +490,24 @@ def summarise_chromosome_evidence(manifest: Mapping[str, Any]) -> dict:
     }
     result = {name: _evidence_group(expected, payloads[name], *spec) for name, spec in fields.items()}
     result["coverage"] = _evidence_coverage(expected, list(summaries))
+    for label, stage, low, high in (
+        ("beta", 3, "post_conversion_min", "post_conversion_max"),
+        ("se", 8, "se_min", "se_max"),
+        ("af", 4, "final_eaf_min", "final_eaf_max"),
+    ):
+        bounds = {}
+        for chromosome, summary in summaries.items():
+            payload = chromosome_stage_evidence(summary)[stage]
+            minimum = _recorded_number(payload.get(low))
+            maximum = _recorded_number(payload.get(high))
+            if minimum is not None and maximum is not None:
+                bounds[chromosome] = (minimum, maximum)
+        if bounds:
+            result.setdefault("ranges", {})[label] = {
+                "min": min(pair[0] for pair in bounds.values()),
+                "max": max(pair[1] for pair in bounds.values()),
+                **_evidence_coverage(expected, list(bounds)),
+            }
     for name, key in (("beta_se_z", "beta_se_z_concordance"), ("z_p", "z_pval_concordance")):
         checks = {c: _mapping(p.get(key)) for c, p in payloads["validation"].items()}
         for check in checks.values():

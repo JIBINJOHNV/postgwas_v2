@@ -8,7 +8,7 @@ import polars as pl
 from postgwas.core.dataframes import collect_streaming
 from postgwas.core.io.artifacts import publish_artifact_set
 from postgwas.core.processes import run_checked_command
-from postgwas.core.variant_qc import single_base_variant
+from postgwas.core.variant_qc import length_changing_variant, single_base_variant
 from postgwas.core.vcf import count_indexed_vcf_records, extract_vcf_table
 from postgwas.modules.harmonisation.vcf_processing import _vcf_metadata_line
 
@@ -18,7 +18,7 @@ def _variants_in_target(vcf, table, dataset_id, config, bcftools, logger):
     extract_vcf_table(
         vcf, table, dataset_id, alleles, bcftools, logger=logger,
         delimiter=config["table_delimiter"], io_buffer_bytes=config["io_buffer_bytes"],
-        purpose="Reading target-build alleles for SNV accounting",
+        purpose="Reading target-build alleles for variant-type accounting",
     )
     frame = pl.scan_csv(
         table, separator=config["table_delimiter"],
@@ -27,6 +27,7 @@ def _variants_in_target(vcf, table, dataset_id, config, bcftools, logger):
     return collect_streaming(frame.select(
         pl.len().alias("records"),
         single_base_variant(pl.col("REF"), pl.col("ALT")).sum().alias("snvs"),
+        length_changing_variant(pl.col("REF"), pl.col("ALT")).sum().alias("indels"),
     )).row(0)
 
 
@@ -115,7 +116,8 @@ def finalise_vcf_headers(
         assessment, population, panel, reference_population, settings,
         vcf_config["provenance"]["missing_value"],
     )
-    source_counts = (assessment["raw"]["num_records"], assessment["raw"]["num_snps"])
+    raw = assessment["raw"]
+    source_counts = (raw["num_records"], raw["num_snps"], raw.get("num_indels"))
     if source_counts[0] != assessment["qc_passed"]["num_records"] + assessment["excluded_total"]:
         raise ValueError("Final VCF QC counts do not reconcile.")
     if not (0 <= input_snvs <= input_rows and 0 <= adapter_snvs <= adapter_rows):
@@ -126,13 +128,22 @@ def finalise_vcf_headers(
             if path.is_symlink() or path.parent != source.parent:
                 raise ValueError(f"Cannot finalise an unexpected VCF output path: {path}")
             count = count_indexed_vcf_records(path, bcftools, logger=logger)
-            measured, snvs = source_counts if build == input_build else _variants_in_target(
+            measured, snvs, indels = source_counts if build == input_build else _variants_in_target(
                 path, staging / vcf_config["temporary_table_suffix"].lstrip("."),
                 dataset_id, vcf_config, bcftools, logger,
             )
             if measured != count or not 0 <= snvs <= count:
                 raise ValueError(f"Final {build} VCF counts do not reconcile with its index.")
-            counts[build] = {"records": count, "snvs": snvs}
+            stats = run_checked_command(
+                [bcftools, "index", "-s", path],
+                "Reading chromosome coverage from the final VCF index", logger=logger,
+            )
+            chromosomes = sum(int(line.split("\t")[-1]) > 0 for line in stats.splitlines())
+            counts[build] = {"records": count, "snvs": snvs, "chromosomes": chromosomes}
+            if indels is not None:
+                if not 0 <= indels <= count - snvs:
+                    raise ValueError(f"Final {build} VCF variant types do not reconcile.")
+                counts[build].update(indels=indels, other=count - snvs - indels)
 
         count_fields = [
             _vcf_metadata_line(settings[key], value) for key, value in (

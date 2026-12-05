@@ -33,6 +33,7 @@ from postgwas.core.polars_runtime import (
 from postgwas.core.ui import StageProgress
 from postgwas.core.variant_qc import (
     VariantQCPolicy,
+    length_changing_variant,
     single_base_variant,
     variant_qc_rule_display_groups,
 )
@@ -588,6 +589,7 @@ def _variant_masks() -> dict[str, pl.Expr]:
     )
     return {
         "snp": _safe(snp),
+        "indel": length_changing_variant(ref, alt),
         "transition": _safe(transition),
         "transversion": _safe(snp & ~transition),
         "palindromic": _safe(palindromic),
@@ -1113,6 +1115,8 @@ def _metric_expressions(
         _count(subset, prefix + "__num_records"),
         _count(subset & masks["snp"], prefix + "__num_snps"),
         _count(subset & ~masks["snp"], prefix + "__num_non_snps"),
+        _count(subset & masks["indel"], prefix + "__num_indels"),
+        _count(subset & ~masks["snp"] & ~masks["indel"], prefix + "__num_other_variants"),
         _count(subset & masks["transition"], prefix + "__transitions"),
         _count(subset & masks["transversion"], prefix + "__transversions"),
         _count(subset & _missing("FORMAT_AF"), prefix + "__format_af_missing"),
@@ -1299,7 +1303,7 @@ def assess_variant_table(
 
     def stage_metrics(prefix: str) -> dict[str, Any]:
         integer_metrics = {
-            "num_records", "num_snps", "num_non_snps", "transitions",
+            "num_records", "num_snps", "num_non_snps", "num_indels", "num_other_variants", "transitions",
             "transversions", "format_af_missing", "format_si_missing",
             "study_af_missing", "external_af_missing", "af_comparable",
             "af_difference_above_cutoff", "effective_sample_size_available",

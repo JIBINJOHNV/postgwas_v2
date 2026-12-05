@@ -1122,6 +1122,18 @@ from the existing run-summary records and manifests. No summary-statistics or
 VCF file is reopened and no new scientific metric is calculated. HTML output
 is atomic and required in the same way as the run-summary CSV.
 
+The combined report puts datasets in columns and follows the run from study
+preparation through allele alignment, effect size, standard error, P-value,
+INFO score, allele frequency and VCF QC. After the outcome table it explains
+the QC cutoffs and the denominator for frequency agreement. The VCF section
+shows the recorded build-specific variant counts, then each active rule before
+the combined pass and fail totals. The MHC subsection shows whether the
+region-specific rule ran and how many records it excluded from the QC-passing
+count. When that rule is off, records in the region still undergo the other
+active QC checks. QC results refer to the assessed build and leave the
+delivered VCFs unchanged. Older manifests can lack some counts, which the
+report displays as unavailable.
+
 Normal terminal output is always copied incrementally to the configured
 `output_layout.screen_report`. With the packaged layout, each dataset receives
 `<output>/<dataset_id>/harmonisation/<dataset_id>_screen_report.txt`. Shared

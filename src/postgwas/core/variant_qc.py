@@ -24,6 +24,17 @@ def single_base_variant(first: pl.Expr, second: pl.Expr) -> pl.Expr:
     return (first.is_in(bases) & second.is_in(bases)).fill_null(False)
 
 
+def length_changing_variant(first: pl.Expr, second: pl.Expr) -> pl.Expr:
+    """Classify sequence-resolved indels, leaving symbolic alleles as other."""
+    first = first.cast(pl.String, strict=False).str.to_uppercase()
+    second = second.cast(pl.String, strict=False).str.to_uppercase()
+    return (
+        first.str.contains(r"^[ACGTN]+$")
+        & second.str.contains(r"^[ACGTN]+$")
+        & (first.str.len_chars() != second.str.len_chars())
+    ).fill_null(False)
+
+
 def variant_qc_rule_display_groups(
     fields: Mapping[str, str],
 ) -> dict[str, dict[str, str]]:

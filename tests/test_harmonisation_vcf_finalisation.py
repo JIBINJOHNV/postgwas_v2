@@ -35,7 +35,6 @@ def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_in
     columns = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tstudy"
     record1 = "1\t100\t.\tA\tG\t.\tPASS\tAF=0.2;EUR=0.21\tAF:SI:LP:NEF\t0.2:0.9:8:1000"
     record2 = "1\t101\t.\tA\tT\t.\tPASS\tAF=0.5;EUR=0.8\tAF:SI:LP:NEF\t0.5:0.9:8:1000"
-    count = {"GRCh37": (2, 2), "GRCh38": (1, 0)}
     paths = {}
     before = {}
     for build, records in (("GRCh37", [record1, record2]), ("GRCh38", [record1.replace("\tA\tG\t", "\tA\tGG\t")])):
@@ -62,7 +61,7 @@ def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_in
         original = vcf_finalisation.run_checked_command
 
         def fail_target_index(arguments, *args, **kwargs):
-            if arguments[1] == "index" and Path(arguments[-1]).name == paths["GRCh38"].name:
+            if arguments[1:3] == ["index", "--threads"] and Path(arguments[-1]).name == paths["GRCh38"].name:
                 raise RuntimeError("test index failure")
             return original(arguments, *args, **kwargs)
 
@@ -87,7 +86,10 @@ def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_in
         return
 
     final = vcf_finalisation.finalise_vcf_headers(**arguments)
-    assert final == {build: {"records": records, "snvs": snvs} for build, (records, snvs) in count.items()}
+    assert final == {
+        "GRCh37": {"records": 2, "snvs": 2, "chromosomes": 1, "indels": 0, "other": 0},
+        "GRCh38": {"records": 1, "snvs": 0, "chromosomes": 1, "indels": 1, "other": 0},
+    }
     for build, path in paths.items():
         lines = _bcftools("view", "--no-version", "-h", path, capture_output=True).stdout.splitlines()
         start = next(i for i, line in enumerate(lines) if line.startswith("##postgwas_"))

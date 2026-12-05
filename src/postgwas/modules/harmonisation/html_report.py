@@ -1271,6 +1271,11 @@ h4{font-size:18px;margin:18px 0 8px}h5{font-size:16px;margin:0 0 8px}.section-no
 .badge{display:inline-block;padding:3px 8px;border-radius:5px;font-size:11px;font-weight:750;letter-spacing:.02em;vertical-align:middle}
 .badge.ok{color:var(--ok);background:#e2f4e8}.badge.warning{color:var(--warn);background:#fef3c7}.badge.error{color:var(--error);background:#fee2e2}.badge.running{color:#075985;background:#e0f2fe}.badge.muted{color:#475569;background:#edf1f4}
 .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:7px;max-width:100%;margin:10px 0}.subtable{margin-top:14px}
+.run-primary-nav{display:flex;flex-wrap:wrap;gap:8px 16px}
+.run-note{font-size:13px;margin:5px 0 0}
+.run-matrix table{table-layout:fixed;width:100%;min-width:max(36rem,calc((var(--datasets, 3) + 2) * 9rem))}
+.run-matrix thead th:first-child{width:16rem}
+.run-matrix tbody td:first-child{font-weight:650;background:#f8fafb}
 table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 thead th{background:#edf3f6;font-size:12px;font-weight:750;position:sticky;top:0}tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}.key-value th{width:34%;color:#445c6c;background:#f8fafb;font-weight:600}
 .stage-card{border:1px solid var(--line);border-left:3px solid #5a9f9e;border-radius:8px;margin:16px 0;padding:16px;background:#fff}.stage-card p{margin:8px 0}
@@ -1329,46 +1334,420 @@ def render_dataset_report(
     )
 
 
-def _run_overview(records: Sequence[Mapping[str, Any]], report_path: str | Path | None = None) -> str:
-    headers = (
-        "Dataset", "Status", "Input variants", "Build", "Effect / P-value",
-        "Frequency", "Final VCF", "SNPs passing virtual QC",
-        "Dataset report",
-    )
-    rows = []
-    for record in records:
-        report_link = record.get("html_report")
-        if report_link:
-            rendered_link = '<a href="%s">Open report</a>' % escape(
-                _href(report_link, report_path) or "#", quote=True,
-            )
-        else:
-            rendered_link = '<span class="muted-text">Not available</span>'
-        values = (
-            record.get("dataset_id"),
-            None,
-            record.get("input_variants"),
-            record.get("genome_build"),
-            _text(record.get("effect_type")) + " / " + _text(record.get("p_value_type")),
-            record.get("frequency_type"),
-            record.get("final_vcf_variants"),
-            _ratio(record.get("qc_passed_snps"), record.get("final_vcf_snps"), "VCF SNPs"),
-            None,
+def _run_matrix(columns, rows):
+    """Render one check per row and preserve the sample-sheet column order."""
+    headings = ("Result", *(str(record.get("dataset_id")) for record, _ in columns))
+    return _data_table(headings, [
+        (label, *(value(record, manifest) for record, manifest in columns))
+        for label, value in rows
+    ])
+
+
+def _run_primary_sections(records, manifests):
+    columns = [(record, manifests.get(str(record.get("dataset_id"))) or {}) for record in records]
+    evidence = {id(record): summarise_chromosome_evidence(manifest) for record, manifest in columns}
+
+    def field(key):
+        return lambda record, _: record.get(key)
+
+    def manifest_value(*keys):
+        def get(_, manifest):
+            value = manifest
+            for key in keys:
+                value = (value or {}).get(key)
+            return value
+        return get
+
+    def decision(*keys):
+        return manifest_value("dataset", "study_decisions", *keys)
+
+    def count(group, key):
+        return lambda record, _: _evidence_count(evidence[id(record)].get(group) or {}, key)
+
+    def observed_range(group, low="min", high="max"):
+        def get(record, manifest):
+            values = decision(group)(record, manifest) or {}
+            if values.get(low) is not None and values.get(high) is not None:
+                return f"{_text(values[low])} to {_text(values[high])}"
+            return None
+        return get
+
+    def stage_range(name):
+        def get(record, _):
+            bounds = (evidence[id(record)].get("ranges") or {}).get(name) or {}
+            result = _run_range(bounds, "min", "max")
+            if result and not bounds.get("complete"):
+                result += f" · {bounds['recorded_chromosomes']} of {bounds['expected_chromosomes']} chromosomes"
+            return result
+        return get
+
+    def validation(check):
+        def get(record, _):
+            group = evidence[id(record)]["validation"][check]
+            if (group["counts"].get("checked") or {}).get("value") is None:
+                return None
+            return " · ".join(f"{_evidence_count(group, key)} {label}" for key, label in (
+                ("checked", "checked"), ("discordant", "disagreed"), ("removed", "removed"),
+            ))
+        return get
+
+    outcome = [
+        ("Harmonisation", field("status")),
+        ("Failure reason", field("failure_reason")),
+        ("Input–VCF validation", lambda r, m: manifest_value("concordance_validation", "status")(r, m)
+         or ("Not requested" if (m.get("report_context") or {}).get("concordance_requested") is False else None)),
+        ("Total input variant rows", field("input_variants")),
+        ("Input SNP rows before cleaning", manifest_value("dataset", "field_completeness", "original_input_snv_rows")),
+        ("Other input rows before cleaning", lambda r, m: r["input_variants"] - snvs
+         if isinstance(r.get("input_variants"), int) and isinstance(
+             snvs := manifest_value("dataset", "field_completeness", "original_input_snv_rows")(r, m), int) else None),
+        ("Closest tested reference population", field("closest_population")),
+        ("Variants compared with the AF reference", field("af_comparable_variants")),
+        ("Variants within the allowed AF difference", lambda r, _: _ratio(
+            r.get("af_concordant_variants"), r.get("af_comparable_variants"), "compared variants")),
+    ]
+    setup = [
+        ("Input summary statistics file", field("input_file")),
+        ("Rows parsed", field("parsed_variants")),
+        ("Rows ready for chromosome processing", field("input_ready_variants")),
+        ("SNP rows ready for chromosome processing", field("input_ready_snps")),
+        ("Indels and other rows ready for chromosome processing", field("input_ready_indels_or_other_variants")),
+    ]
+    setup.extend((label, manifest_value("pre_vcf_summary", key)) for label, key in (
+        ("Removed · missing mandatory values", "total_variant_removed_missing_values"),
+        ("Removed · duplicate variants", "total_variant_removed_duplicates"),
+        ("Removed · invalid coordinates", "total_variant_removed_null_coords"),
+        ("Removed · unsupported chromosomes", "total_variant_removed_unsupported_chromosomes"),
+        ("Removed · excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
+        ("Removed · non-standard alleles", "total_variant_removed_non_standard_alleles"),
+    ))
+    setup.extend((label, manifest_value("config", key)) for label, key in (
+        ("Chromosome column", "chr_col"), ("Position column", "pos_col"),
+        ("Effect allele column", "ea_col"), ("Other allele column", "oa_col"),
+    ))
+    build = [
+        ("Source genome build", field("genome_build")),
+        ("How the build was selected", field("genome_build_source")),
+        ("Variants used to compare builds", manifest_value("dataset", "genome_build", "testable_variants")),
+        ("Strand decision", field("strand_consensus")),
+        ("Allele-compatible strand matches", field("strand_matched")),
+        ("Forward strand matches", field("strand_forward")),
+        ("Reverse-complement matches", field("strand_reverse_complement")),
+        ("Ambiguous matches excluded from strand inference", decision("ambiguous")),
+    ]
+    effect = [
+        ("Study effect-size column", manifest_value("config", "beta_or_col")),
+        ("Effect type recognized", field("effect_type")),
+        ("Effect scale decision", field("effect_type_source")),
+        ("Effect-scale conversion", field("effect_scale")),
+        ("Observed input range", observed_range("effect_evidence")),
+        ("Unusable input effect sizes", decision("effect_evidence", "detector_stats", "n_null_or_non_finite")),
+        ("Observed beta range after conversion", stage_range("beta")),
+        ("Records entering the effect conversion", count("effects", "initial_variants")),
+        ("Records kept after effect conversion", count("effects", "final_total")),
+        ("Non-positive odds ratios detected", count("effects", "or_non_positive_count")),
+        ("Removed · invalid beta", count("validation", "removed_beta_invalid")),
+        ("Removed · zero beta", count("validation", "removed_beta_zero")),
+        ("Effect and Z sign discrepancies", count("effects", "beta_z_sign_mismatches")),
+        ("Removed · effect and Z sign discrepancy", count("effects", "removed_beta_z_sign_mismatches")),
+        ("Study-supplied Z-score column", lambda r, m:
+         manifest_value("vcf_provenance", "z_input_column")(r, m) or manifest_value("config", "imp_z_col")(r, m)),
+        ("Z-score used in the consistency check", lambda r, m: (m.get("vcf_provenance") or {}).get("z_source")
+         or _evidence_sources(evidence[id(r)]["effects"], "z_source")),
+        ("BETA–SE–Z consistency check", validation("beta_se_z")),
+    ]
+    se = [
+        ("Study standard-error column", manifest_value("config", "se_col")),
+        ("Standard-error scale used", decision("se_scale")),
+        ("How the scale was selected", decision("se_scale_source")),
+        ("Variants compared to decide the scale", decision("se_scale_evidence", "comparable_variants")),
+        ("Observed SE range after recovery", stage_range("se")),
+        ("Missing SE entering the recovery step", count("effects", "se_missing_on_entry")),
+        ("Records kept after SE recovery", count("effects", "variants_remaining")),
+        ("Records removed at SE recovery", count("effects", "variants_removed_total")),
+        ("Missing SE recovered from P", count("effects", "se_missing_recovered_from_pvalue")),
+        ("Missing SE recovered from Z", count("effects", "se_recovered_from_z")),
+        ("Removed · missing SE", count("validation", "removed_se_null")),
+        ("Removed · non-finite SE", count("validation", "removed_se_non_finite")),
+        ("Removed · non-positive SE", count("validation", "removed_se_non_positive")),
+    ]
+    pvalue = [
+        ("Study P-value column", manifest_value("config", "pval_col")),
+        ("P-value scale recognized", field("p_value_type")),
+        ("How the scale was selected", field("p_value_type_source")),
+        ("Observed input P-value range", observed_range("pvalue_evidence")),
+        ("Records entering P-value validation", count("pvalues", "pvalue_validation_initial_variants")),
+        ("Records kept after P-value validation", count("pvalues", "final_total_variants_with_pvalues")),
+        ("Z–P consistency check", validation("z_p")),
+    ]
+    pvalue.extend((label, count("pvalues", key)) for label, key in (
+        ("Removed · missing or unusable P", "variants_with_null_pvalues_removed"),
+        ("Removed · negative P", "variants_with_lt0_pvalues_removed"),
+        ("Removed · non-finite P", "variants_with_non_finite_pvalues_removed"),
+        ("Removed · P above the allowed range", "variants_with_gt1_05_pvalues_removed"),
+    ))
+    zero = [(label, manifest_value("dataset", "zero_p_recovery", key)) for label, key in (
+        ("Input rows originally reported as P = 0", "input_zero_total"),
+        ("Zero-P rows removed before the P-value step", "removed_before_recovery"),
+        ("Zero-P rows still present at the P-value step", "zero_p_reported"),
+        ("Zero-P rows given an estimated P-value", "zero_p_recovered"),
+        ("Estimated P-values limited to the configured minimum", "zero_p_recovered_capped"),
+        ("Zero-P rows assigned the configured fixed P-value", "zero_p_force_capped"),
+        ("Zero-P rows removed at the P-value step", "zero_p_rejected"),
+        ("Why zero-P rows were removed at that step", "rejection_reasons"),
+    )]
+    zero.insert(0, ("How PostGWAS handled reported zeros", manifest_value("dataset", "zero_p_recovery", "policy", "action")))
+    zero.insert(1, ("Configured minimum P-value", manifest_value("dataset", "zero_p_recovery", "policy", "clip_low")))
+    zero.extend((label, getter) for label, getter in (
+        ("Allowed difference between reported and estimated P (−log10 scale)", manifest_value("policies", "validation.z_pval_tolerance_log10")),
+        ("Minimum study-wide agreement", lambda r, m: _fraction(decision("study_z_p_agreement", "minimum_recovery_agreement_fraction")(r, m))),
+    ))
+    for label, key in (("Valid positive P-values checked", "valid_positive_p"),
+                       ("Positive P-values within tolerance", "within_tolerance"),
+                       ("Positive P-values outside tolerance or with conflicting statistics", "outside_tolerance"),
+                       ("Positive P-values without a usable comparison", "unavailable")):
+        def agreement(record, manifest, metric=key):
+            bands = decision("study_z_p_agreement", "bands")(record, manifest) or []
+            if bands:
+                return bands[0].get(metric) if metric == "valid_positive_p" else (bands[0].get("recovery") or {}).get(metric)
+            return None
+        zero.append((label, agreement))
+    zero.append(("Chromosomes with recorded zero-P outcomes", lambda r, m: _ratio(
+        len(item["chromosomes"]), item.get("expected_chromosome_count"), "expected chromosomes"
+    ) if (item := manifest_value("dataset", "zero_p_recovery")(r, m)) and "chromosomes" in item else None))
+    info = [
+        ("Nominal INFO range during input harmonisation", lambda _, m: _run_range(m.get("policies") or {}, "info.clip_min", "info.clip_max")),
+        ("Upper limit for rounding INFO scores", manifest_value("policies", "info.clip_tolerance")),
+        ("Study INFO score column", manifest_value("config", "imp_info_col")),
+        ("External INFO score file supplied", manifest_value("config", "provided_external_info_file")),
+        ("External INFO score column", manifest_value("config", "infocolumn")),
+        ("Source actually used", manifest_value("config", "info_source_detail")),
+        ("INFO score recognized", decision("info_score_type")),
+        ("Observed input range", observed_range("info_score_type_evidence", "minimum", "maximum")),
+    ]
+    info.extend((label, count("info", key)) for label, key in (
+        ("Missing INFO at the check", "missing_info"), ("Records kept at the INFO check", "final_variants"),
+        ("Records removed at the INFO check", "removed_total"), ("Removed · out of range", "rejected_out_of_range"),
+        ("Removed · missing score", "rejected_missing"), ("INFO scores rounded", "rescaled_within_tolerance"),
+    ))
+    af = [
+        ("Study AF column", manifest_value("config", "eaf_col")),
+        ("External AF file supplied", manifest_value("config", "provided_external_eaf_file")),
+        ("External AF column", manifest_value("config", "eafcolumn")),
+        ("AF source actually used", manifest_value("vcf_provenance", "af_source")),
+        ("Frequency type recognized", field("frequency_type")),
+        ("Observed harmonised frequency range at alignment", stage_range("af")),
+        ("Records removed at allele alignment", field("strand_removed_total")),
+        ("Removed · no compatible reference allele", field("strand_reference_unmatched")),
+        ("Removed · ambiguous reference alleles", field("strand_reference_ambiguous")),
+        ("Removed · palindromic frequency conflict", field("strand_palindromic_frequency_conflict")),
+        ("Missing EAF recorded at alignment", count("frequency", "missing_eaf_count")),
+    ]
+    sections = [
+        ("outcome", "Dataset outcome and outputs", _run_matrix(columns, outcome)),
+        ("prepare", "Study preparation", _run_matrix(columns, setup)),
+        ("build", "Genome build and strand", _run_matrix(columns, build)),
+        ("effect", "Effect size", _run_matrix(columns, effect) + '<p class="section-note">If Z was calculated from BETA ÷ SE, agreement gives no independent validation of BETA or SE.</p>'),
+        ("se", "Standard error", _run_matrix(columns, se)),
+        ("pvalue", "P-value", _run_matrix(columns, pvalue) + '<h3>Reported zero P-value recovery</h3>' + _run_matrix(columns, zero)),
+        ("info", "INFO score", _run_matrix(columns, info)),
+        ("af", "Allele frequency", _run_matrix(columns, af)),
+    ]
+    return _run_vcf_sections(columns, sections, outcome, build)
+
+
+def _run_range(values, low, high):
+    if values.get(low) is not None and values.get(high) is not None:
+        return f"{_text(values[low])} to {_text(values[high])}"
+    return None
+
+
+def _run_vcf_sections(columns, sections, outcome, build_rows):
+    assessments = {
+        id(record): (manifest.get("report_context") or {}).get("qc_assessment") or {}
+        for record, manifest in columns
+    }
+    rule_sets = {
+        key: {rule["key"]: rule for rule in assessment.get("rules") or []}
+        for key, assessment in assessments.items()
+    }
+
+    def assessed_build(record, manifest):
+        return assessments[id(record)].get("genome_build") or manifest.get("qc_genome_build")
+
+    def combined(record, manifest, key):
+        summary = manifest.get("qc_assessment") or {}
+        return assessments[id(record)].get(key, summary.get(key))
+
+    def count_vcfs(_, manifest):
+        return len(manifest["vcf_header_summary"]) if manifest.get("vcf_header_summary") else None
+
+    def vcf_count(genome_build, key):
+        def get(record, manifest):
+            counts = (manifest.get("vcf_header_summary") or {}).get(genome_build) or {}
+            if key in counts:
+                return counts[key]
+            if genome_build == assessed_build(record, manifest):
+                return record.get({"records": "final_vcf_variants", "snvs": "final_vcf_snps"}.get(key, ""))
+            return None
+        return get
+
+    genome_builds = list(dict.fromkeys(
+        genome_build for record, manifest in columns
+        for genome_build in (
+            *(manifest.get("vcf_header_summary") or {}),
+            *((assessed_build(record, manifest),) if assessed_build(record, manifest) else ()),
         )
-        cells = []
-        for index, value in enumerate(values):
-            if index == 1:
-                rendered = _status_badge(record.get("status"))
-            elif index == len(values) - 1:
-                rendered = rendered_link
-            else:
-                rendered = _cell(value)
-            cells.append("<td>%s</td>" % rendered)
-        rows.append('<tr data-search="%s">%s</tr>' % (
-            escape(str(record.get("dataset_id")) + " " + _status(record.get("status")), quote=True), "".join(cells),
-        ))
-    head = "".join("<th scope=\"col\">%s</th>" % escape(label) for label in headers)
-    return '<section class="overview"><h2>All selected datasets</h2><div class="table-wrap"><table><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div></section>' % (head, "".join(rows))
+    ))
+    final_rows = [
+        ("Primary VCF files generated", count_vcfs),
+        ("Build assessed for variant QC", assessed_build),
+    ]
+    vcf_tables = []
+    for genome_build in sorted(genome_builds):
+        total = vcf_count(genome_build, "records")
+        final_rows.append((f"{genome_build} · total VCF records", total))
+        final_rows.append((f"{genome_build} · total passing QC",
+            lambda r, m, b=genome_build, t=total: _ratio(r.get("qc_passed_variants"), t(r, m), "VCF records")
+            if b == assessed_build(r, m) else "Not assessed" if t(r, m) is not None else None))
+        vcf_tables.append(f"<h4>{escape(genome_build)}</h4>" + _run_matrix(columns, [
+            ("Total records", total),
+            ("SNPs", vcf_count(genome_build, "snvs")),
+            ("Indels", vcf_count(genome_build, "indels")),
+            ("Other records", vcf_count(genome_build, "other")),
+            ("Chromosomes with records", vcf_count(genome_build, "chromosomes")),
+        ]))
+    outcome[6:6] = final_rows
+    build_rows[3:3] = [
+        (f"Allele-compatible matches to {genome_build}",
+         lambda _, m, b=genome_build: (((m.get("dataset") or {}).get("genome_build") or {}).get("matches") or {}).get(b))
+        for genome_build in sorted(set(genome_builds) | {
+            name for _, manifest in columns
+            for name in (((manifest.get("dataset") or {}).get("genome_build") or {}).get("matches") or {})
+        })
+    ]
+    rule_keys = list(dict.fromkeys(key for rules in rule_sets.values() for key in rules))
+    cutoff_note = ""
+    recorded_rules = [list(rules.values()) for rules in rule_sets.values() if rules]
+    if recorded_rules:
+        distinct = {tuple((r["key"], r["criterion"]) for r in rules) for rules in recorded_rules}
+        labels = "QC cutoffs vary by dataset. See the individual rules in VCF quality control."
+        if len(distinct) == 1:
+            descriptions = " · ".join(r["criterion"].split(";")[0] for r in recorded_rules[0])
+            labels = "What counted as passing QC. Records had to meet every active rule. " + descriptions
+        cutoff_note = '<p class="section-note run-note">' + escape(labels) + '</p>'
+        cutoff_note += ('<p class="section-note run-note" id="outcome-af-method">'
+            'For the frequency check, compare the allele frequency in the harmonised output with the reference '
+            'frequency for the same allele. For example, 30% and 15% are 15 percentage points apart. '
+            'The agreement percentage uses only variants with both frequencies available. '
+            'If either frequency is missing, the variant is left out of that percentage. '
+            'The recorded reference-frequency rule below says whether missing values also fail QC.</p>')
+    sections[0] = ("outcome", "Dataset outcome and outputs", _run_matrix(columns, outcome) + cutoff_note)
+    sections[2] = ("build", "Genome build and strand", _run_matrix(columns, build_rows))
+
+    def population(manifest):
+        return manifest.get("population_frequency_qc") or {}
+
+    populations = sorted({key for _, m in columns for key in population(m).get("populations", {})})
+    frequency = [
+        ("Comparison panel", lambda r, _: r.get("comparison_af_panel")),
+        ("Comparison population", lambda r, _: r.get("comparison_af_population")),
+        ("Maximum AF difference", lambda r, _: f"{r['af_difference_cutoff'] * 100:g} percentage points"
+         if r.get("af_difference_cutoff") is not None else None),
+        ("Variants compared with the AF reference", lambda r, _: r.get("af_comparable_variants")),
+        ("Variants within the allowed AF difference", lambda r, _: _ratio(
+            r.get("af_concordant_variants"), r.get("af_comparable_variants"), "compared variants")),
+        ("Variants above the allowed AF difference", lambda r, _: r.get("af_mismatched_variants")),
+        ("Missing AF in the harmonised output", lambda r, _: r.get("study_af_missing")),
+        ("Missing AF in the selected comparison reference", lambda r, _: r.get("reference_af_missing")),
+        ("Records with usable AF across all tested populations", lambda _, m: population(m).get("comparable_variants")),
+        ("Closest tested reference population", lambda r, _: r.get("closest_population")),
+    ]
+    for key in populations:
+        frequency.extend([
+            (f"{key} · missing reference AF", lambda _, m, k=key: (population(m).get("fields") or {}).get(k, {}).get("missing")),
+            (f"{key} · correlation (Pearson r)", lambda _, m, k=key: population(m)["populations"][k].get("pearson_correlation")
+             if k in population(m).get("populations", {}) else None),
+            (f"{key} · mean AF difference (percentage points)", lambda _, m, k=key: _text(value * 100)
+             if (value := (population(m).get("populations") or {}).get(k, {}).get("mean_absolute_difference")) is not None else None),
+        ])
+    rule_tables = []
+    for key in (key for key in rule_keys if key != "mhc_region"):
+        rules = [entry[key] for entry in rule_sets.values() if key in entry]
+        details = {d["key"]: d["label"] for rule in rules for d in rule.get("details") or []}
+        detail_rows = [(label, lambda r, _, detail=identity, k=key: next(
+            (d["matched_raw"] for d in rule_sets[id(r)].get(k, {}).get("details") or [] if d["key"] == detail), None))
+            for identity, label in details.items()]
+        rows = [("Criterion", lambda r, _, k=key: (rule_sets[id(r)].get(k, {}).get("criterion") or "").replace("virtual subset", "QC-passing count"))]
+        rows += detail_rows
+        rows.extend((label, lambda r, _, metric=metric, k=key: rule_sets[id(r)].get(k, {}).get(metric))
+                    for label, metric in (
+                        ("Records failing this rule", "failed_raw"),
+                        ("Records failing only this rule", "unique_only_raw"),
+                        ("Records failing this and another rule", "overlap_raw"),
+                    ))
+        title = rules[0]["label"]
+        context = ""
+        if key == "external_af_concordance":
+            title = "Reference allele frequencies in the merged VCF"
+            context = ('<p class="section-note">Population correlations describe similarity to reference frequencies. '
+                       'When the output frequency comes from a reference proxy, it reflects that proxy.</p>'
+                       + _run_matrix(columns, frequency))
+        rule_tables.append(f"<h4>{escape(title)}</h4>" + context + _run_matrix(columns, rows))
+    if "external_af_concordance" not in rule_keys and any(population(m) for _, m in columns):
+        rule_tables.append("<h4>Reference allele frequencies in the merged VCF</h4>" + _run_matrix(columns, frequency))
+
+    def mhc_status(record, _):
+        assessment = assessments[id(record)]
+        enabled = (assessment.get("variant_qc_policy") or {}).get("remove_mhc")
+        return {True: "Enabled", False: "Disabled"}.get(enabled)
+
+    mhc = '<h4 id="vcf-mhc-qc">MHC-region exclusion</h4><p class="section-note">Records in the MHC region go through the usual QC rules. The optional region rule excludes records from the passing count based on location. Overall QC results do not give a separate MHC pass or fail count.</p>' + _run_matrix(columns, [
+        ("MHC exclusion rule", mhc_status),
+        ("Interval used when enabled", lambda r, _: rule_sets[id(r)].get("mhc_region", {}).get("criterion")),
+        ("Variants excluded by the MHC rule", lambda r, m: rule_sets[id(r)].get("mhc_region", {}).get("failed_raw")
+         if mhc_status(r, m) == "Enabled" else 0 if mhc_status(r, m) == "Disabled" else None),
+    ])
+    combined_table = _run_matrix(columns, [
+        ("Records passing every active rule", lambda r, _: r.get("qc_passed_variants")),
+        ("Records failing one or more rules", lambda r, m: combined(r, m, "excluded_total")
+         if assessments[id(r)] else (m.get("qc_assessment") or {}).get("excluded")),
+        ("Records failing exactly one rule", lambda r, m: combined(r, m, "unique_rule_only_total")),
+        ("Records failing two or more rules", lambda r, m: combined(r, m, "overlap_variants")),
+        ("SNPs passing all rules", lambda r, _: _ratio(r.get("qc_passed_snps"), r.get("final_vcf_snps"), "VCF SNPs")),
+        ("Low effective sample size threshold", lambda r, _: r.get("neff_minimum_threshold")),
+        ("VCF records below the effective sample size threshold", lambda r, _: r.get("raw_low_neff_variants")),
+    ])
+
+    def concordance(manifest, key):
+        return ((manifest.get("concordance_validation") or {}).get("summary") or {}).get(key)
+
+    concordance_rows = [
+        ("Allele-aware matches", lambda _, m: concordance(m, "matched_variants")),
+        ("Input variants without an allele-aware VCF match", lambda _, m: concordance(m, "input_only_variants")),
+        ("Warnings and reasons", lambda _, m: " · ".join(concordance(m, "status_reasons") or [])),
+    ]
+    for key, label in (("effect", "Effect size"), ("standard_error", "Standard error"),
+                       ("p_value", "P-value"), ("z_score", "Z-score"), ("allele_frequency", "Allele frequency")):
+        def mismatches(_, manifest, metric=key):
+            value = ((manifest.get("concordance_validation") or {}).get("metrics") or {}).get(metric) or {}
+            return _ratio(value.get("mismatches"), value.get("checked"), "values compared")
+        concordance_rows.append((f"{label} · mismatches", mismatches))
+
+    sections.append(("vcf-qc", "VCF quality control",
+        "<h3>VCF contents and chromosome coverage</h3>" + "".join(vcf_tables)
+        + '<h3>Variant QC rules and results</h3><p class="section-note">Rules are assessed on the recorded build. A record can fail more than one rule. The delivered VCF files retain their records.</p>'
+        + "".join(rule_tables) + mhc + "<h4>Combined QC results</h4>" + combined_table
+        + "<h4>Other rule settings</h4>" + _run_matrix(columns, [
+            ("Inactive rules", lambda r, _: " · ".join(
+                item["label"] for item in assessments[id(r)].get("inactive_rules") or []
+                if item["key"] != "mhc_region") or None),
+        ])
+        + "<h3>Input–VCF concordance</h3>" + _run_matrix(columns, concordance_rows)))
+    heading_links = "".join(f'<a href="#{anchor}">{escape(title)}</a>' for anchor, title, _ in sections)
+    body = "".join(f'<section class="overview run-matrix" style="--datasets:{len(columns)}" id="{anchor}"><h2>{escape(title)}</h2>{markup}</section>'
+                   for anchor, title, markup in sections)
+    return f'<nav class="run-primary-nav" aria-label="Run report sections">{heading_links}</nav>{body}'
 
 
 def render_run_report(
@@ -1377,6 +1756,7 @@ def render_run_report(
     *, report_path: str | Path | None = None,
 ) -> str:
     """Render one multi-dataset report containing every selected dataset."""
+    primary = _run_primary_sections(records, manifests)
     navigation = '<nav class="run-nav" aria-label="Dataset reports"><label for="dataset-search">Find a dataset by name or status</label><input type="search" id="dataset-search" placeholder="Dataset name or status"><p>All selected datasets are included below. Open any dataset for its complete report.</p><ul>%s</ul></nav>' % "".join(
         '<li><a href="#dataset-%s">%s</a></li>'
         % (_safe_id(record.get("dataset_id")), escape(str(record.get("dataset_id"))))
@@ -1404,7 +1784,8 @@ def render_run_report(
     return _document(
         "PostGWAS harmonisation run report",
         header,
-        navigation + _run_overview(records, report_path) + articles + '''<script type="text/javascript">
+        primary + '<details class="overview"><summary>Dataset audit details</summary>'
+        + navigation + articles + '</details>' + '''<script type="text/javascript">
 const search = document.getElementById('dataset-search');
 search.addEventListener('input', () => {
   const query = search.value.toLocaleLowerCase();
