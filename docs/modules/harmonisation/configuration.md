@@ -669,8 +669,9 @@ BETA with non-zero Z—as `beta_z_sign_discordant` and removes those variants pe
 chromosome. The screen and canonical log report both the complete-study
 fraction and chromosome rejection counts. The stricter `fail` action stops on
 the first non-zero complete-study count. Populated study SE values are not
-changed by this policy. If the input has no effect column, step 05 is skipped
-and step 06 creates beta directly from Z.
+changed by this policy. If the input has no effect column, chromosome step 03
+skips effect-scale conversion. Step 05 processes sample size and step 06
+derives BETA from Z when the required inputs are usable.
 This follows the standard logistic-regression convention that the reported
 coefficient is the log odds ratio and its Z statistic is coefficient divided
 by standard error ([Stata logistic-regression interpretation](https://www.stata.com/links/stata-basics/logistic-regression-1-introduction/)).

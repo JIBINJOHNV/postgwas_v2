@@ -1095,3 +1095,25 @@ def test_prepared_files_are_excluded_and_mapping_rejection_leaves_no_copy(tmp_pa
     assert result.dataset_count == 1
     assert result.rejected_files[0].conversion_attempted
     assert not list((tmp_path / 'prepared_inputs').iterdir())
+
+
+def test_cli_reports_output_permission_error(tmp_path, monkeypatch, capsys):
+    output = tmp_path / "samples.csv"
+
+    def fail_write(*args, **kwargs):
+        raise PermissionError(13, "Permission denied", str(output))
+
+    monkeypatch.setattr(
+        "postgwas.modules.harmonisation.sample_sheet_generator.generate_sample_sheet",
+        fail_write,
+    )
+    with pytest.raises(SystemExit) as caught:
+        main(["--input-directory", str(tmp_path), "--output", str(output)])
+
+    assert caught.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "Sample-sheet generation failed" in stderr
+    assert "Permission denied" in stderr
+    assert str(output) in stderr
+    assert "Traceback" not in stderr
+    assert not output.exists()

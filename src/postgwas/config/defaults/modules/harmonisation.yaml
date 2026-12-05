@@ -1001,8 +1001,8 @@ required_inputs:
       beta_or_col may hold a beta OR an odds ratio - the pipeline works out which
       at dataset step 07 and takes the natural log of an odds ratio. A Z score in
       imp_z_col is equally acceptable. se_col is NOT required: the standard error
-      is derived from the effect estimate and the p-value at chromosome step 09,
-      or from the Z score at step 06.
+      can be derived at chromosome step 06 using Z, or at step 08 from the
+      effect estimate and the p-value.
 
   pvalue:
     label: p-value
@@ -1108,9 +1108,10 @@ field_lifecycle:
     at_export: true
     recovered: chromosome step 08 or 06
     note: >-
-      When no SE column is selected, SE is derived from the effect estimate and
-      the p-value or from the Z score; nulls in a selected study SE column are
-      not row-wise filled and instead reach the configured validation gates.
+      Eligible null or non-finite SE values can be recovered using Z at step 06,
+      then using the effect estimate and P at step 08 when the configured
+      partial recovery policy permits it. Finite supplied SEs are preserved
+      during recovery. Unresolved values follow the configured validation policies.
   eaf:
     at_read: false
     at_export: true
@@ -1133,7 +1134,9 @@ field_lifecycle:
     at_export: false
     recovered: chromosome step 12
     note: >-
-      Constructed as chr:pos:ea:oa when the study supplies no identifier.
+      Constructed as CHROM_POS_OA_EA when the study supplies no usable identifier.
+      This is CHROM_POS_REF_ALT for reference-oriented variants. The VCF record
+      ID fallback is configured separately.
   n:
     at_read: false
     at_export: false
@@ -3843,8 +3846,8 @@ policies:
           standard error is worked back out of it.
         When it applies: chromosome step 08 (standard error from effect size and p-value),
           after exact recovery from supplied Z has been attempted. It is used when no SE
-          column exists, or for unresolved null cells in an existing SE column when
-          pvalue.derive_partial_missing_se is true. Populated study-supplied and Z-derived
+          column exists, or for eligible null or non-finite cells in an existing SE column when
+          pvalue.derive_partial_missing_se is true. Finite study-supplied and Z-derived
           SE values are preserved. Explicit approximation for a literal p=0 follows
           pvalue.zero_missing_se separately, including when partial-SE recovery is disabled.
         Values:

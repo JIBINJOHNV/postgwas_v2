@@ -731,7 +731,6 @@ def _z_pval_concordance(
         import numpy as np
         two_sided_negative_log10_p_from_z([0.0])
     except Exception as exc:                      # pragma: no cover - env dependent
-        result["status"] = "skipped_scipy_unavailable"
         raise EffectValidationError(
             "The enabled Z versus p-value agreement check requires numpy and scipy, "
             "but they could not be imported (%s). Install the harmonisation runtime "

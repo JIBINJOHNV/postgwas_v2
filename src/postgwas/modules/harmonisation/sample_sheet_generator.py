@@ -846,6 +846,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except ConfigurationError as exc:
         parser.error(str(exc))
+    except OSError as exc:
+        parser.error("Sample-sheet generation failed: %s" % exc)
     print(_generation_summary(result))
     return 0
 
