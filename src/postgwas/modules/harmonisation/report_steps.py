@@ -9,6 +9,7 @@ check ran, and a logger's VCF-stage row count is not a VCF record count.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from copy import deepcopy
 from math import isfinite
@@ -268,6 +269,57 @@ def chromosome_stage_evidence(summary: Mapping[str, Any], *, by_name: bool = Fal
         **_mapping(qc.get(definition[3]))}
         for number, definition in enumerate(_CHROMOSOME, 1)
         if not by_name or definition[3] is not None}
+
+
+def zero_p_recovery_evidence(decisions, summaries, attempts):
+    """Reconcile recorded zero-P outcomes from the latest chromosome attempts."""
+    spellings = decisions.get("input_zero_p_spellings")
+    if spellings is None:
+        return None
+
+    by_chromosome = {}
+    count_fields = (
+        "zero_p_reported", "zero_p_recovered", "zero_p_recovered_capped",
+        "zero_p_force_capped", "zero_p_rejected",
+    )
+    missing = []
+    for chromosome, attempt in attempts.items():
+        summary = summaries.get(chromosome) or {}
+        stage = (
+            chromosome_stage_evidence(summary, by_name=True)["pval_detection_and_conversion_qc"]
+            if summary.get("attempt") == attempt else {}
+        )
+        if any(_recorded_number(stage.get(key), count=True) is None for key in count_fields):
+            missing.append(chromosome)
+            continue
+        by_chromosome[chromosome] = {
+            **{key: stage[key] for key in count_fields},
+            "rejection_reasons": dict(stage.get("zero_p_rejection_reasons") or {}),
+        }
+
+    original = sum(spellings.values())
+    totals = {
+        key: sum(stage[key] for stage in by_chromosome.values()) if by_chromosome else None
+        for key in count_fields
+    }
+    reached = totals["zero_p_reported"]
+    reasons = Counter()
+    for stage in by_chromosome.values():
+        reasons.update(stage["rejection_reasons"])
+    return {
+        "policy": decisions["zero_p_policy"],
+        "agreement": decisions.get("study_z_p_agreement") or {},
+        "input_zero_total": original,
+        "input_zero_spellings": spellings,
+        "removed_before_recovery": (
+            _count_difference(original, reached) if not missing else None
+        ),
+        **totals,
+        "rejection_reasons": dict(reasons),
+        "chromosomes": by_chromosome,
+        "missing_chromosomes": missing,
+        "expected_chromosome_count": len(attempts),
+    }
 
 
 def _evidence_coverage(expected: list[str], recorded: list[str]) -> dict:

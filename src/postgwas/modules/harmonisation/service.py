@@ -127,7 +127,12 @@ from postgwas.modules.harmonisation.allele_frequency import (
     capture_external_frequency_sources,
     StudyAlleleFrequencyError,
 )
-from postgwas.modules.harmonisation.study_reporting import render_study_decisions, StudyDecisionReporter
+from postgwas.modules.harmonisation.study_reporting import (
+    render_study_decisions,
+    render_zero_p_recovery,
+    StudyDecisionReporter,
+)
+from postgwas.modules.harmonisation.report_steps import zero_p_recovery_evidence
 from postgwas.modules.harmonisation.sample_size import (
     harmonise_sample_sizes,
     prepare_missing_sample_sizes,
@@ -141,6 +146,7 @@ from postgwas.modules.harmonisation.effect_from_z import (
 from postgwas.modules.harmonisation.z_score import derive_z_score_from_effect_and_standard_error
 from postgwas.modules.harmonisation.p_values import (
     harmonise_p_values,
+    raw_zero_token_counts,
 )
 from postgwas.modules.harmonisation.standard_error import (
     derive_standard_error_from_effect_and_p_value,
@@ -487,6 +493,23 @@ def _display_file_reference(path):
         except ValueError:
             pass
     return path
+
+
+def _publish_zero_p_recovery(logger, decisions, summaries, attempts, policies):
+    """Emit one shared summary before logging the structured audit."""
+    evidence = zero_p_recovery_evidence(decisions, summaries, attempts)
+    if evidence is None:
+        return None
+    block = render_zero_p_recovery(evidence, policies)
+    logger.log("OBSERVED", block.lstrip("\n"), level=logger.level, screen=False, wrap=False)
+    _announce(None, block)
+    # Band and source comparisons already have their own structured study record.
+    audit = {key: value for key, value in evidence.items() if key != "agreement"}
+    logger.log(
+        "OBSERVED", "zero_p_recovery_summary " + json.dumps(audit, allow_nan=False),
+        level=logger.level, screen=False, wrap=False,
+    )
+    return audit
 
 
 def _study_decisions_block(study_decisions, **context):
@@ -3213,6 +3236,10 @@ def _prepare_dataset_for_chromosome_processing(
         )
         raise
     study_decisions.update(strand_decision)
+    if study_decisions.get("pvalue_type") == "raw":
+        study_decisions["input_zero_p_spellings"] = raw_zero_token_counts(
+            source_snapshot, sample_column_dict["pval_col"],
+        )
     reporter.publish(study_decisions, ("Effect type", "Standard-error scale", "P-value type",
         STUDY_Z_P_SECTION, "BETA/Z direction for missing-SE recovery"), policies=policies)
     # Retain already-computed scalar evidence for manifest reconstruction.
@@ -4080,6 +4107,10 @@ def harmonise_chromosomes(
 
     completed = [c for c in all_chromosomes if statuses[c] == "ok"]
     failed = [c for c in all_chromosomes if statuses[c] != "ok"]
+
+    zero_p_recovery = _publish_zero_p_recovery(logger, study_decisions, summaries, attempts, pol)
+    if zero_p_recovery is not None:
+        dataset_extra["zero_p_recovery"] = zero_p_recovery
 
     # ------------------------------------------------------------------
     # Rejected variants: one current, verified file per contributing stage ->

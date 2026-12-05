@@ -3,6 +3,7 @@
 from pathlib import Path
 import json
 import math
+import os
 import time
 from types import SimpleNamespace
 
@@ -41,14 +42,15 @@ def test_early_property_failure_retains_completed_decision_evidence():
 
 
 def _prepare(tmp_path, monkeypatch, *, fail_frequency=False, failure_stage=None,
-             dataset_id="study", automatic_inference=False):
+             dataset_id="study", automatic_inference=False, zero_p_fixture=False):
     tmp_path.mkdir(parents=True, exist_ok=True)
     module = load_configuration().modules.harmonisation
     source = tmp_path / "study.tsv"
     pl.DataFrame({
-        "CHR": ["1"] * 4, "POS": [10, 20, 30, 40], "EA": ["G"] * 4,
+        "CHR": ["1"] * 4, "POS": [10, 20, 30, None if zero_p_fixture else 40], "EA": ["G"] * 4,
         "OA": ["A"] * 4, "BETA": [-.1, .1, .2, -.2], "SE": [.1] * 4,
-        "P": [.2, .3, .4, .5], "AF": [.1, .2, .7, .8],
+        "P": ["0.0", "0.3", "0.4", "0.00"] if zero_p_fixture else [.2, .3, .4, .5],
+        "AF": [.1, .2, .7, .8],
         "INFO": [100.] * 4 if failure_stage == "info" else [.9] * 4,
     }).write_csv(source, separator="\t")
     mapping = {
@@ -572,3 +574,79 @@ def test_positive_observation_at_the_export_ceiling_supports_recovery(tmp_path):
     assert audit[0]["source_row"] == 20
     assert audit[0]["estimated_lp"] == pytest.approx(340.)
     assert audit[0]["exported_lp"] == 300.
+
+
+@pytest.mark.parametrize("show_screen", [True, False])
+def test_zero_p_summary_is_identical_in_screen_transcript_and_dataset_log(
+    tmp_path, capfd, monkeypatch, show_screen,
+):
+    from postgwas.core.screen_logging import ScreenSettings, record_screen
+
+    frame = _zero_p_study()
+    _, _, _, decisions, policies = _zero_p_harmonise(frame)
+    original = pl.concat([
+        frame.select("P"),
+        pl.DataFrame({"P": ["0e0", "-0", "0.01", "1e-400", None, "invalid"]}),
+    ])
+    decisions["input_zero_p_spellings"] = service.raw_zero_token_counts(original, "P")
+    assert decisions["input_zero_p_spellings"] == {"-0": 1, "0": 3, "0.0": 1, "0.00": 1, "0e0": 1}
+
+    columns = dict(pval_col="P", imp_z_col="Z", beta_or_col="BETA", se_col="SE")
+    with PipelineLogger("study", "1", str(tmp_path)) as worker:
+        harmonise_p_values("1", frame, columns, decision=decisions, policies=policies, logger=worker)
+        summary = {**worker.summary(), "attempt": 2}
+
+    screen_log = tmp_path / "screen.log"
+    # The recorder owns process stdout. Pytest's capture stream points at
+    # a duplicate descriptor, so give this preview the public stream path.
+    with os.fdopen(1, "w", encoding="utf-8", closefd=False) as stdout, monkeypatch.context() as patch:
+        patch.setattr(service.sys, "stdout", stdout)
+        with PipelineLogger("study", "dataset", str(tmp_path), level="WARNING") as logger:
+            with record_screen(ScreenSettings(show_screen=show_screen, log_file=screen_log)):
+                audit = service._publish_zero_p_recovery(
+                    logger, decisions, {"1": summary}, {"1": 2}, policies,
+                )
+    terminal = capfd.readouterr().out
+    transcript = screen_log.read_text()
+    canonical = (tmp_path / "study_dataset.log").read_text()
+    title = "Reported zero P-value recovery"
+    assert (title in terminal) is show_screen
+    assert transcript.count(title) == canonical.count(title) == 1
+    display_fields = [line for line in transcript.splitlines() if "🔹" in line]
+    assert len(display_fields) == 13
+    assert len({line.index(" : ") for line in display_fields}) == 1
+    canonical_fields = [line for line in canonical.splitlines() if "🔹" in line]
+    assert len(canonical_fields) == len(display_fields)
+    assert all(logged.endswith(displayed) for logged, displayed in zip(canonical_fields, display_fields))
+    assert audit["input_zero_total"] == 7
+    assert audit["removed_before_recovery"] == audit["zero_p_recovered"] == 2
+    assert audit["zero_p_reported"] == 5
+    assert audit["zero_p_recovered_capped"] == 1
+    assert audit["zero_p_rejected"] == 3
+    audit_line = next(line for line in canonical.splitlines() if "zero_p_recovery_summary " in line)
+    assert json.loads(audit_line.split("zero_p_recovery_summary ", 1)[1]) == audit
+    worker_log = (tmp_path / "study_chr1.log").read_text()
+    assert '"source_p": "0.0"' in worker_log
+    assert '"statistic_source": "supplied_z"' in worker_log
+
+
+def test_zero_p_report_does_not_treat_unrecorded_retry_as_a_filter(tmp_path, capsys):
+    _, qc, _, decisions, policies = _zero_p_harmonise(_zero_p_study())
+    decisions["input_zero_p_spellings"] = {"0": 5}
+    summary = {"attempt": 1, "stage_qc": {"pval_detection_and_conversion_qc": qc}}
+    with PipelineLogger("retry", "dataset", str(tmp_path)) as logger:
+        audit = service._publish_zero_p_recovery(
+            logger, decisions, {"1": summary, "2": summary}, {"1": 2, "2": 1}, policies,
+        )
+    assert audit["missing_chromosomes"] == ["1"]
+    assert audit["removed_before_recovery"] is None
+    assert audit["zero_p_reported"] == qc["zero_p_reported"]
+    assert audit["rejection_reasons"] == qc["zero_p_rejection_reasons"]
+    assert "1 / 2 chromosomes" in capsys.readouterr().out
+
+
+def test_preparation_counts_literal_zero_on_input_row_removed_before_qc(tmp_path, monkeypatch):
+    prepared = _prepare(tmp_path, monkeypatch, zero_p_fixture=True)
+    assert prepared.study_decisions["input_zero_p_spellings"] == {"0.0": 1, "0.00": 1}
+    assert prepared.study_decisions["study_z_p_agreement"]["reported_zero"] == 1
+    assert prepared.ready_variants == 3

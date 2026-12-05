@@ -17,6 +17,7 @@ from postgwas.core.values import (
 )
 
 from .shared.runtime import resolve_policies
+from .zero_p_values import configured_probability_lp
 from .study_z_p_qc import (
     STUDY_Z_P_SECTION, study_z_p_band_label, study_z_p_test_summary,
 )
@@ -870,6 +871,61 @@ def _study_z_p_fields(agreement):
         ) + " disagreed"))
     fields.append(("info", "Reported raw P = 0", f"{agreement['reported_zero']:,} excluded from the comparison"))
     return fields
+
+
+def render_zero_p_recovery(evidence, policies):
+    """Render the same recorded recovery block for the screen and dataset log."""
+    agreement = evidence["agreement"]
+    bands = agreement.get("bands") or []
+    policy = evidence["policy"]
+    ceiling = configured_probability_lp(policy["clip_low"])
+    tolerance = policies.get("validation.z_pval_tolerance_log10")
+    minimum = policies.get("validation.study_z_p_recovery_agreement_fraction")
+    fields = [
+        ("info", "Zero-P action", f"{policy['action']} · maximum LP {ceiling:g}"),
+        ("info", "Z–P tolerance", f"{tolerance:g} LP units" if tolerance != 1
+         else "1 LP unit · tenfold difference in P"),
+        ("info", "Minimum agreement", format_fraction_percentage(minimum)),
+    ]
+    if bands:
+        overall = bands[0]
+        recovery = overall["recovery"]
+        positive = overall["valid_positive_p"]
+        within = recovery["within_tolerance"]
+        rate = format_percentage(within, positive) if positive else "not available"
+        fields.extend([
+            ("info", "Valid positive P rows", format_count(positive)),
+            ("info", "Within tolerance", f"{format_count(within)} ({rate})"),
+            ("info", "Outside limit or conflict", format_count(recovery["outside_tolerance"])),
+            ("info", "No usable comparison", format_count(recovery["unavailable"])),
+        ])
+    else:
+        fields.append(("info", "Z–P agreement", agreement.get("reason") or
+                       ("Disabled in configuration" if agreement.get("status") == "disabled"
+                        else "No comparison recorded")))
+    recovered = evidence["zero_p_recovered"]
+    capped = evidence["zero_p_recovered_capped"]
+    recovered_text = (
+        f"{format_count(recovered)} ({format_count(capped)} capped)"
+        if recovered is not None else "not available"
+    )
+    fields.extend(
+        ("info", label, format_count(evidence[key], missing="not available"))
+        for label, key in (
+            ("Reported raw P = 0", "input_zero_total"),
+            ("Removed before recovery", "removed_before_recovery"),
+            ("Reached recovery", "zero_p_reported"),
+        )
+    )
+    fields.append(("info", "Recovered", recovered_text))
+    fields.extend([
+        ("info", "Force-capped", format_count(evidence["zero_p_force_capped"], missing="not available")),
+        ("info", "Rejected at recovery", format_count(evidence["zero_p_rejected"], missing="not available")),
+    ])
+    if evidence["missing_chromosomes"]:
+        fields.append(("warning", "Recovery count coverage",
+                       f"{len(evidence['chromosomes'])} / {evidence['expected_chromosome_count']} chromosomes"))
+    return "\n".join(screen_summary_card("analysis", "Reported zero P-value recovery", fields))
 
 
 def render_study_decisions(

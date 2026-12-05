@@ -311,6 +311,23 @@ def _decimal_value(token):
     return value if value.is_finite() else None
 
 
+def raw_zero_token_counts(frame, column):
+    """Count literal zero spellings in a parsed, unfiltered raw-P column."""
+    text = pl.col(column).cast(pl.String, strict=False).str.strip_chars().alias("token")
+    candidates = (
+        frame.select(text)
+        .filter(pl.col("token").cast(pl.Float64, strict=False) == 0)
+        .group_by("token")
+        .len()
+    )
+    counts = {}
+    for token, count in candidates.iter_rows():
+        decimal = _decimal_value(token)
+        if decimal is not None and decimal.is_zero():
+            counts[token] = count
+    return dict(sorted(counts.items()))
+
+
 def _decimal_ln(value: Decimal) -> float:
     with localcontext() as ctx:
         ctx.prec = _DECIMAL_PRECISION
@@ -864,8 +881,9 @@ def _apply_reported_zero_policy(
     source_key = SOURCE_INPUT_ROW_COLUMN if SOURCE_INPUT_ROW_COLUMN in zeros.columns else row_key
     ceiling = configured_probability_lp(settings["clip_low"])
     retained = []
-    for index, source_row, outcome, estimate, lp in zip(
-        zeros[row_key], zeros[source_key], outcomes, uncapped, exported,
+    for index, source_row, source_p, supplied_z, outcome, estimate, lp in zip(
+        zeros[row_key], zeros[source_key], zeros[mapping[P_VALUE_SOURCE_TEXT_KEY]],
+        statistics[0], outcomes, uncapped, exported,
     ):
         if math.isfinite(lp):
             exact = (
@@ -875,8 +893,12 @@ def _apply_reported_zero_policy(
             retained.append((index, float(exact), exact, -lp * math.log(10.0)))
         if logger is not None and hasattr(logger, "log"):
             logger.log("OBSERVED", "zero_p_record " + json.dumps({
-                "chromosome": chromosome, "source_row": source_row, "action": action,
-                "outcome": outcome,
+                "chromosome": chromosome, "source_row": source_row, "source_p": str(source_p),
+                "action": action, "outcome": outcome,
+                "statistic_source": (
+                    ("supplied_z" if math.isfinite(supplied_z) else "beta_se")
+                    if math.isfinite(estimate) else None
+                ),
                 "estimated_lp": float(estimate) if math.isfinite(estimate) else None,
                 "exported_lp": float(lp) if math.isfinite(lp) else None,
             }, allow_nan=False), screen=False, wrap=False)
@@ -1427,6 +1449,9 @@ def harmonise_p_values(
                 df = _apply_reported_zero_policy(
                     df, output_col, sample_column_dict, decision, chromosome,
                     ctx, logger, rejects, qc_info,
+                )
+                ctx.extra.update(
+                    {key: value for key, value in qc_info.items() if key.startswith("zero_p_")}
                 )
         else:
             total_before = df.height

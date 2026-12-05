@@ -138,8 +138,18 @@ as 270 and LP 340 is written as 300. Reported positive probabilities keep
 their magnitude, including `1e-400`. A zero in an LP column means P = 1.
 If the study documents the largest raw P it reports as zero, set
 `pvalue.zero_reported_max_p`. PostGWAS checks the uncapped estimate against
-that value. The canonical log records the estimated LP, the LP assigned at the
-P-value step and the source row. Same-build `--validate` replays the run's decision.
+that value. Same-build `--validate` replays the run's decision.
+
+The dataset screen, screen transcript and canonical dataset log use the same
+**Reported zero P-value recovery** summary. The input count covers literal zeros
+before filtering. The recovery counts cover the latest recorded P-value step
+for each chromosome. Where some chromosome evidence is unavailable, the summary
+shows coverage and leaves the count removed before recovery unavailable.
+The canonical audit also records the original zero spellings, chromosome
+outcomes and rejection reasons. Chromosome logs record each affected source
+row, its original P token, the statistic used, the estimated LP and the LP
+assigned at the P-value step. The combined log places the dataset summary
+before the chromosome records.
 
 Automatic detection runs once on the complete study before chromosome fan-out.
 Neither supported representation can be negative. The dataset-level
