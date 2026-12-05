@@ -1401,6 +1401,11 @@ the highest-correlation population agrees with the smallest absolute AF
 difference when `require_mae_agreement` is enabled. This is descriptive
 reference-frequency compatibility QC, not individual-level or cohort-level
 ancestry inference; it never changes a population label or filters a variant.
+An inconclusive result identifies when no shared records have usable
+frequencies across all tested populations, or when only one population has
+usable comparison statistics. Available correlations, mean absolute differences
+and coverage remain visible. The closest population is left unset in both cases.
+
 The four packaged population labels are a configured subset of the 1000
 Genomes Phase 3 super-populations described by the
 [1000 Genomes Project](https://doi.org/10.1038/nature15393).

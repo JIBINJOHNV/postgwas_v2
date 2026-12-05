@@ -240,6 +240,15 @@ def assess_population_frequency_table(
                     "highest Pearson correlation with supporting absolute-frequency difference"
                 )
 
+    if inversion_population is None:
+        if comparable == 0:
+            reason = "No records have usable allele frequencies across all tested reference populations."
+        elif len(candidates) == 1:
+            reason = (
+                f"Only one usable reference population ({candidates[0]}). "
+                "Closest population could not be determined."
+            )
+
     status = (
         "frequency_inversion_suspected"
         if inversion_population is not None
@@ -487,6 +496,8 @@ def run_population_frequency_qc(
                 records=result["total_records"],
                 comparable=result["comparable_variants"],
                 closest=result["closest_population"] or "inconclusive",
+                status=result["status"],
+                reason=result["decision_reason"],
                 report=report_path,
             )
         return result

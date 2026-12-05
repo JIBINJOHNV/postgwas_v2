@@ -1708,6 +1708,8 @@ def _run_vcf_sections(columns, sections, outcome, build_rows):
         ("Missing AF in the selected comparison reference", lambda r, _: r.get("reference_af_missing")),
         ("Records with usable AF across all tested populations", lambda _, m: population(m).get("comparable_variants")),
         ("Closest tested reference population", lambda r, _: r.get("closest_population")),
+        ("Population ranking outcome", lambda _, m: population(m).get("status")),
+        ("Population ranking reason", lambda _, m: population(m).get("decision_reason")),
     ]
     for key in populations:
         frequency.extend([

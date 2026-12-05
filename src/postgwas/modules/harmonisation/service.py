@@ -573,6 +573,10 @@ def _population_frequency_block(result):
             "info", "Raw merged VCF", result["raw_merged_vcf"],
             indent=8, label_width=24, path_value=True,
         ))
+    if result.get("status") == "inconclusive" and result.get("decision_reason"):
+        lines.append(screen_field(
+            "info", "Ranking inconclusive", result["decision_reason"], indent=8, label_width=24,
+        ))
     vcf_fields = result.get("vcf_fields") or {}
     for field, metrics in (result.get("fields") or {}).items():
         missing = metrics.get("missing")
@@ -602,6 +606,13 @@ def _population_frequency_block(result):
                 ),
             )
         )
+        if result.get("status") == "inconclusive":
+            correlation = metrics.get("pearson_correlation")
+            value = (
+                f"Pearson r={'unavailable' if correlation is None else f'{correlation:.4f}'}, "
+                f"shared records={_count(metrics.get('comparable_variants'))}, "
+                f"usable AF pairs={_count(metrics.get('usable_frequency_pairs'))}, {value}"
+            )
         lines.append(screen_field(
             "analysis", population, value, indent=8, label_width=24,
         ))
