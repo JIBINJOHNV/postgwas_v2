@@ -5250,6 +5250,8 @@ policies:
         When it applies: chromosome step 10, after the SE, BETA and Z rules. It needs both a Z-score
           column and a p-value column. Missing columns are logged as an untested check; missing numpy
           or scipy stops the chromosome because an enabled scientific check must not silently skip.
+          With pvalue.se_tail set to 1, this check reports a skip because the source test direction
+          is unspecified.
           How much disagreement is allowed is set by validation.z_pval_tolerance_log10.
         Values:
           off - the comparison is not made at all; nothing is computed.
@@ -5287,9 +5289,7 @@ policies:
         Example: Z = 5.0 implies a two-sided p of 5.7e-07, which is 6.24 on the -log10 scale. A
           reported p of 1e-07 (7.00) is 0.76 away and passes at 1.0; a reported p of 1e-09 (9.00) is
           2.76 away and is flagged.
-        Note: a p-value column that is one-sided rather than two-sided disagrees by exactly
-          log10(2) = 0.30 for every single variant, which the default 1.0 hides. Do not tighten below
-          0.3 unless you know the column is two-sided.
+        Note: this tolerance applies only to two-sided p-values.
       origin: new
       recommendation: null
       type: float

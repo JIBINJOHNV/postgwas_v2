@@ -242,6 +242,7 @@ _EFFECT_VALIDATION_POLICY_KEYS = [
     "validation.beta_se_z_relative_tolerance",
     "validation.z_pval_concordance",
     "validation.z_pval_tolerance_log10",
+    "pvalue.se_tail",
     "validation.warn_reject_fraction",
     "validation.max_reject_fraction",
 ]
@@ -694,10 +695,22 @@ def _z_pval_concordance(
     """
     action = pol.get("validation.z_pval_concordance")
     tolerance = pol.get("validation.z_pval_tolerance_log10")
+    tail = int(pol.get("pvalue.se_tail"))
     result = {"action": action, "tolerance_log10": tolerance,
+              "tail": tail,
               "checked": 0, "discordant": 0, "removed": 0, "status": "off"}
 
     if action == "off":
+        return df, result
+
+    if tail != 2:
+        reason = (
+            "Z versus p-value agreement requires two-sided p-values. "
+            "pvalue.se_tail is set to 1, and the source test direction is unspecified."
+        )
+        result.update(status="unsupported_test", reason=reason)
+        qc_info["checks_skipped"].append("z_pval_concordance:unsupported_test")
+        ctx.warn(reason + " This check was skipped.")
         return df, result
 
     if z_col is None or pval_col is None:
