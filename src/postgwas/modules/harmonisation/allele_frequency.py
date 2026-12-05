@@ -95,7 +95,7 @@ from .shared.variant_columns import (
     palindromic_snp_expression,
     read_reference_variant_table,
 )
-from .summary_statistics_io import resolve_duplicate_variants
+from .summary_statistics_io import DEFERRED_DUPLICATE_COLUMN, resolve_duplicate_variants
 from .rejects import SOURCE_INPUT_ROW_COLUMN
 from .strand import (
     POLICY_KEYS as STRAND_POLICY_KEYS,
@@ -271,6 +271,13 @@ def validate_study_allele_frequency(
         projected = df.select([SOURCE_INPUT_ROW_COLUMN] + [
             sample_columns[key + "_col"] for key in ("chr", "pos", "ea", "oa")
         ] + [column] + [name for name in STUDY_SNP_METADATA_COLUMNS if name in df.columns])
+        deferred_rows = (
+            df.filter(pl.col(DEFERRED_DUPLICATE_COLUMN)).select(
+                SOURCE_INPUT_ROW_COLUMN, sample_columns["chr_col"],
+            )
+            if DEFERRED_DUPLICATE_COLUMN in df.columns else None
+        )
+        diagnostic_size = df.height - (deferred_rows.height if deferred_rows is not None else 0)
         if not references:
             raise StudyAlleleFrequencyError("No orientation AF resources were resolved for the study.",
                                             study_decisions=decisions)
@@ -285,14 +292,17 @@ def validate_study_allele_frequency(
         def prepare(job):
             (path, population), chromosomes = job
             warnings = []
+            chromosome_scope = pl.col(sample_columns["chr_col"]).cast(pl.Utf8).is_in(chromosomes)
+            diagnostic_options = (
+                {"diagnostic_exclusions": deferred_rows.filter(chromosome_scope).select(SOURCE_INPUT_ROW_COLUMN)}
+                if deferred_rows is not None else {}
+            )
             try:
                 paired, matches, metadata = prepare_study_reference_matches(
-                    projected.filter(
-                        pl.col(sample_columns["chr_col"]).cast(pl.Utf8).is_in(chromosomes)
-                    ),
+                    projected.filter(chromosome_scope),
                     sample_columns, column, path, population, reference_mapping,
                     pol, warn=warnings.append, diagnostic_require_biallelic=False,
-                    target_study_positions=True, tabix=tabix,
+                    target_study_positions=True, tabix=tabix, **diagnostic_options,
                 )
             except StrandOrientationError as exc:
                 raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
@@ -349,7 +359,7 @@ def validate_study_allele_frequency(
         if initial:
             interpretation, comparison = _compare_frequency_pairs(
                 comparison_pairs, "__study_frequency", "__expected_effect_frequency", pol, emit,
-                accept_direct_eaf=True, study_variant_count=df.height, pair_count=pair_count,
+                accept_direct_eaf=True, study_variant_count=diagnostic_size, pair_count=pair_count,
             )
             reason = comparison["decision_reason"]
             evidence = {
@@ -2817,6 +2827,27 @@ def _resolve_reference_aligned_duplicates(
         step_label=STRAND_STEP_LABEL,
         reference_aligned=True,
     )
+    if DEFERRED_DUPLICATE_COLUMN in retained.columns:
+        # A deferred row can reach this boundary alone if its partner failed
+        # orientation or earlier QC. Record the survivor by original row ID.
+        survivors = (
+            retained.filter(pl.col(DEFERRED_DUPLICATE_COLUMN))
+            .join(
+                report.select("duplicate_input_row"),
+                left_on=SOURCE_INPUT_ROW_COLUMN,
+                right_on="duplicate_input_row",
+                how="anti",
+            )
+            .with_columns(
+                pl.col(SOURCE_INPUT_ROW_COLUMN).alias("duplicate_input_row"),
+                pl.lit("deferred_survivor").alias("duplicate_class"),
+                pl.lit(None, dtype=pl.String).alias("duplicate_conflicting_fields"),
+                pl.lit("kept").alias("duplicate_action"),
+            )
+            .select(report.columns)
+        )
+        report = pl.concat([report, survivors], how="vertical_relaxed").drop(DEFERRED_DUPLICATE_COLUMN)
+        retained = retained.drop(DEFERRED_DUPLICATE_COLUMN)
     report_path = configured_output_path(
         sample_column_dict["output_folder"],
         output_layout["post_orientation_duplicates"],

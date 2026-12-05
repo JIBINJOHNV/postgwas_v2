@@ -1145,6 +1145,9 @@ def _numeric_ranking_expression(df, column):
     return expression.cast(pl.Float64, strict=False)
 
 
+DEFERRED_DUPLICATE_COLUMN = "__postgwas_deferred_duplicate"
+
+
 def _empty_duplicate_report(df):
     """The stable report schema used when no duplicate group exists."""
     return (
@@ -1177,10 +1180,10 @@ def resolve_duplicate_variants(
     normalized allele pair is formed. Original study coordinates and alleles
     are never changed, and no reference-based left-alignment occurs. Thus A/G
     and G/A, as well as equivalent padded indel representations, identify the
-    same physical allele pair. A group that contains both ordered
-    representations is removed in full because effect, Z, and frequency values
-    cannot be reconciled before their semantics and reference orientation are
-    resolved. Among same-orientation rows, non-null values in every available
+    same physical allele pair. Groups with both ordered representations are
+    deferred until reference alignment fixes their effect direction. If allele
+    order still differs after alignment, the group is unsafe. Among
+    same-orientation rows, non-null values in every available
     ``duplicates.consistency_fields`` column must agree. Dataset-stage values
     use exact equality; the reference-aligned pass permits only the configured
     relative floating-point roundoff. Conflicting groups are removed in full.
@@ -1508,6 +1511,8 @@ def resolve_duplicate_variants(
         )
     ], separator=",", ignore_nulls=True)
     conflict_action = str(policies.get("duplicates.conflicting_action"))
+    swapped_orientation = pl.col(swapped_orientation_col)
+    deferred = swapped_orientation & pl.lit(not reference_aligned)
     report = (
         ordered.with_columns([
             (
@@ -1521,8 +1526,11 @@ def resolve_duplicate_variants(
             .then(pl.lit("conflicting"))
             .otherwise(pl.lit("consistent"))
             .alias("duplicate_class"),
-            conflict_fields_expression.alias("duplicate_conflicting_fields"),
-            pl.when(pl.col(swapped_orientation_col))
+            pl.when(~deferred).then(conflict_fields_expression)
+            .alias("duplicate_conflicting_fields"),
+            pl.when(deferred)
+            .then(pl.lit("deferred"))
+            .when(swapped_orientation)
             .then(pl.lit(conflict_action))
             .when(pl.col(conflict_col))
             .then(pl.lit(conflict_action))
@@ -1551,22 +1559,16 @@ def resolve_duplicate_variants(
 
     retained_duplicates, swapped_orientation_removed = reject_rows(
         ordered,
-        pl.col(swapped_orientation_col),
+        swapped_orientation & ~deferred,
         step_label=step_label,
         reason="swapped_orientation_duplicate",
         collector=rejects,
-        detail=(
-            "effect and other allele order differs within the reference-aligned "
-            "allele-pair group"
-            if reference_aligned else
-            "effect and other allele order differs within the normalized "
-            "allele-pair group"
-        ),
+        detail="effect and other allele order differs within the reference-aligned allele-pair group",
     )
 
     retained_duplicates, conflicting_removed = reject_rows(
         retained_duplicates,
-        pl.col(conflict_col),
+        pl.col(conflict_col) & ~deferred,
         step_label=step_label,
         reason="conflicting_duplicate",
         collector=rejects,
@@ -1580,7 +1582,7 @@ def resolve_duplicate_variants(
     )
     retained_duplicates, consistent_removed = reject_rows(
         retained_duplicates,
-        ~pl.col(group_head_col),
+        ~pl.col(group_head_col) & ~deferred,
         step_label=step_label,
         reason="duplicate_variant",
         collector=rejects,
@@ -1616,6 +1618,10 @@ def resolve_duplicate_variants(
             + swapped_orientation_removed
         ),
     }
+    if swapped_orientation_groups and not reference_aligned:
+        statistics["deferred_swapped_orientation_groups"] = swapped_orientation_groups
+        statistics["deferred_swapped_orientation_rows"] = swapped_orientation_rows
+
     if reference_aligned:
         # Presentation evidence only: count mutually exclusive field combinations
         # from the already-established row conflicts; never reclassify a variant.
@@ -2014,30 +2020,25 @@ def read_summary_statistics(
             dup_df.write_csv(dup_file, separator=table_delimiter)
             _emit(logger, "Duplicate assessment saved to %s" % dup_file)
 
-        unsafe_duplicate_groups = (
-            duplicate_statistics["conflicting_groups"]
-            + duplicate_statistics["swapped_orientation_groups"]
-        )
+        if duplicate_statistics.get("deferred_swapped_orientation_groups"):
+            deferred_rows = dup_df.filter(pl.col("duplicate_action") == "deferred")
+            df = df.with_columns(
+                pl.col(SOURCE_INPUT_ROW_COLUMN).is_in(
+                    deferred_rows["duplicate_input_row"]
+                ).alias(DEFERRED_DUPLICATE_COLUMN)
+            )
+            _emit(logger, "Deferred %d swapped-orientation records to chromosome step 04." % deferred_rows.height)
+
+        unsafe_duplicate_groups = duplicate_statistics["conflicting_groups"]
         if (
             unsafe_duplicate_groups
             and policies.get("duplicates.conflicting_action") == "fail_dataset"
         ):
-            categories = []
-            if duplicate_statistics["conflicting_groups"]:
-                categories.append(
-                    "%d conflicting duplicate group(s)"
-                    % duplicate_statistics["conflicting_groups"]
-                )
-            if duplicate_statistics["swapped_orientation_groups"]:
-                categories.append(
-                    "%d swapped-orientation duplicate group(s)"
-                    % duplicate_statistics["swapped_orientation_groups"]
-                )
             raise ValueError(
-                "%s were found. Their rows were recorded with distinct duplicate "
-                "reasons in %s and the dataset stopped because "
+                "%d conflicting duplicate group(s) were found. Their rows were "
+                "recorded in %s and the dataset stopped because "
                 "duplicates.conflicting_action is 'fail_dataset'."
-                % (" and ".join(categories), dup_file)
+                % (unsafe_duplicate_groups, dup_file)
             )
 
         _emit(logger, "Removed %d duplicate variants" % removed_duplicates_count)
@@ -2123,7 +2124,11 @@ def read_summary_statistics(
                 warn=True,
             )
 
-        if rejects is None and SOURCE_INPUT_ROW_COLUMN in df.columns:
+        if (
+            rejects is None
+            and DEFERRED_DUPLICATE_COLUMN not in df.columns
+            and SOURCE_INPUT_ROW_COLUMN in df.columns
+        ):
             # Provenance is disabled and no external collector was supplied,
             # so do not carry an unused internal column through every
             # chromosome file and scientific transformation.

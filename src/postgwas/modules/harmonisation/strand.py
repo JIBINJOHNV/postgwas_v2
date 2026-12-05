@@ -548,7 +548,7 @@ def unpack_prepared_reference_matches(df, row_column):
 def prepare_study_reference_matches(
     df, columns, frequency_column, reference_file, population_column,
     reference_mapping, policies, *, warn=None, diagnostic_require_biallelic=True,
-    target_study_positions=False, tabix=None,
+    target_study_positions=False, tabix=None, diagnostic_exclusions=None,
 ):
     """Align reference AF to original study EA without transforming study data.
 
@@ -616,8 +616,14 @@ def prepare_study_reference_matches(
         reference_file, population_column, reference_mapping, columns, policies,
     ):
         raise StrandOrientationError("Strand reference changed during preparation; restart the run.")
+    diagnostic_candidates = candidates
+    diagnostic_rows = df.height
+    if diagnostic_exclusions is not None:
+        diagnostic_candidates = candidates.join(diagnostic_exclusions, on=row_col, how="anti")
+        diagnostic_rows -= diagnostic_exclusions.height
     diagnostic_statistics = _frequency_diagnostic_statistics(
-        candidates, row_col, df.height, require_biallelic=diagnostic_require_biallelic,
+        diagnostic_candidates, row_col, diagnostic_rows,
+        require_biallelic=diagnostic_require_biallelic,
     )
     packed = candidates.group_by(row_col).agg(
         pl.struct(list(_MATCH_COLUMNS)).alias(PREPARED_MATCHES_COLUMN)
@@ -627,7 +633,7 @@ def prepare_study_reference_matches(
         pl.col(PREPARED_MATCHES_COLUMN).fill_null([])
     )
     return (
-        (_study_reference_frequency_pairs(candidates, row_col, candidate_frequency_column,
+        (_study_reference_frequency_pairs(diagnostic_candidates, row_col, candidate_frequency_column,
              require_biallelic=diagnostic_require_biallelic)
          if frequency_column is not None else pl.DataFrame()),
         packed, {"contract": contract, "duplicate_statistics": duplicates, "reference_read": reference_read,

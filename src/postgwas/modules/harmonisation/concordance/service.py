@@ -932,6 +932,7 @@ def _compare_staged_partitions(
     external_eaf_mapping,
     external_eaf_build: str,
     log: PipelineLogger,
+    post_duplicate_report: tuple[Path, str, str] | None = None,
     zero_p_context: dict[str, Any] | None = None,
 ) -> ConcordanceAnalysis:
     partitions = retained_chromosome_scope(
@@ -961,6 +962,22 @@ def _compare_staged_partitions(
             _read_partition(duplicate_path, partition)
             if duplicate_path is not None else None
         )
+        post_actions = None
+        if duplicate_frame is not None and "deferred" in duplicate_frame["duplicate_action"]:
+            if post_duplicate_report is None:
+                raise ConcordanceValidationError("No output layout for post-orientation duplicate decisions.")
+            root, pattern, separator = post_duplicate_report
+            path = configured_output_path(
+                root, pattern,
+                dataset_id=row.dataset_id, chromosome=partition,
+            )
+            if not path.is_file():
+                raise ConcordanceValidationError(f"Missing post-orientation duplicate report: {path}")
+            post_actions = pl.read_csv(
+                path, separator=separator,
+                columns=["duplicate_input_row", "duplicate_action"],
+                schema_overrides={"duplicate_input_row": pl.UInt64, "duplicate_action": pl.String},
+            )
         strand_action_frame = (
             _read_partition(strand_action_path, partition)
             if strand_action_path is not None else None
@@ -1000,6 +1017,7 @@ def _compare_staged_partitions(
             external_eaf_frame=external_eaf_frame,
             external_eaf_mapping=external_eaf_mapping,
             duplicate_report_frame=duplicate_frame,
+            post_orientation_duplicate_actions=post_actions,
             strand_action_frame=strand_action_frame,
             zero_p_context=zero_p_context,
         )
@@ -1854,6 +1872,9 @@ def run_concordance_validation(
             input_path=input_path,
             vcf_path=vcf_path_staged,
             duplicate_path=duplicate_path,
+            post_duplicate_report=(
+                base, output_layout["post_orientation_duplicates"], vcf_config["table_delimiter"],
+            ),
             external_eaf_path=external_eaf_path,
             strand_action_path=strand_action_path,
             workspace=workspace,

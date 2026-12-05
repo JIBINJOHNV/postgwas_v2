@@ -91,6 +91,7 @@ from postgwas.modules.harmonisation.rejects import (
     REASONS,
 )
 from postgwas.modules.harmonisation.summary_statistics_io import (
+    DEFERRED_DUPLICATE_COLUMN,
     finalise_field_completeness_report,
     read_summary_statistics,
     inspect_summary_statistics_file,
@@ -3204,11 +3205,30 @@ def _prepare_dataset_for_chromosome_processing(
             marker="WARNING",
         )
 
+    # Preserve the independent evidence used before chromosome orientation.
+    # Neither representation of a deferred group has yet been confirmed.
+    study_evidence = df
+    if DEFERRED_DUPLICATE_COLUMN in df.columns:
+        study_evidence = df.filter(~pl.col(DEFERRED_DUPLICATE_COLUMN))
+        logger.info(
+            "Excluded %d deferred duplicate records from study-wide inference; "
+            "they remain available for chromosome orientation."
+            % (df.height - study_evidence.height)
+        )
+        if study_evidence.is_empty():
+            error = PipelineError(
+                "Study-wide inference has no independent variants: every remaining "
+                "record is in a swapped-allele duplicate group. Supply an input "
+                "with unambiguous records for study-wide inference."
+            )
+            report_failure(logger, error, {}, policies=policies)
+            raise error
+
     # ------------------------------------------------------------------
     # 05/08  infer_genome_build
     # ------------------------------------------------------------------
     genome_build_info = infer_genome_build(
-        df,
+        study_evidence,
         build_reference_files,
         build_check_colmap,
         sample_column_dict,
@@ -3270,7 +3290,7 @@ def _prepare_dataset_for_chromosome_processing(
     # ------------------------------------------------------------------
     try:
         study_decisions = resolve_study_properties(
-            df,
+            study_evidence,
             sample_column_dict,
             policies=policies,
             logger=logger,
@@ -3286,6 +3306,13 @@ def _prepare_dataset_for_chromosome_processing(
             build_reference_files=build_reference_files, policies=policies,
         )
         raise
+    info_column = optional_text(sample_column_dict.get("imp_info_col"))
+    internal_info_evidence = (
+        study_evidence.select(info_column)
+        if sample_column_dict.get("info_source") == "internal" and info_column in study_evidence.columns
+        else None
+    )
+    del study_evidence
     study_decisions.update(strand_decision)
     input_pvalue_counts = input_pvalue_evidence.get(study_decisions.get("pvalue_type"))
     if input_pvalue_counts is not None:
@@ -3548,7 +3575,7 @@ def _prepare_dataset_for_chromosome_processing(
         info_score_decision = None
         if sample_column_dict.get("info_source") in ("internal", "fixed_cli"):
             info_score_decision = resolve_dataset_info_score_type(
-                df=df,
+                df=internal_info_evidence if internal_info_evidence is not None else df,
                 sample_column_dict=sample_column_dict,
                 resource_maps=resource_maps,
                 chromosomes=observed_chromosomes,
@@ -3574,7 +3601,7 @@ def _prepare_dataset_for_chromosome_processing(
         chr_file_by_chrom = chromosome_partitions.paths
         partition_rows = chromosome_partitions.rows
         ready_variants = df.height
-        del source_snapshot
+        del source_snapshot, internal_info_evidence
         del df
         ctx.info(
             "Wrote %d typed Parquet chromosome work file%s: %s"

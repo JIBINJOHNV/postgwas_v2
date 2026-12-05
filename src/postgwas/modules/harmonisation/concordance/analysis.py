@@ -564,6 +564,7 @@ def _attach_external_eaf_to_matches(
 def _apply_duplicate_report(
     input_table: pl.DataFrame,
     duplicate_report: pl.DataFrame,
+    post_orientation_actions: pl.DataFrame | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Apply harmonisation's recorded duplicate decisions to concordance input."""
     valid_report = duplicate_report.filter(pl.col("valid_input_variant"))
@@ -575,10 +576,9 @@ def _apply_duplicate_report(
 
     # These labels are the complete schema-validated duplicate protocol:
     # consistent groups have one kept row and removed alternatives; conflicting
-    # and swapped-orientation groups have no kept row and carry the configured
-    # dataset action.
+    # groups carry the configured dataset action. Swapped groups can be deferred.
     actions = {value for value in valid_report["duplicate_action"].unique() if value}
-    unknown_actions = actions - {"kept", "removed", "remove_all", "fail_dataset"}
+    unknown_actions = actions - {"kept", "removed", "remove_all", "fail_dataset", "deferred"}
     if unknown_actions or valid_report["duplicate_action"].null_count():
         raise ValueError(
             "The harmonisation duplicate report contains missing or unrecognized "
@@ -586,6 +586,9 @@ def _apply_duplicate_report(
         )
 
     report_rows = valid_report.select("duplicate_input_row")
+    resolved_rows = valid_report.filter(pl.col("duplicate_action") != "deferred").select(
+        "duplicate_input_row"
+    )
     if (
         valid_report["duplicate_input_row"].null_count()
         or valid_report["duplicate_input_row"].n_unique() != valid_report.height
@@ -612,6 +615,7 @@ def _apply_duplicate_report(
         )
         | (
             ~pl.col("_actions").list.contains("kept")
+            & (pl.col("_actions") != pl.lit(["deferred"]))
             & (
                 pl.col("_actions").list.set_difference(
                     pl.lit(["remove_all", "fail_dataset"])
@@ -665,7 +669,7 @@ def _apply_duplicate_report(
 
     duplicate_input = (
         input_table.join(
-            report_rows, left_on="input_row", right_on="duplicate_input_row",
+            resolved_rows, left_on="input_row", right_on="duplicate_input_row",
             how="inner",
         )
         .join(selected.select("input_row"), on="input_row", how="anti")
@@ -675,6 +679,42 @@ def _apply_duplicate_report(
         report_rows, left_on="input_row", right_on="duplicate_input_row", how="anti",
     )
     retained = pl.concat([nonduplicates, selected], how="diagonal_relaxed").sort("input_row")
+    if "deferred" in actions:
+        if post_orientation_actions is None:
+            raise ValueError(
+                "Deferred duplicate records require the chromosome post-orientation duplicate report."
+            )
+        final_ids = post_orientation_actions["duplicate_input_row"]
+        final_actions = post_orientation_actions["duplicate_action"]
+        if (
+            final_ids.null_count()
+            or final_ids.n_unique() != post_orientation_actions.height
+            or final_actions.null_count()
+            or set(final_actions.unique()) - {"kept", "removed", "remove_all", "fail_dataset"}
+        ):
+            raise ValueError("Invalid row IDs or actions in the post-orientation duplicate report.")
+        final = post_orientation_actions.select(
+            pl.col("duplicate_input_row").cast(input_table.schema["input_row"]).alias("input_row"),
+            "duplicate_action",
+        )
+        deferred_rows = input_table.join(
+            valid_report.filter(pl.col("duplicate_action") == "deferred").select("duplicate_input_row"),
+            left_on="input_row", right_on="duplicate_input_row", how="semi",
+        )
+        candidates = pl.concat([retained, deferred_rows], how="vertical_relaxed")
+        decisions = candidates.join(final, on="input_row", how="left", validate="1:1", coalesce=True)
+        keep = pl.col("duplicate_action").eq("kept").fill_null(False) | (
+            pl.col("duplicate_action").is_null()
+            & ~pl.col("input_row").is_in(deferred_rows["input_row"])
+        )
+        displaced = decisions.filter(~keep).with_columns(
+            pl.when(pl.col("duplicate_action").is_null())
+            .then(pl.lit("deferred_variant_not_retained"))
+            .otherwise(pl.lit("duplicate_input_variant"))
+            .alias("not_retained_reason")
+        ).drop("duplicate_action")
+        duplicate_input = pl.concat([duplicate_input, displaced], how="vertical_relaxed")
+        retained = decisions.filter(keep).drop("duplicate_action").sort("input_row")
     return retained, duplicate_input
 
 
@@ -1575,6 +1615,7 @@ def compare_input_partition(
     external_eaf_frame: pl.DataFrame | None = None,
     external_eaf_mapping=None,
     duplicate_report_frame: pl.DataFrame | None = None,
+    post_orientation_duplicate_actions: pl.DataFrame | None = None,
     strand_action_frame: pl.DataFrame | None = None,
     zero_p_context: dict | None = None,
 ) -> ConcordancePartition:
@@ -1616,7 +1657,7 @@ def compare_input_partition(
             settings=settings, policies=policies, zero_p_context=zero_p_context,
         )
         input_unique, duplicate_input = _apply_duplicate_report(
-            input_eligible, prepared_report,
+            input_eligible, prepared_report, post_orientation_duplicate_actions,
         )
     else:
         input_unique = input_eligible.unique(
@@ -1999,6 +2040,7 @@ def compare_input_to_vcf(
     external_eaf_frame: pl.DataFrame | None = None,
     external_eaf_mapping=None,
     duplicate_report_frame: pl.DataFrame | None = None,
+    post_orientation_duplicate_actions: pl.DataFrame | None = None,
     strand_action_frame: pl.DataFrame | None = None,
     zero_p_context: dict | None = None,
 ) -> ConcordanceAnalysis:
@@ -2012,6 +2054,7 @@ def compare_input_to_vcf(
         external_eaf_frame=external_eaf_frame,
         external_eaf_mapping=external_eaf_mapping,
         duplicate_report_frame=duplicate_report_frame,
+        post_orientation_duplicate_actions=post_orientation_duplicate_actions,
         strand_action_frame=strand_action_frame,
         zero_p_context=zero_p_context,
     )

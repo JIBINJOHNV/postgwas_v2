@@ -2156,9 +2156,9 @@ policies:
           any other field finds fewer duplicates, while removing one finds more.
         Example: with the default [chr, pos, ea, oa], 1:1000 A/G and 1:1000 A/T are different
           variants and both continue. Rows 1:1000 A/G and 1:1000 G/A share the normalized A/G
-          pair, are reported as a swapped_orientation duplicate group, and are both removed.
+          pair, are reported as a swapped_orientation group, and both reach reference orientation.
           Likewise 1:1000 ATT/AT and 1:1000 A/AT reduce to the same unordered A/AT pair but use
-          opposite effect-allele orders, so both are removed rather than selecting one result.
+          opposite effect-allele orders, so both are deferred for reference orientation.
         Note: every field must resolve to a distinct input column. A missing or ambiguous mapping is
           an actionable configuration error; duplicate checking is never silently skipped. An
           unordered pair is used only when both ea and oa participate in the configured key. Minimal
@@ -2346,24 +2346,18 @@ policies:
     conflicting_action:
       default: remove_all
       help: |-
-        What it does: Controls the dataset outcome when non-empty values in one or more
-          duplicates.consistency_fields disagree within a same-orientation duplicate group, or
-          when a normalized allele-pair group contains both effect/other-allele orders.
-        When it applies: dataset step 03 or the chromosome step-04 post-orientation pass, after the
-          conflicting rows and their evidence have been written to the duplicate and rejected-variant
-          reports.
+        What it does: Applies when non-empty consistency fields disagree within a same-orientation
+          duplicate group or when allele orders still differ after reference alignment.
+        When it applies: dataset step 03 for same-orientation groups, or chromosome step 04 after
+          reference orientation and effect-frequency alignment. The early report records both
+          allele orders as deferred without applying this action.
         Values:
-          remove_all - reject every row and continue. Same-orientation scientific conflicts use
-            conflicting_duplicate; opposite allele orders use swapped_orientation_duplicate.
+          remove_all - reject every row and continue. Scientific conflicts use conflicting_duplicate;
+            a group with opposite orders still present after alignment uses swapped_orientation_duplicate.
           fail_dataset - write the reports, then stop the dataset with an actionable error.
-        Example: two 1:1000 A/G rows with beta 0.1 and 0.2 are both rejected under remove_all; under
-          fail_dataset they are recorded in the same way and the dataset then stops. A/G plus G/A
-          rows receive the same configured action but retain their separate swapped-orientation class.
-        Note: there is intentionally no option to keep the lowest p-value, first row or last row from
-          an unsafe group. At the early pass, effect type, effect direction and frequency semantics
-          are not yet resolved, so PostGWAS does not guess how to reconcile swapped-orientation
-          values. At the post-orientation pass, disagreement between already ALT-aligned statistics
-          remains a true scientific conflict and every row is removed.
+        Example: A/G and G/A rows reach orientation together. If the aligned BETA values agree
+          and all other consistency checks pass, one row is retained by duplicates.selection_order.
+          If the aligned BETA values differ, the requested conflict action applies.
       origin: summary_statistics_io.py:read_summary_statistics
       recommendation: null
       type: enum

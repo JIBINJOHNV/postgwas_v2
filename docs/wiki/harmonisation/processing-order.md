@@ -337,8 +337,8 @@ These eight steps run once on the complete study.
      normalized unordered allele pair; shared trailing and leading VCF padding
      is removed only in private key columns, while original coordinates and
      alleles remain unchanged and no reference-based left-alignment is done;
-     removes and separately reports groups containing both effect/other-allele
-     orders; and applies the configured deterministic quality ranking,
+     records groups containing both effect/other-allele orders as deferred
+     until step 04 and applies the configured deterministic quality ranking,
      including the resulting scalar INFO, only to scientifically consistent
      same-orientation duplicates.
 

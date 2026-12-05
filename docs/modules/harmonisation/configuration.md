@@ -1230,15 +1230,20 @@ representation normalization performed by
 [`bcftools norm`](https://samtools.github.io/bcftools/bcftools#norm). It is
 deliberately narrower than reference-backed left-alignment.
 
-A normalized group containing both EA/OA orders is classified as
-`swapped_orientation`, counted separately, and removed in full with rejection
-reason `swapped_orientation_duplicate`. PostGWAS does not reconcile such rows
-at this early stage: BETA or odds ratio, signed Z, and EAF are tied to the
-reported effect allele, while effect type, frequency semantics, strand, and
-reference orientation have not yet been resolved. Even numerically equal
-swapped rows are therefore unsafe to collapse. `duplicates.conflicting_action`
-controls whether processing continues after removal (default) or the dataset
-stops after both reports are written.
+A normalized group containing both EA/OA orders is reported as
+`swapped_orientation` with action `deferred`. All rows proceed to chromosome
+step 04. Effect, signed Z, and effect frequency can be compared once the
+reference fixes the effect allele. Deferred rows do not contribute to build,
+study-statistic, study EAF alignment, or internal INFO inference. If no
+independent variants remain for study-wide inference, the dataset stops with
+an actionable error. Deferred rows still receive ordinary row-level
+validation and frequency coverage checks.
+
+The chromosome duplicate report records the final decision using original
+input row IDs, including an oriented row whose partner failed earlier QC.
+Concordance uses those decisions to select the source row. Once aligned,
+compatible duplicates retain one representative. Conflicts follow
+`duplicates.conflicting_action`.
 
 For every same-orientation duplicate group, PostGWAS compares the non-empty
 columns selected by `duplicates.consistency_fields`. If those scientific values
