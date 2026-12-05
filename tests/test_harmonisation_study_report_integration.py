@@ -4,6 +4,8 @@ from pathlib import Path
 import json
 import math
 import os
+import shutil
+import subprocess
 import time
 from types import SimpleNamespace
 
@@ -25,6 +27,167 @@ from postgwas.modules.harmonisation.study_properties import (
 from postgwas.modules.harmonisation.html_report import render_dataset_report
 from postgwas.modules.harmonisation.study_reporting import render_study_decisions
 from postgwas.modules.harmonisation.study_z_p_qc import assess_study_z_p
+
+
+@pytest.mark.skipif(not shutil.which("tabix") or not shutil.which("bgzip"), reason="Tabix and BGZF are required")
+def test_orientation_reference_index_and_stream_retain_all_alleles(tmp_path):
+    from postgwas.modules.harmonisation.orientation_reference import read_study_orientation_reference
+
+    source = tmp_path / "panel.tsv.gz"
+    with source.open("wb") as handle:
+        subprocess.run(
+            ["bgzip", "-c"], stdout=handle, check=True, text=True,
+            input="CHR\tPOS\tREF\tALT\tEUR\n1\t10\tC\tA\t0.03\n"
+                  "1\t10\tC\tG\t0.12\n1\t20\tA\tG\t0.2\n",
+        )
+    subprocess.run(["tabix", "-s", "1", "-b", "2", "-e", "2", "-S", "1", str(source)], check=True)
+    mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    coordinates = pl.DataFrame({"CHR": ["1", "1"], "POS": [10, 30]})
+    settings = default_policies().with_overrides({
+        "strand.reference_batch_rows": 1, "strand.reference_index_max_positions": 100,
+    })
+
+    indexed, index_read = read_study_orientation_reference(
+        source, mapping, "EUR", coordinates, settings, tabix=shutil.which("tabix"),
+    )
+    scanned, stream_read = read_study_orientation_reference(source, mapping, "EUR", coordinates, settings)
+    assert index_read["method"] == "indexed" and stream_read["method"] == "sequential"
+    assert index_read["rows_read"] == 2 and stream_read["rows_read"] == 3
+    assert indexed.to_dicts() == scanned.to_dicts() == [
+        {"CHR": "1", "POS": 10, "REF": "C", "ALT": "A", "EUR": .03},
+        {"CHR": "1", "POS": 10, "REF": "C", "ALT": "G", "EUR": .12},
+    ]
+    absent, absent_read = read_study_orientation_reference(
+        source, mapping, "EUR", coordinates.filter(pl.col("POS") == 30),
+        settings, tabix=shutil.which("tabix"),
+    )
+    assert absent.is_empty() and absent_read["method"] == "indexed"
+
+
+def test_default_orientation_scan_checks_out_of_range_af_beyond_study_positions(tmp_path):
+    from postgwas.modules.harmonisation.orientation_reference import read_study_orientation_reference
+
+    source = tmp_path / "panel.tsv"
+    source.write_text("CHR\tPOS\tREF\tALT\tEUR\n1\t10\tA\tG\t0.2\n1\t20\tT\tG\t1.2\n")
+    mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    coordinates = pl.DataFrame({"CHR": ["1"], "POS": [10]})
+    with pytest.raises(ValueError, match="outside 0 to 1"):
+        read_study_orientation_reference(source, mapping, "EUR", coordinates, default_policies())
+
+
+def test_native_eaf_preparation_pools_non_palindromic_pairs_across_chromosomes(tmp_path):
+    from postgwas.modules.harmonisation.allele_frequency import validate_study_allele_frequency
+
+    resources = {}
+    for chromosome, frequencies in (("1", [.2, .6, .8]), ("2", [.4])):
+        panel = tmp_path / f"panel{chromosome}.tsv"
+        panel.write_text(
+            "CHR\tPOS\tREF\tALT\tEUR\n" + "".join(
+                f"{chromosome}\t{position}\tG\tA\t{frequency}\n"
+                for position, frequency in enumerate(frequencies, 1)
+            )
+        )
+        resources[chromosome] = {"default_eaf_file": panel, "default_eaf_reference_column": "EUR"}
+    mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    columns = {"chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA", "eaf_col": "EAF"}
+    study = pl.DataFrame({"CHR": ["1", "1", "1", "2"], "POS": [1, 2, 3, 1],
+                          "EA": ["A"] * 4, "OA": ["G"] * 4, "EAF": [.2, .6, .8, .4]}
+                         ).with_row_index(SOURCE_INPUT_ROW_COLUMN)
+    settings = default_policies().with_overrides({
+        "execution.total_cpu_budget": 4, "execution.threads_per_chromosome": 2,
+        "execution.memory_budget_gb": 16, "execution.memory_gb_per_chromosome": 2,
+        "eaf.non_effect_frequency_min_overlap": 4,
+    })
+    decisions, prepared = validate_study_allele_frequency(
+        study, columns, {"eaf_column": "EAF", "eaf_is_maf": False}, resources, mapping,
+        policies=settings,
+    )
+    assert decisions["eaf_reference_preparation"]["workers"] == 2
+    assert len(decisions["eaf_reference_preparation"]["reads"]) == 2
+    assert decisions["eaf_alignment"]["comparable_variants"] == 4
+    assert decisions["eaf_alignment"]["declared_eaf_correlation"] == pytest.approx(1)
+    assert decisions["eaf_alignment"]["decision"] == "effect_allele_frequency"
+    assert prepared.select(study.columns).equals(study)
+
+
+@pytest.mark.parametrize(("frequencies", "minimum", "expected"), [
+    ([.9, .2, .8], 1000, "inconclusive"),
+    ([.9, .2, .8], 2, "non_effect_allele_frequency"),
+    ([.1, .8, .2], 2, "effect_allele_frequency"),
+])
+def test_native_eaf_preflight_gates_palindrome_and_reuses_reference(
+    tmp_path, monkeypatch, frequencies, minimum, expected,
+):
+    from postgwas.modules.harmonisation import strand
+    from postgwas.modules.harmonisation.allele_frequency import (
+        StudyAlleleFrequencyError, validate_study_allele_frequency,
+    )
+
+    reference = tmp_path / "panel.tsv"
+    reference.write_text(
+        "CHR\tPOS\tREF\tALT\tEUR\n1\t10\tG\tA\t0.1\n"
+        "1\t20\tC\tT\t0.2\n1\t30\tT\tA\t0.2\n",
+        encoding="utf-8",
+    )
+    mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    study_columns = {
+        "chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+        "eaf_col": "EAF", "beta_or_col": "BETA", "imp_z_col": "Z",
+    }
+    study = pl.DataFrame({
+        "CHR": ["1"] * 3, "POS": [10, 20, 30], "EA": ["A", "C", "A"],
+        "OA": ["G", "T", "T"], "EAF": frequencies,
+        "BETA": [0.2, -0.1, 0.3], "Z": [2.0, -1.0, 3.0],
+    }).with_row_index(SOURCE_INPUT_ROW_COLUMN)
+    settings = default_policies().with_overrides({"eaf.non_effect_frequency_min_overlap": minimum})
+
+    def preflight():
+        return validate_study_allele_frequency(
+            study, study_columns,
+            {"strand": "mixed", "eaf_column": "EAF", "eaf_is_maf": False, "effect_type": "beta"},
+            {"1": {"default_eaf_file": reference, "default_eaf_reference_column": "EUR"}},
+            mapping, policies=settings,
+        )
+
+    if expected == "non_effect_allele_frequency":
+        with pytest.raises(StudyAlleleFrequencyError, match="correct the sample-sheet mapping") as caught:
+            preflight()
+        assert caught.value.study_decisions["eaf_alignment"]["decision"] == expected
+        report = render_study_decisions(caught.value.study_decisions)
+        assert report.count("Other allele frequency supported") == 2
+        return
+
+    decisions, prepared = preflight()
+    assert decisions["eaf_alignment"]["decision"] == expected
+    assert decisions["eaf_alignment"]["comparable_variants"] == 2
+    assert decisions["eaf_prepared_references"]["1"]["reference_read"]["method"] == "sequential"
+
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("Chromosome step 4 reread the prepared orientation table")
+
+    monkeypatch.setattr(strand, "_load_reference", unexpected_read)
+    output, qc, _ = strand.harmonise_strand_orientation(
+        "1", prepared, study_columns, reference, "EUR", mapping, study_decision=decisions, policies=settings,
+    )
+    report = render_study_decisions(decisions)
+    assert report.count("Study EAF alignment") == 2
+    compact = " ".join(report.split())
+    if expected == "inconclusive":
+        assert decisions["eaf_alignment"]["declared_eaf_correlation"] == pytest.approx(-1)
+        assert output["POS"].to_list() == [10, 20]
+        assert qc["palindromic_orientation_unavailable"] == 1
+        assert compact.count("EAF cannot resolve A/T or C/G SNPs") == 2
+    else:
+        from postgwas.modules.harmonisation.qc_reporting import summarise_strand_orientation
+
+        palindrome = output.filter(pl.col("POS") == 30)
+        assert palindrome["BETA"].item() == .3 and palindrome["Z"].item() == 3.0
+        assert compact.count("EAF eligible for A/T or C/G orientation") == 2
+        summary = summarise_strand_orientation({
+            "completed": ["1"],
+            "chromosome_summaries": {"1": {"stage_qc": {"eaf_qc": {"strand_orientation": qc}}}},
+        })
+        assert summary["palindromic_resolution_counts"] == {"internal_eaf": 1}
 
 
 def test_early_property_failure_retains_completed_decision_evidence():
@@ -64,7 +227,14 @@ def _prepare(tmp_path, monkeypatch, *, fail_frequency=False, failure_stage=None,
     if automatic_inference:
         mapping.pop("declared_effect_type")
         mapping.pop("declared_pvalue_type")
-    resource_maps = {"1": {"default_eaf_file": str(tmp_path / "unused.tsv"),
+    orientation_reference = tmp_path / "orientation.tsv"
+    orientation_reference.write_text(
+        "CHR\tPOS\tREF\tALT\tEUR\n" + "".join(
+            f"1\t{position}\tA\tG\t{frequency}\n"
+            for position, frequency in zip((10, 20, 30, 40), (.1, .2, .7, .8))
+        ), encoding="utf-8",
+    )
+    resource_maps = {"1": {"default_eaf_file": str(orientation_reference),
         "default_eaf_reference_column": "EUR", "user_eaf_file": None,
         "user_info_file": None}}
     summary = dict.fromkeys(("unique_resource_files_checked", "indexed_vcfs_checked",
@@ -137,7 +307,8 @@ def _prepare(tmp_path, monkeypatch, *, fail_frequency=False, failure_stage=None,
             vcf_config=module.vcf_processing.model_dump(), user_eaf_file=None,
             user_eaf_column=None, user_info_file=None, user_info_column=None,
             default_eaf_reference_column="EUR", default_comparison_af_column="EUR",
-            build_reference_files={}, build_check_colmap={}, default_eaf_colmap={},
+            build_reference_files={}, build_check_colmap={},
+            default_eaf_colmap={"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"},
             external_eaf_colmap={}, external_info_colmap={},
             external_reference_staging=module.external_reference_staging.model_dump(),
             policies=default_policies(), logger=logger, input_line_count=4,
@@ -161,8 +332,8 @@ def test_resolved_report_and_manifest_evidence_follow_real_af_decision(tmp_path,
     assert partition["AF"].to_list() == [.1, .2, .7, .8]
     assert partition["BETA"].to_list() == [-.1, .1, .2, -.2]
     log = next((tmp_path / "logs").glob("*dataset.log")).read_text()
-    assert log.index("Study-wide decisions and evidence") < log.index("Study AF accepted as declared EAF")
-    assert log.index("Study AF accepted as declared EAF") < log.index("Declared study EAF retained")
+    assert log.index("Study-wide decisions and evidence") < log.index("Study EAF alignment")
+    assert "Declared study EAF retained" in log
     assert log.index("Selected build") < log.index("Prepare chromosome files")
     assert log.index("Imputation-quality score") < log.index("typed Parquet chromosome work")
     assert screen.count("Selected build") == 1

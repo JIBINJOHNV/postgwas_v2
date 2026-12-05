@@ -1,5 +1,6 @@
 """Publish grouped scientific provenance and validated counts in final VCFs."""
 
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -192,10 +193,12 @@ def finalise_vcf_headers(
                 [bcftools, "view", "--no-version", "-h", staged],
                 "Checking the final grouped VCF header", logger=logger,
             )
+            index_content = sha256(staged_index.read_bytes()).digest()
             if (
                 observed.rstrip("\n") != grouped.rstrip("\n")
-                or count_indexed_vcf_records(staged, bcftools, logger=logger)
+                or count_indexed_vcf_records(staged, bcftools, logger=logger, freshly_generated=True)
                 != counts[build]["records"]
+                or sha256(staged_index.read_bytes()).digest() != index_content
             ):
                 raise ValueError(f"Staged {build} VCF failed header or record count validation.")
             pairs.extend([(staged, path), (staged_index, index)])

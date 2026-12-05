@@ -769,7 +769,49 @@ def chromosome_duplicate_summary_fields(qc):
 
 
 def _frequency_fields(decisions, policies, resources):
-    return frequency_summary_fields(decisions, policies=policies, resources=resources)
+    fields = frequency_summary_fields(decisions, policies=policies, resources=resources)
+    alignment = decisions.get("eaf_alignment")
+    if alignment is not None:
+        kind, verdict = _eaf_alignment_verdict(alignment)
+        fields.append((kind, "Study EAF alignment", verdict))
+    return fields
+
+
+def _eaf_alignment_verdict(alignment):
+    decision = alignment["decision"]
+    if decision == "effect_allele_frequency":
+        return "success", "Supported · EAF eligible for A/T or C/G orientation"
+    if decision == "non_effect_allele_frequency":
+        return "error", "Other allele frequency supported · correct the study frequency mapping"
+    reason = alignment["decision_reason"].replace("_", " ")
+    if decision == "skipped":
+        return "info", f"Skipped ({reason}) · EAF cannot resolve A/T or C/G SNPs"
+    if alignment["decision_reason"] == "insufficient_overlap":
+        reason = "%s comparable SNPs, minimum %s" % (
+            format_count(alignment["comparable_variants"]),
+            format_count(alignment["minimum_overlap"]),
+        )
+    return "warning", f"Inconclusive ({reason}) · EAF cannot resolve A/T or C/G SNPs"
+
+
+def _eaf_alignment_fields(alignment):
+    fields = [
+        ("info", "Study frequency column", alignment.get("column") or "Unavailable"),
+        ("info", "Orientation panel", " · ".join(filter(None, (
+            alignment.get("panel"), ", ".join(alignment.get("populations", ())),
+        ))) or "Unavailable"),
+        ("count", "Comparable non-palindromic SNPs", format_count(alignment.get("comparable_variants"))),
+        ("count", "Minimum comparable SNPs", format_count(alignment.get("minimum_overlap"))),
+    ]
+    for label, prefix in (("Reported EAF vs reference", "declared"), ("1 − reported EAF vs reference", "inverted")):
+        correlation = alignment.get(f"{prefix}_eaf_correlation")
+        difference = alignment.get(f"{prefix}_eaf_mean_absolute_error")
+        metrics = ("Unavailable" if correlation is None or difference is None else
+                   f"r = {format_number(correlation)} · mean absolute difference {format_number(100 * difference)} pp")
+        fields.append(("info", label, metrics))
+    kind, value = _eaf_alignment_verdict(alignment)
+    fields.append((kind, "Decision", value))
+    return fields
 
 
 def _info_fields(decisions):
@@ -962,6 +1004,10 @@ def render_study_decisions(
     for kind, title, fields in sections:
         if only is None or title in only:
             lines.extend(screen_summary_card(kind, title, fields))
+            if title == "Allele frequency" and decisions.get("eaf_alignment") is not None:
+                lines.extend(screen_summary_card(
+                    "genetic", "Study EAF alignment", _eaf_alignment_fields(decisions["eaf_alignment"]),
+                ))
     if failure:
         lines.extend(screen_summary_card("error", "Dataset stopped", [("error", "Reason", str(failure))]))
     return "\n".join(lines)

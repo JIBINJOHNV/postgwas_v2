@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 from postgwas.config import load_configuration
+from postgwas.core import vcf as vcf_io
 from postgwas.modules.harmonisation import vcf_finalisation
 from postgwas.modules.harmonisation.vcf_processing import _render_provenance_headers
 from postgwas.modules.qc_summary.service import run_qc_assessment
@@ -85,6 +86,15 @@ def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_in
         assert all(path.read_bytes() == data for path, data in snapshots.items())
         return
 
+    validate = vcf_io.validate_once
+
+    def validate_existing_inputs(paths, contract, operation, **kwargs):
+        paths = tuple(paths)
+        if contract.get("arguments") == ("index", "-n") and Path(paths[0]).parent != tmp_path:
+            pytest.fail("A newly generated staged VCF was sent through input-validation reuse")
+        return validate(paths, contract, operation, **kwargs)
+
+    monkeypatch.setattr(vcf_io, "validate_once", validate_existing_inputs)
     final = vcf_finalisation.finalise_vcf_headers(**arguments)
     assert final == {
         "GRCh37": {"records": 2, "snvs": 2, "chromosomes": 1, "indels": 0, "other": 0},

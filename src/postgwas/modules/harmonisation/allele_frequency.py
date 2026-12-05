@@ -56,6 +56,7 @@ defaults"; ``eaf.degenerate`` defaults to ``reject`` as documented there.
 
 import math
 import os
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -66,10 +67,11 @@ import polars as pl
 
 from postgwas.core.paths import configured_output_path
 from postgwas.core.errors import MissingRequiredArgumentsError
+from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.core.required_arguments import RequiredArgument, require_resolved_arguments
 from postgwas.core.completion import configuration_digest
 from postgwas.core.checkpointing import software_identity
-from postgwas.core.input_validation import capture_preflight_file_identities
+from postgwas.core.input_validation import capture_preflight_file_identities, record_file_validation
 
 from postgwas.core.values import (
     format_count,
@@ -103,8 +105,10 @@ from .strand import (
     STRAND_ACTION_COLUMN,
     PREPARED_MATCHES_COLUMN,
     PREPARED_INPUT_COLUMN,
+    StrandOrientationError,
     harmonise_strand_orientation,
     prepare_study_reference_matches,
+    assess_eaf_frequency_pairs,
     frequency_diagnostic_candidates,
     validate_prepared_reference_matches,
     unpack_prepared_reference_matches,
@@ -196,11 +200,12 @@ class StudyAlleleFrequencyError(AlleleFrequencyError):
 def validate_study_allele_frequency(
     df, sample_columns, study_decisions, resource_maps, reference_mapping,
     policies=None, logger=None, *, eaf_replacement_file=None, eaf_replacement_column=None,
+    tabix=None, orientation_source=None, prepared_matches_dir=None,
 ):
     """Return the AF decision and study frame with reusable reference matches.
 
-    The distribution screen is resolved once by study_properties. Only a
-    MAF-like study needs reference concordance. Pool diagnostic pairs across
+    The distribution screen is resolved once by study_properties. MAF-like
+    columns receive the existing MAF concordance check. Pool pairs across
     the dataset, not chromosome averages, and compare unfolded frequencies
     aligned to the original effect allele. Thresholds are configurable QC
     heuristics, not proof of the semantic meaning of every individual value.
@@ -250,33 +255,59 @@ def validate_study_allele_frequency(
             "status": "not_required",
             "decision_reason": "study_frequency_not_predominantly_minor",
         }
-        if initial:
-            # A whole-genome reference used by several chromosomes is read once.
-            references = {}
-            for chromosome, resources in resource_maps.items():
-                key = (
-                    resources["default_eaf_file"],
-                    resources["default_eaf_reference_column"],
-                )
-                references.setdefault(key, []).append(str(chromosome))
-            pairs, prepared = [], []
-            diagnostic_excluded = diagnostic_non_biallelic = 0
-            diagnostic_exclusion_counts = {}
-            prepared_references = {}
-            projected = df.select([SOURCE_INPUT_ROW_COLUMN] + [
-                sample_columns[key + "_col"] for key in ("chr", "pos", "ea", "oa")
-            ] + [column] + [name for name in STUDY_SNP_METADATA_COLUMNS if name in df.columns])
-            for (path, population), chromosomes in references.items():
-                emit.info(
-                    "Study AF preflight: reference %s; population %s; chromosomes %s."
-                    % (path, population, ", ".join(chromosomes))
-                )
+        # A whole-genome reference used by several chromosomes is read once.
+        references = {}
+        for chromosome, resources in resource_maps.items():
+            key = (
+                resources["default_eaf_file"],
+                resources["default_eaf_reference_column"],
+            )
+            references.setdefault(key, []).append(str(chromosome))
+        pairs, prepared, reference_reads = [], [], []
+        pair_count = 0
+        diagnostic_excluded = diagnostic_non_biallelic = 0
+        diagnostic_exclusion_counts = {}
+        prepared_references, prepared_paths = {}, {}
+        projected = df.select([SOURCE_INPUT_ROW_COLUMN] + [
+            sample_columns[key + "_col"] for key in ("chr", "pos", "ea", "oa")
+        ] + [column] + [name for name in STUDY_SNP_METADATA_COLUMNS if name in df.columns])
+        if not references:
+            raise StudyAlleleFrequencyError("No orientation AF resources were resolved for the study.",
+                                            study_decisions=decisions)
+        cpu_budget = pol.get("execution.total_cpu_budget")
+        memory_budget = pol.get("execution.memory_budget_gb")
+        workers = min(len(references), max(1, int(cpu_budget or 1) // pol.get("execution.threads_per_chromosome")))
+        if memory_budget is not None and workers > 1:
+            workers = safe_thread_count(workers, pol.get("execution.memory_gb_per_chromosome"),
+                                        available_ram_gb=memory_budget, reporter=None)
+        emit.info(f"Preparing {len(references):,} orientation AF resource(s) with {workers:,} concurrent job(s).")
+
+        def prepare(job):
+            (path, population), chromosomes = job
+            warnings = []
+            try:
                 paired, matches, metadata = prepare_study_reference_matches(
                     projected.filter(
                         pl.col(sample_columns["chr_col"]).cast(pl.Utf8).is_in(chromosomes)
                     ),
                     sample_columns, column, path, population, reference_mapping,
-                    pol, warn=emit.warn, diagnostic_require_biallelic=False,
+                    pol, warn=warnings.append, diagnostic_require_biallelic=False,
+                    target_study_positions=True, tabix=tabix,
+                )
+            except StrandOrientationError as exc:
+                raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
+            return chromosomes, paired, matches, metadata, warnings
+
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            for chromosomes, paired, matches, metadata, warnings in executor.map(prepare, references.items()):
+                for warning in warnings:
+                    emit.warn(warning)
+                read = metadata["reference_read"]
+                reference_reads.append(read)
+                record_file_validation(
+                    read["path"], "orientation AF table",
+                    checks=("study allele orientation candidate preparation",),
+                    metrics=read,
                 )
                 diagnostic_stats = metadata["diagnostic_statistics"]
                 diagnostic_non_biallelic += diagnostic_stats["excluded_non_biallelic_rows"]
@@ -284,18 +315,41 @@ def validate_study_allele_frequency(
                     diagnostic_stats["excluded_non_biallelic_rows"])
                 for name, count in diagnostic_stats.get("excluded_counts", {}).items():
                     diagnostic_exclusion_counts[name] = diagnostic_exclusion_counts.get(name, 0) + count
-                pairs.append(paired)
-                prepared.append(matches)
+                pair_count += paired.height
+                if prepared_matches_dir is None:
+                    pairs.append(paired)
+                    prepared.append(matches)
+                else:
+                    with NamedTemporaryFile(dir=prepared_matches_dir, suffix=".parquet", delete=False) as handle:
+                        pair_path = Path(handle.name)
+                    _write_parquet_atomically(paired, pair_path, compression=pol.get("input.chromosome_partition_compression"))
+                    pairs.append(pair_path)
+                    chromosome_column = sample_columns["chr_col"]
+                    for chromosome in chromosomes:
+                        row_ids = projected.filter(pl.col(chromosome_column) == chromosome).select(SOURCE_INPUT_ROW_COLUMN)
+                        matched_rows = matches.join(row_ids, on=SOURCE_INPUT_ROW_COLUMN, how="semi")
+                        with NamedTemporaryFile(dir=prepared_matches_dir, suffix=".parquet", delete=False) as handle:
+                            prepared_path = Path(handle.name)
+                        _write_parquet_atomically(
+                            matched_rows, prepared_path,
+                            compression=pol.get("input.chromosome_partition_compression"),
+                        )
+                        prepared_paths[chromosome] = prepared_path
                 prepared_references.update({chromosome: metadata for chromosome in chromosomes})
-            paired = pl.concat(pairs, rechunk=False) if pairs else pl.DataFrame(
-                schema={
-                    "__study_frequency": pl.Float64,
-                    "__expected_effect_frequency": pl.Float64,
-                }
-            )
+        if prepared_matches_dir is None:
+            paired = pl.concat(pairs, rechunk=False)
+            comparison_pairs = paired
+        else:
+            paired = pl.scan_parquet(pairs)
+
+            def comparison_pairs():
+                for path in pairs:
+                    yield pl.read_parquet(path)
+        decisions["eaf_reference_preparation"] = {"workers": workers, "reads": reference_reads}
+        if initial:
             interpretation, comparison = _compare_frequency_pairs(
-                paired, "__study_frequency", "__expected_effect_frequency", pol, emit,
-                accept_direct_eaf=True, study_variant_count=df.height,
+                comparison_pairs, "__study_frequency", "__expected_effect_frequency", pol, emit,
+                accept_direct_eaf=True, study_variant_count=df.height, pair_count=pair_count,
             )
             reason = comparison["decision_reason"]
             evidence = {
@@ -325,7 +379,7 @@ def validate_study_allele_frequency(
                 emit.info("Study EAF source retained: allele-aligned reference agreement passed. "
                           "A MAF-like distribution does not invalidate EAF. Reference frequency of the original "
                           "listed effect allele at or below 0.5: %s of %s diagnostic pairs."
-                          % (_fmt_pct(evidence["reference_effect_allele_minor_fraction"]), paired.height))
+                          % (_fmt_pct(evidence["reference_effect_allele_minor_fraction"]), pair_count))
             emit.info("Frequency diagnostic exclusions: %s study rows with unsupported or unresolved orientation; "
                       "source rows and complete orientation candidates were retained." % diagnostic_excluded)
             emit.decide("Whole-study AF acceptance", evidence, evidence["status"])
@@ -341,7 +395,7 @@ def validate_study_allele_frequency(
                     "reference EA AF > 0.5 fraction: %s (required > %s). "
                     "No AF values were changed and no replacement was selected. "
                     "This dataset stopped before chromosome analysis; no dataset retry will be attempted."
-                    % (column, reason, paired.height, evidence["minimum_overlap"],
+                    % (column, reason, pair_count, evidence["minimum_overlap"],
                        _fmt_pct(evidence["observed_overlap_fraction"]), evidence["study_variant_count"],
                        _fmt_pct(evidence["minimum_overlap_fraction"]), evidence["correlation_method"],
                        _fmt_metric(evidence["correlation"]), evidence["minimum_correlation"],
@@ -358,8 +412,32 @@ def validate_study_allele_frequency(
                 )
                 emit.error(message)
                 raise StudyAlleleFrequencyError(message, study_decisions=decisions)
-            # Preparation adds internal evidence only; preserve all source rows
-            # and their order, including rows without diagnostic AF matches.
+        if decisions["eaf_selected_source"] == "study_supplied":
+            alignment = assess_eaf_frequency_pairs(paired, policies=pol)
+            alignment["column"] = column
+            alignment["panel"] = orientation_source
+            alignment["populations"] = sorted({str(population) for _, population in references})
+            alignment["reference_reads"] = reference_reads
+            alignment["preparation_workers"] = workers
+            decisions["eaf_alignment"] = alignment
+            emit.decide("Study EAF alignment", alignment, alignment["status"])
+            if alignment["decision"] == "non_effect_allele_frequency":
+                raise StudyAlleleFrequencyError(
+                    f"The frequency column {column!r} matches the non-effect allele. "
+                    "Provide the frequency of the listed effect allele or correct the sample-sheet mapping.",
+                    study_decisions=decisions,
+                )
+        else:
+            decisions["eaf_alignment"] = {
+                "status": "skipped", "decision": "skipped",
+                "decision_reason": "study EAF is replaced after validated MAF interpretation",
+                "column": column, "panel": orientation_source,
+            }
+        # Preparation adds internal evidence only; preserve all source rows
+        # and their order, including rows without diagnostic AF matches.
+        if prepared_matches_dir is not None:
+            decisions["_prepared_match_paths"] = prepared_paths
+        else:
             matches = pl.concat(prepared, rechunk=False)
             if matches.height != df.height or matches[SOURCE_INPUT_ROW_COLUMN].n_unique() != df.height:
                 raise StudyAlleleFrequencyError(
@@ -370,12 +448,7 @@ def validate_study_allele_frequency(
             df = df.with_row_index(order_column).join(
                 matches, on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True,
             ).sort(order_column).drop(order_column)
-            decisions["eaf_prepared_references"] = prepared_references
-        else:
-            emit.info(
-                "Study AF accepted as declared EAF: the whole-study MAF screen "
-                "did not exceed its cutoff; no additional frequency comparison was required."
-            )
+        decisions["eaf_prepared_references"] = prepared_references
         decisions["eaf_is_maf_initial"] = initial
         decisions["eaf_is_maf_initial_source"] = decisions.get("eaf_is_maf_source")
         replacement_selected = decisions["eaf_selected_source"] == "replacement_reference"

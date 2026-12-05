@@ -1222,6 +1222,8 @@ group_order:
     keys:
       - mode
       - native_frequency_swap
+      - reference_batch_rows
+      - reference_index_max_positions
       - consensus_threshold
       - min_informative_variants
       - palindromic_af_ambiguity_lower
@@ -2703,6 +2705,32 @@ policies:
         allow_none: false
         kind: enum
         members: [reported_snp_alleles, reference_biallelic_only]
+    reference_batch_rows:
+      default: 100000
+      help: Number of rows per batch when scanning an orientation AF table during study preparation.
+      origin: orientation_reference.py:read_study_orientation_reference
+      recommendation: null
+      type: int
+      validator:
+        kind: num
+        number_kind: int
+        allow_none: false
+        minimum: 1
+    reference_index_max_positions:
+      default: 0
+      help: >-
+        Maximum requested positions for indexed orientation AF preparation. The conservative
+        default uses a sequential scan and validates the panel's AF range. Enable indexed
+        queries for a panel whose full AF validity has already been independently checked.
+        Index layout and freshness must be verifiable.
+      origin: orientation_reference.py:read_study_orientation_reference
+      recommendation: null
+      type: int
+      validator:
+        kind: num
+        number_kind: int
+        allow_none: false
+        minimum: 0
     consensus_threshold:
       default: 0.99
       help: |-

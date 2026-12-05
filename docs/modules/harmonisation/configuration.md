@@ -1585,6 +1585,19 @@ YAML the key is under `modules.harmonisation`. `--comparison-af-source` and
 also ALFA EUR. Both selections are resolved through the existing configuration
 loader and recorded with the run.
 
+Native study AF preparation uses `policies.strand.reference_index_max_positions`
+for the maximum number of requested coordinates per resource eligible for a
+Tabix lookup. The default of zero keeps full-panel AF range validation in the
+sequential scan. Set a positive limit for independently validated panels that
+can use indexed matching. PostGWAS verifies the TBI's chromosome and coordinate
+columns and uses sequential scanning when the index is absent, older than the
+source or incompatible. `policies.strand.reference_batch_rows` sets the
+sequential batch size (default 100,000). Both methods retain all allele records
+at each requested site. Indexed reads validate the selected sites. Sequential
+reads also check AF range across scanned rows. Full-read behavior is retained
+when reference duplicate policies request failure on duplicates anywhere in the
+panel. [HTSlib Tabix manual](https://www.htslib.org/doc/tabix.html)
+
 Every choice uses the same configured chromosome TSV path
 contract and must contain the selected population column. This role remains
 independent of the comparison VCF annotation panel. Structural columns and the

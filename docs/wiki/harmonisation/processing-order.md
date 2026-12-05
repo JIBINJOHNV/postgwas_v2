@@ -462,11 +462,27 @@ These eight steps run once on the complete study.
    counts across GWAS rows before diagnostic exclusions. Raw panel-only rows do
    not contribute. Only a share strictly above `eaf.maf_decision_cutoff` (default
    0.95) at or below 0.5 is MAF-like; zero usable values stop. Non-MAF-like A
-   skips the additional semantic default comparison. MAF-like A uses independent
+   skips the MAF-versus-EAF classification comparison. MAF-like A uses independent
    default AF for the same original GWAS effect allele and the retained dual
    rules. Diagnostic folding is `min(f,1-f)`, with raw f retained for the profile
    gates. Independently resolved multiallelic status alone does not exclude a
    diagnostic pair; orientation, palindrome and validity safeguards still apply.
+
+   A native column retained as EAF also receives a study-wide allele-direction
+   check after step 7. PostGWAS pools matched non-palindromic SNPs from the
+   selected orientation panel and compares the reported frequencies and
+   `1 − EAF` with the reference frequencies of the original study effect
+   alleles. The configured overlap, correlation, error, and error-margin
+   rules determine the outcome. A conclusive other-allele diagnosis stops
+   the dataset with the mapped column identified. Inconclusive or skipped
+   evidence leaves study EAF unavailable for palindrome orientation.
+
+   Native AF preparation retains all reference allele rows at requested
+   study sites. It uses a bounded sequential scan by default. Sparse requests
+   can use a verified Tabix index when indexed matching is enabled for a
+   validated panel. Preparation jobs share the
+   resolved CPU and memory budget. Prepared matches travel with the chromosome
+   partitions. Step 4 reuses them without rereading the orientation tables.
 
    Rule 2 alone selects explicit replacement B for native or external A. After
    staging, merge B in the same original-EA direction and screen all GWAS rows.
@@ -670,15 +686,10 @@ See [Authoritative input mappings](sample-sheet.md#authoritative-input-mappings)
    and reverse-complement-swapped forms. Reference-aligned mode and all indels
    test direct/swapped allele order
    only; bcftools performs their normalization later. An ordinary
-   non-palindromic variant follows its unique row-level match. Before a
-   study-supplied EAF is allowed to help orient a palindrome, PostGWAS uses
-   those already joined, uniquely oriented non-palindromic rows to compare the
-   declared EAF with its `1-EAF` alternative. A non-effect-allele-frequency
-   diagnosis requires the configured overlap, negative/inverted correlation,
-   maximum inverted error, and error-improvement margin together. A conclusive
-   diagnosis stops without changing the data; limited, ancestry-mismatched,
-   constant, or near-0.5 evidence remains inconclusive and the user's EAF
-   declaration remains authoritative. This adds no reference read or join.
+   non-palindromic variant follows its unique row-level match. A palindromic
+   variant can use the native AF as orientation evidence only when the prior
+   study-wide alignment check supports the reported effect allele.
+
 
    The reader captures reported SNP allele membership before mandatory-value
    and duplicate filtering for **every frequency source**, including absent

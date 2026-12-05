@@ -121,6 +121,7 @@ def write_chromosome_partitions(
     output_layout: dict[str, str],
     compression: str,
     source_snapshot: Optional[pl.DataFrame] = None,
+    prepared_match_paths: Optional[dict[str, Path]] = None,
 ) -> ChromosomePartitions:
     """
     Write one bounded-memory, typed Parquet shard per observed chromosome.
@@ -232,6 +233,17 @@ def write_chromosome_partitions(
                 "Observed chromosome %s produced an empty working partition."
                 % chrom
             )
+        if prepared_match_paths is not None:
+            matched = pl.read_parquet(prepared_match_paths[chrom])
+            _validate_source_row_ids(matched, "Prepared chromosome reference")
+            if matched.height != working_subset.height or matched.join(
+                working_subset.select(SOURCE_INPUT_ROW_COLUMN), on=SOURCE_INPUT_ROW_COLUMN, how="anti",
+            ).height:
+                raise ValueError(f"Prepared reference matches do not cover chromosome {chrom} exactly once.")
+            order = unused_column_name("__postgwas_chromosome_row", working_subset)
+            working_subset = working_subset.with_row_index(order).join(
+                matched, on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True,
+            ).sort(order).drop(order)
 
         if source_snapshot is not None:
             source_indices = chromosome_indices.get_column(source_position).item(

@@ -427,7 +427,9 @@ def resource_preflight_file_paths(resource_maps, *, include_alternate_indexes=Fa
                 continue
             path = Path(value)
             paths.add(path)
-            if key in ("default_comparison_af_file", "dbsnp_file"):
+            if key in ("default_eaf_file", "default_comparison_af_file", "dbsnp_file"):
+                if key == "default_eaf_file":
+                    path = path.resolve()
                 suffixes = (".tbi", ".csi")
                 if include_alternate_indexes:
                     paths.update(

@@ -16,7 +16,7 @@ from postgwas.core.pipeline_logging import _PREFIX_WIDTH
 def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_modes(
     tmp_path, show_screen,
 ):
-    script = textwrap.dedent("""
+    script = textwrap.dedent(r"""
         import json
         from pathlib import Path
         import sys
@@ -29,6 +29,8 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
         from postgwas.modules.harmonisation.service import _announce, _study_decisions_block
         from postgwas.modules.harmonisation.study_properties import resolve_study_properties
         from postgwas.modules.harmonisation.shared.allele_join import STUDY_SNP_METADATA_COLUMNS
+        from postgwas.modules.harmonisation.rejects import SOURCE_INPUT_ROW_COLUMN
+        from postgwas.modules.harmonisation.strand import PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN
 
         output = Path(sys.argv[1])
         show_screen = sys.argv[2] == 'True'
@@ -39,7 +41,7 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
             'CHR': ['1', '1', '1'], 'POS': [100, 200, 300],
             'EA': ['A', 'A', 'T'], 'OA': ['G', 'C', 'C'],
             'BETA': [-.2, .1, .3], 'P': [.1, .5, 1.], 'AF': [.2, .6, .8],
-        })
+        }).with_row_index(SOURCE_INPUT_ROW_COLUMN)
         original = frame.clone()
         columns = {
             'chr_col': 'CHR', 'pos_col': 'POS', 'ea_col': 'EA', 'oa_col': 'OA',
@@ -48,10 +50,13 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
         reference_mapping = {
             'chr': 'CHROM', 'pos': 'POS', 'a1': 'ALT', 'a2': 'REF', 'delimiter': 'tab',
         }
-        # If reporting introduced a comparison/read for this accepted branch,
-        # the real preflight would fail on this nonexistent source.
+        reference = output / 'orientation.tsv'
+        reference.write_text(
+            'CHROM\tPOS\tREF\tALT\tEUR\n1\t100\tG\tA\t0.2\n'
+            '1\t200\tC\tA\t0.6\n1\t300\tC\tT\t0.8\n',
+        )
         resources = {'1': {
-            'default_eaf_file': str(output / 'not_needed_reference.tsv'),
+            'default_eaf_file': str(reference),
             'default_eaf_reference_column': 'EUR',
         }}
         logger = PipelineLogger(
@@ -78,7 +83,10 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
         (output / 'observed.json').write_text(json.dumps({
             'original_unchanged': frame.equals(original),
             'prepared_unchanged': prepared.select(original.columns).equals(original),
-            'only_reported_allele_metadata_added': prepared.columns == original.columns + list(STUDY_SNP_METADATA_COLUMNS),
+            'prepared_reference_matches_present': (
+                set(prepared.columns) == set(original.columns) | set(STUDY_SNP_METADATA_COLUMNS)
+                | {PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN}
+            ),
             'reported_snp_allele_counts': prepared[STUDY_SNP_METADATA_COLUMNS[0]].to_list(),
             'strand_equivalent_pairs': prepared[STUDY_SNP_METADATA_COLUMNS[1]].to_list(),
             'effect_type': decisions['effect_type'],
@@ -107,7 +115,7 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
     assert observed == {
         "original_unchanged": True,
         "prepared_unchanged": True,
-        "only_reported_allele_metadata_added": True,
+        "prepared_reference_matches_present": True,
         "reported_snp_allele_counts": [2, 2, 2],
         "strand_equivalent_pairs": [False, False, False],
         "effect_type": "beta",
@@ -140,6 +148,8 @@ def test_detailed_report_reaches_canonical_and_dataset_logs_in_both_display_mode
         assert "YAML policy declaration" in report
         assert "Not required; input was not MAF-like" in report
         assert "Declared study EAF retained" in report
+        assert report.count("Study EAF alignment") == 2
+        assert report.count("EAF cannot resolve A/T or C/G SNPs") == 2
         assert "Detailed evidence" in report
         assert "Direct EAF correlation" not in report
         assert "Comparable variants" not in report

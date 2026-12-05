@@ -361,6 +361,7 @@ def count_indexed_vcf_records(
     *,
     logger=None,
     error_type: Type[Exception] = VcfQueryError,
+    freshly_generated: bool = False,
 ) -> int:
     """Return the validated record count stored in an indexed VCF."""
     # Index contents, not just the VCF, determine this answer. Never reuse a
@@ -369,7 +370,7 @@ def count_indexed_vcf_records(
     value = _read_vcf_validation_command(
         vcf_path, bcftools, ("index", "-n"), "Counting indexed VCF records",
         dependencies=tuple(item[0] for item in indexes),
-        logger=logger, error_type=error_type,
+        logger=logger, error_type=error_type, use_input_validation=not freshly_generated,
     ).strip()
     try:
         count = int(value)
@@ -410,7 +411,7 @@ def read_vcf_header(
 
 def _read_vcf_validation_command(
     vcf_path, bcftools, arguments, purpose, *, dependencies=(), logger=None,
-    error_type=VcfQueryError,
+    error_type=VcfQueryError, use_input_validation=True,
 ) -> str:
     """Share read-only VCF evidence, never arbitrary analysis subprocesses.
 
@@ -440,6 +441,8 @@ def _read_vcf_validation_command(
         )
         return result
 
+    if not use_input_validation:
+        return inspect()
     return validate_once(
         paths,
         {"validator": "vcf_query", "executable": str(bcftools), "arguments": arguments},

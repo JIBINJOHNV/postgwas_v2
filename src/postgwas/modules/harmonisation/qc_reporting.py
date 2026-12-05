@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from typing import Any
 
 from postgwas.core.ui.screen import (
@@ -77,6 +78,8 @@ def summarise_strand_orientation(
     retained_unmatched = 0
     detected_unmatched = 0
     summarized = 0
+    palindrome_counts = Counter()
+    palindrome_observations = 0
     counts_complete = True
     statuses: set[str] = set()
     populations: set[str] = set()
@@ -113,6 +116,12 @@ def summarise_strand_orientation(
         if reference_file:
             reference_files.add(str(reference_file))
             reference_file_observations += 1
+        basis_counts = orientation.get("palindromic_resolution_counts")
+        if isinstance(basis_counts, dict):
+            observed = {key: _nonnegative_integer(value) for key, value in basis_counts.items()}
+            if all(value is not None for value in observed.values()):
+                palindrome_observations += 1
+                palindrome_counts.update(observed)
 
         for name in actions:
             value = _nonnegative_integer(
@@ -263,6 +272,8 @@ def summarise_strand_orientation(
         "native_multiallelic_eaf_swap_unsupported": removed["native_multiallelic_eaf_swap_unsupported"],
         "removed_total": removed_total if counts_complete and summarized else None,
         "accounting_balanced": accounting_balanced,
+        **({"palindromic_resolution_counts": dict(sorted(palindrome_counts.items()))}
+           if summarized and palindrome_observations == summarized else {}),
     }
 
 
@@ -520,6 +531,18 @@ def harmonisation_qc_takeaway_lines(
     ]
     if orientation_status != "unavailable":
         alignment_details.append(("info", "Reference panel", reference_text))
+        palindrome_counts = orientation.get("palindromic_resolution_counts")
+        if palindrome_counts is not None:
+            labels = {
+                "internal_eaf": "study EAF", "study_wide_consensus": "strand consensus",
+                "consensus_and_internal_eaf": "strand and study EAF",
+                "reference_aligned_declaration": "reference-aligned declaration",
+            }
+            details = " · ".join(
+                f"{labels.get(basis, basis)} {format_metric_count(count)}"
+                for basis, count in palindrome_counts.items()
+            )
+            alignment_details.append(("count", "Palindromic SNPs oriented", details or "0"))
         frequency_conflicts = orientation[
             "palindromic_frequency_conflict"
         ]

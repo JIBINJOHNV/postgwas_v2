@@ -31,13 +31,16 @@ https://github.com/MRCIEU/gwas-vcf-specification
 import math
 from dataclasses import asdict
 from typing import Any, Dict, Optional, Tuple
+from pathlib import Path
 
 import polars as pl
 
 from postgwas.core.values import optional_text
+from postgwas.core.dataframes import collect_streaming
 from postgwas.core.input_validation import capture_preflight_file_identities
 
 from .chromosome_partition import _validate_source_row_ids
+from .orientation_reference import read_study_orientation_reference
 from .rejects import SOURCE_INPUT_ROW_COLUMN
 from .shared.allele_join import (
     STUDY_SNP_ALLELE_COUNT_COLUMN, STUDY_SNP_METADATA_COLUMNS,
@@ -97,6 +100,8 @@ EXPORTABLE_STRAND_ACTIONS = (
 POLICY_KEYS = (
     "strand.mode",
     "strand.native_frequency_swap",
+    "strand.reference_batch_rows",
+    "strand.reference_index_max_positions",
     "strand.consensus_threshold",
     "strand.min_informative_variants",
     "strand.palindromic_af_ambiguity_lower",
@@ -196,16 +201,18 @@ def resolve_strand_consensus(genome_build_info, build, policies=None):
 
 def _load_reference(
     path, population_col, colmap, policies, chromosome, *, warn=None, screen_chromosomes=None,
-    screen_frequency=True,
+    screen_frequency=True, reference_rows=None,
 ):
-    raw, _detected = read_reference_variant_table(
-        path,
-        colmap,
-        policies,
-        value_columns=[population_col],
-        error_type=StrandOrientationError,
-        description="chromosome %s strand reference" % chromosome,
-    )
+    raw = reference_rows
+    if raw is None:
+        raw, _detected = read_reference_variant_table(
+            path,
+            colmap,
+            policies,
+            value_columns=[population_col],
+            error_type=StrandOrientationError,
+            description="chromosome %s strand reference" % chromosome,
+        )
     selected = raw.rename({
         colmap["chr"]: "__strand_chr",
         colmap["pos"]: "__strand_pos",
@@ -488,11 +495,19 @@ def _reference_match_contract(path, population, mapping, columns, policies):
     )
     identity = asdict(identity)
     identity["path"] = str(identity["path"])
+    index = Path(f"{Path(path).resolve()}.tbi")
+    index_identity = None
+    if index.is_file():
+        indexed, = capture_preflight_file_identities(
+            [index], error_type=StrandOrientationError, label="Strand reference index",
+        )
+        index_identity = {**asdict(indexed), "path": str(indexed.path)}
     return {
         # Protocol identity: older prepared matches did not bind reported
         # study alleles for every AF source. Never replay that proof here.
-        "effect_orientation_contract": "reported_snp_alleles_all_af_sources_v2",
+        "effect_orientation_contract": "reported_snp_alleles_all_af_sources_v3",
         "reference": identity, "population": population, "mapping": dict(mapping),
+        "reference_index": index_identity,
         "study_columns": {key: columns.get(key) for key in
                           ("chr_col", "pos_col", "ea_col", "oa_col", "eaf_col")},
         "policies": {key: policies.get(key) for key in POLICY_KEYS},
@@ -533,6 +548,7 @@ def unpack_prepared_reference_matches(df, row_column):
 def prepare_study_reference_matches(
     df, columns, frequency_column, reference_file, population_column,
     reference_mapping, policies, *, warn=None, diagnostic_require_biallelic=True,
+    target_study_positions=False, tabix=None,
 ):
     """Align reference AF to original study EA without transforming study data.
 
@@ -558,11 +574,29 @@ def prepare_study_reference_matches(
     contract = _reference_match_contract(
         reference_file, population_column, reference_mapping, columns, policies,
     )
+    reference_rows = None
+    reference_read = {"method": "full_table", "path": str(reference_file), "population": population_column}
+    if (target_study_positions and reference_mapping["delimiter"] in ("tab", "\t")
+            and Path(reference_file).suffix.lower() != ".parquet"
+            and policies.get("external_reference.exact_duplicate_action") != "fail"
+            and policies.get("external_reference.non_identical_duplicate_action") != "fail"):
+        coordinates = study.select(
+            pl.col(columns["chr_col"]).alias(reference_mapping["chr"]),
+            pl.col(columns["pos_col"]).alias(reference_mapping["pos"]),
+        ).drop_nulls()
+        try:
+            reference_rows, reference_read = read_study_orientation_reference(
+                reference_file, reference_mapping, population_column, coordinates, policies, tabix=tabix, warn=warn,
+            )
+        except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
+            raise StrandOrientationError(f"Could not prepare strand reference {reference_file}: {exc}") from exc
     reference, duplicates = _load_reference(
         reference_file, population_column, reference_mapping, policies,
         ",".join(study[columns["chr_col"]].unique().sort().to_list()),
         warn=warn,
         screen_chromosomes=study[columns["chr_col"]].unique().to_list() if frequency_column is None else None,
+        screen_frequency=reference_rows is None,
+        reference_rows=reference_rows,
     )
     candidate_columns, candidate_frequency_column = columns, frequency_column
     if "__strand_ref_af" in study.columns:
@@ -596,7 +630,7 @@ def prepare_study_reference_matches(
         (_study_reference_frequency_pairs(candidates, row_col, candidate_frequency_column,
              require_biallelic=diagnostic_require_biallelic)
          if frequency_column is not None else pl.DataFrame()),
-        packed, {"contract": contract, "duplicate_statistics": duplicates,
+        packed, {"contract": contract, "duplicate_statistics": duplicates, "reference_read": reference_read,
                  "diagnostic_statistics": diagnostic_statistics},
     )
 
@@ -623,6 +657,15 @@ def assess_study_frequency_allele_alignment(
     ancestry-mismatched or uninformative comparison therefore remains
     inconclusive instead of being corrected or rejected.
     """
+    comparable = (
+        candidates.head(0) if candidates.is_empty() or frequency_column not in candidates.columns
+        else _study_reference_frequency_pairs(candidates, row_column, frequency_column)
+    )
+    return assess_eaf_frequency_pairs(comparable, policies=policies)
+
+
+def assess_eaf_frequency_pairs(comparable: pl.DataFrame | pl.LazyFrame, *, policies=None) -> Dict[str, Any]:
+    """Assess original effect-allele frequencies against aligned reference pairs."""
     pol = resolve_policies(policies)
     minimum_overlap = int(pol.get("eaf.non_effect_frequency_min_overlap"))
     minimum_correlation = float(
@@ -648,19 +691,13 @@ def assess_study_frequency_allele_alignment(
         "minimum_error_margin": minimum_error_margin,
         "decision_reason": "no uniquely oriented non-palindromic evidence",
     }
-    if candidates.is_empty() or frequency_column not in candidates.columns:
-        return evidence
-
-    comparable = _study_reference_frequency_pairs(
-        candidates, row_column, frequency_column,
-    )
-    if comparable.is_empty():
+    if isinstance(comparable, pl.DataFrame) and comparable.is_empty():
         return evidence
 
     study = pl.col("__study_frequency")
     expected = pl.col("__expected_effect_frequency")
     inverted = 1.0 - study
-    statistics = comparable.select([
+    summary = comparable.select([
         pl.len().alias("comparable_variants"),
         pl.corr(study, expected, method="pearson").alias(
             "declared_correlation"
@@ -670,7 +707,8 @@ def assess_study_frequency_allele_alignment(
         ),
         (study - expected).abs().mean().alias("declared_error"),
         (inverted - expected).abs().mean().alias("inverted_error"),
-    ]).to_dicts()[0]
+    ])
+    statistics = (collect_streaming(summary) if isinstance(summary, pl.LazyFrame) else summary).to_dicts()[0]
     count = int(statistics["comparable_variants"] or 0)
     declared_correlation = _finite_float(statistics["declared_correlation"])
     inverted_correlation = _finite_float(statistics["inverted_correlation"])
@@ -971,6 +1009,10 @@ def harmonise_strand_orientation(
             _study_value(study_decision, "eaf_external_validation", {}).get("status") == "passed"
             and bool(_study_value(study_decision, "eaf_external_validation", {}).get("contract"))
         ) or status == "passed" or (
+            status == "not_required"
+            and _study_value(study_decision, "eaf_alignment", {}).get("decision")
+            in ("effect_allele_frequency", "inconclusive")
+        ) or (
             status == "replacement_selected"
             and _study_value(study_decision, "eaf_selected_source") == "replacement_reference"
             and _study_value(study_decision, "eaf_input_interpretation") == "maf"
@@ -1041,13 +1083,17 @@ def harmonise_strand_orientation(
             else "frequency alignment check was not applicable"
         ),
     }
-    if dataset_frequency_accepted:
+    study_alignment = _study_value(study_decision, "eaf_alignment", {})
+    if study_alignment:
+        frequency_alignment = dict(study_alignment)
+    elif dataset_frequency_accepted:
         frequency_alignment = dict(dataset_frequency_validation)
     if (
         eaf_col is not None
         and eaf_col in candidates.columns
         and not eaf_is_maf
         and not dataset_frequency_accepted
+        and not study_alignment
     ):
         frequency_alignment = assess_study_frequency_allele_alignment(
             candidates,
@@ -1117,6 +1163,7 @@ def harmonise_strand_orientation(
     pal_candidates = candidates.filter(pl.col("__strand_palindromic"))
     if (
         mode == "auto"
+        and frequency_alignment.get("decision") == "effect_allele_frequency"
         and eaf_col is not None
         and eaf_col in candidates.columns
         and not eaf_is_maf

@@ -2943,6 +2943,7 @@ def _prepare_dataset_for_chromosome_processing(
     input_line_count,
     eaf_replacement_file=None,
     eaf_replacement_column=None,
+    prepared_matches_dir=None,
 ):
     # type: (...) -> _DatasetPreparation
     """Run dataset steps 03-08 and return only chromosome-worker inputs.
@@ -3401,6 +3402,8 @@ def _prepare_dataset_for_chromosome_processing(
             default_eaf_colmap, policies=policies, logger=logger,
             eaf_replacement_file=eaf_replacement_file,
             eaf_replacement_column=eaf_replacement_column,
+            tabix=executables.get("tabix"), orientation_source=default_eaf_reference_source,
+            prepared_matches_dir=prepared_matches_dir,
         )
     except StudyAlleleFrequencyError as exc:
         decisions = getattr(exc, "study_decisions", None) or study_decisions
@@ -3444,6 +3447,7 @@ def _prepare_dataset_for_chromosome_processing(
         )
         user_eaf_file = study_decisions["eaf_replacement"]["file"] if needs_external_source else None
         user_eaf_column = study_decisions["eaf_replacement"]["column"] if needs_external_source else None
+    prepared_match_paths = study_decisions.pop("_prepared_match_paths", None)
     if study_decisions.get("eaf_selected_source") == "study_supplied":
         reporter.publish(study_decisions, ("Allele frequency",), policies=policies, resource_maps=resource_maps)
     else:
@@ -3523,6 +3527,7 @@ def _prepare_dataset_for_chromosome_processing(
             compression=str(
                 policies.get("input.chromosome_partition_compression")
             ),
+            prepared_match_paths=prepared_match_paths,
             source_snapshot=(
                 source_snapshot if bool(policies.get("rejects.enabled")) else None
             ),
@@ -3606,6 +3611,13 @@ def _prepare_dataset_for_chromosome_processing(
                 resource_maps, external_eaf_colmap, policies=policies, logger=logger,
                 staging_summary=replacement_staging,
             )
+            if study_decisions.get("eaf_selected_source") == "external_eaf" or external_source_bindings is not None:
+                study_decisions["eaf_alignment"] = {
+                    "status": "skipped", "decision": "skipped",
+                    "decision_reason": "external frequency is used after study allele orientation",
+                    "panel": default_eaf_reference_source,
+                    "populations": [default_eaf_reference_column],
+                }
         except Exception as exc:
             if external_source_bindings is not None and getattr(exc, "study_decisions", None) is None:
                 failed_decisions = dict(study_decisions)
@@ -3845,37 +3857,40 @@ def harmonise_chromosomes(
         "reject_files": [],
     }  # type: Dict[str, Any]
     if prepared is None:
-        prepared = _prepare_dataset_for_chromosome_processing(
-            sumstat_file=sumstat_file,
-            sample_column_dict=sample_column_dict,
-            output_dir_path=output_dir_path,
-            resource_folder=resource_folder,
-            default_eaf_reference_source=default_eaf_reference_source,
-            default_comparison_af_file=default_comparison_af_file,
-            dbsnp=dbsnp,
-            resource_layout=resource_layout,
-            output_layout=output_layout,
-            gwas2vcf_input=gwas2vcf_input,
-            executables=executables,
-            vcf_config=vcf_config,
-            user_eaf_file=user_eaf_file,
-            user_eaf_column=user_eaf_column,
-            user_info_file=user_info_file,
-            user_info_column=user_info_column,
-            default_eaf_reference_column=default_eaf_reference_column,
-            default_comparison_af_column=default_comparison_af_column,
-            build_reference_files=build_reference_files,
-            build_check_colmap=build_check_colmap,
-            default_eaf_colmap=default_eaf_colmap,
-            external_eaf_colmap=external_eaf_colmap,
-            external_info_colmap=external_info_colmap,
-            external_reference_staging=external_reference_staging,
-            policies=pol,
-            logger=logger,
-            input_line_count=input_line_count,
-            eaf_replacement_file=eaf_replacement_file,
-            eaf_replacement_column=eaf_replacement_column,
-        )
+        output_dir_path.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=output_dir_path) as prepared_matches_dir:
+            prepared = _prepare_dataset_for_chromosome_processing(
+                sumstat_file=sumstat_file,
+                sample_column_dict=sample_column_dict,
+                output_dir_path=output_dir_path,
+                resource_folder=resource_folder,
+                default_eaf_reference_source=default_eaf_reference_source,
+                default_comparison_af_file=default_comparison_af_file,
+                dbsnp=dbsnp,
+                resource_layout=resource_layout,
+                output_layout=output_layout,
+                gwas2vcf_input=gwas2vcf_input,
+                executables=executables,
+                vcf_config=vcf_config,
+                user_eaf_file=user_eaf_file,
+                user_eaf_column=user_eaf_column,
+                user_info_file=user_info_file,
+                user_info_column=user_info_column,
+                default_eaf_reference_column=default_eaf_reference_column,
+                default_comparison_af_column=default_comparison_af_column,
+                build_reference_files=build_reference_files,
+                build_check_colmap=build_check_colmap,
+                default_eaf_colmap=default_eaf_colmap,
+                external_eaf_colmap=external_eaf_colmap,
+                external_info_colmap=external_info_colmap,
+                external_reference_staging=external_reference_staging,
+                policies=pol,
+                logger=logger,
+                input_line_count=input_line_count,
+                eaf_replacement_file=eaf_replacement_file,
+                eaf_replacement_column=eaf_replacement_column,
+                prepared_matches_dir=prepared_matches_dir,
+            )
     if preparation_only:
         return prepared
     sample_column_dict = prepared.sample_columns
