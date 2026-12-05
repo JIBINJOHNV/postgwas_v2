@@ -2641,6 +2641,7 @@ def process_one_chromosome(
             "effect_from_z_qc": beta_qc,
             "beta_or_oddsratio_qc": or_qc,
             "pval_detection_and_conversion_qc": pval_qc,
+        logger.log_recorded_checks()
             "se_from_beta_pvalue_qc": se_qc,
             "z_from_beta_se_qc": z_qc,
             "effect_statistics_validation_qc": effect_validation_qc,

@@ -1,6 +1,7 @@
 """Parent reports saved decisions, including evidence before a later failure."""
 from copy import deepcopy
 from io import StringIO
+from pathlib import Path
 import pytest
 from postgwas.core.pipeline_logging import PipelineLogger, print_chromosome_summary
 
@@ -23,6 +24,7 @@ def test_completed_stage_evidence_survives_later_failure(tmp_path):
     with pytest.raises(ValueError):
         with logger.step(5,16,'Sample size','size',rows_in=90):
             raise ValueError('sample counts rejected')
+    logger.log_recorded_checks()
     summary=logger.summary();logger.close();before=deepcopy(summary)
     text=render(summary,'FAILED')
     assert 'Allele alignment and frequency QC' in text
@@ -30,10 +32,30 @@ def test_completed_stage_evidence_survives_later_failure(tmp_path):
     assert '90.00%' in text and '80.00%' in text
     assert 'EAF exactly 0 or 1' in text and '2 variants removed (QC policy: reject)' in text
     assert 'fail_dataset' in text and 'completeness' in text
-    assert 'SPECIAL_CHECK' in text and 'matched 7' in text
+    assert 'Recorded checks (counts overlap)' not in text
+    assert 'SPECIAL_CHECK' not in text
+    log = Path(summary["log_path"]).read_text(encoding="utf-8")
+    assert "Recorded checks (counts overlap)" in log
+    assert "SPECIAL_CHECK:" in log and "matched=7" in log
     assert 'failed' in text and 'sample counts rejected' in text
     assert 'Imputation quality' not in text
     assert summary==before
+
+
+def test_recorded_checks_are_log_only_even_at_info_screen_level(tmp_path):
+    logger = PipelineLogger("study", 1, str(tmp_path), screen_level="INFO")
+    try:
+        logger.qc("reference unmatched", "Checked the reference", 10, 10)
+        before = logger.summary()["qc_actions"]
+        logger.log_recorded_checks()
+        assert "Recorded checks (counts overlap)" not in logger.screen_text()
+        assert logger.summary()["qc_actions"] == before
+    finally:
+        logger.close()
+
+    log = Path(logger.log_path).read_text(encoding="utf-8")
+    assert "Recorded checks (counts overlap)" in log
+    assert "reference unmatched: outcome='not recorded' before=10 after=10 removed=0 changed=0 matched=0" in log
 
 
 @pytest.mark.parametrize('status',['ran','off','skipped','not recorded'])

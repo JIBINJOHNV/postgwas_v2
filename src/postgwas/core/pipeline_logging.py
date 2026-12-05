@@ -797,6 +797,25 @@ class PipelineLogger(object):
         )
         return record
 
+    def log_recorded_checks(self):
+        """Write the detailed QC inventory to the log without buffering it for the screen."""
+        if not self._qc_actions:
+            return
+        lines = ["Recorded checks (counts overlap)"]
+        for action in self._qc_actions:
+            detail = _fields(
+                step=action["step"],
+                outcome=action["outcome"] or "not recorded",
+                before=action["before"],
+                after=action["after"],
+                removed=action["removed"],
+                changed=action["changed"],
+                matched=action["matched"],
+                reason=action["reason"],
+            )
+            lines.append("  %s: %s" % (action["check"], detail))
+        self.log("OBSERVED", "\n".join(lines), wrap=False, screen=False)
+
     # -- steps -------------------------------------------------------------
     @contextmanager
     def step(self, number, total, title, func_name, rows_in=None, policy_keys=None):
@@ -1233,12 +1252,6 @@ def _chromosome_analysis_lines(summary, width):
     if decisions:
         section("Recorded decisions", [(item.get("what") or "Decision", item.get("decision") or "not recorded")
             for item in decisions])
-    actions = summary.get("qc_actions") or []
-    if actions:
-        section("Recorded checks (counts overlap)", [(item.get("check") or "Check",
-            "%s; %s → %s; removed %s; changed %s; matched %s" % (
-                item.get("outcome") or "outcome not recorded", value(item, "before"), value(item, "after"),
-                value(item, "removed"), value(item, "changed"), value(item, "matched"))) for item in actions])
     steps = [item for item in summary.get("steps") or [] if item.get("total") == 16]
     if steps:
         states = {}
