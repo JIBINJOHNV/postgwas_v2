@@ -9,7 +9,6 @@ from copy import copy
 from functools import partial
 import gzip
 import json
-import math
 from pathlib import Path
 import re
 import shutil
@@ -31,8 +30,10 @@ from postgwas.core.io.delimiters import (
 from postgwas.core.paths import configured_output_matches, configured_output_path
 from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.core.processes import run_checked_command
+from postgwas.core.execution.scheduling import ResourceQueue
 from postgwas.core.polars_runtime import bounded_polars_executor
 from postgwas.core.ui.screen import screen_field, screen_line
+from postgwas.modules.harmonisation.scheduling import chromosome_cpu_budget, large_chromosome_jobs
 from postgwas.core.vcf import (
     extract_vcf_table,
     read_vcf_header,
@@ -1048,15 +1049,19 @@ def _concordance_worker_budget(partitions, paths, threads, memory_gb, policies, 
         for chromosome, count in counts.iter_rows():
             if chromosome in sizes:
                 sizes[chromosome] += count * bytes_per_row / gib
-    reservation = policies.get("execution.memory_safety_factor") * (
-        policies.get("execution.worker_memory_floor_gb") + max(sizes.values())
-    )
+    margin = policies.get("execution.memory_safety_factor")
+    floor = policies.get("execution.worker_memory_floor_gb")
+    reservations = {chromosome: margin * (floor + size) for chromosome, size in sizes.items()}
     if external_template:
-        reservation = max(reservation, policies.get("execution.memory_gb_per_chromosome"))
-    cpu_workers = max(1, threads // policies.get("execution.min_threads_per_chromosome"))
-    workers = max(1, min(len(partitions), cpu_workers, math.floor(available / reservation)))
-    worker_threads = min(policies.get("execution.threads_per_chromosome"), max(1, threads // workers))
-    return workers, worker_threads, available
+        template_reservation = policies.get("execution.memory_gb_per_chromosome")
+        reservations = {chromosome: max(cost, template_reservation) for chromosome, cost in reservations.items()}
+    if max(reservations.values()) > available:
+        raise ConcordanceValidationError("A concordance chromosome exceeds the available worker memory.")
+    worker_cpu = chromosome_cpu_budget(threads, policies)
+    cpu_workers = max(1, worker_cpu // policies.get("execution.min_threads_per_chromosome"))
+    workers = min(len(partitions), cpu_workers)
+    worker_threads = min(policies.get("execution.threads_per_chromosome"), max(1, worker_cpu // workers))
+    return workers, worker_threads, available, reservations
 
 
 def _is_partition_resource_failure(error):
@@ -1068,18 +1073,23 @@ def _is_partition_resource_failure(error):
     return False
 
 
-def _parallel_partitions(partitions, compare, workspace, workers, threads, memory, policies, log):
+def _parallel_partitions(partitions, compare, workspace, workers, threads, memory, policies, log, reservations):
     """Drain each pool before retrying unfinished partitions at lower concurrency."""
     remaining = list(partitions)
     completed = {}
     retries = 0
+    exclusive = large_chromosome_jobs(reservations, policies)
     while remaining:
         workers = min(workers, len(remaining))
         log.info(
             f"Concordance round {retries + 1}: {workers} worker(s), {threads} thread(s) each, "
             f"estimated worker headroom {memory / workers:.2f} GiB per slot."
         )
-        pending = iter(remaining)
+        by_key = {str(key): key for key in remaining}
+        queue = ResourceQueue(
+            {key: reservations[chromosome] for key, chromosome in by_key.items()},
+            memory, workers, exclusive={str(key) for key in exclusive},
+        )
         exhausted = None
         errors = []
         deadline = None
@@ -1088,13 +1098,15 @@ def _parallel_partitions(partitions, compare, workspace, workers, threads, memor
 
             def submit_next():
                 nonlocal deadline
-                for chromosome in pending:
-                    try:
-                        active[executor.submit(_partition_worker, chromosome, compare, workspace)] = chromosome
-                    except BrokenProcessPool as exc:
-                        deadline = time.monotonic() + policies.get("execution.memory_drain_timeout_seconds")
-                        return exc
-                    break
+                key = queue.admit()
+                if key is None:
+                    return None
+                chromosome = by_key[key]
+                try:
+                    active[executor.submit(_partition_worker, chromosome, compare, workspace)] = chromosome
+                except BrokenProcessPool as exc:
+                    deadline = time.monotonic() + policies.get("execution.memory_drain_timeout_seconds")
+                    return exc
                 return None
 
             for _ in range(workers):
@@ -1113,6 +1125,7 @@ def _parallel_partitions(partitions, compare, workspace, workers, threads, memor
                     continue
                 for future in done:
                     chromosome = active.pop(future)
+                    queue.complete(str(chromosome))
                     try:
                         summary, paths, schemas, messages = future.result()
                     except Exception as exc:
@@ -1128,9 +1141,10 @@ def _parallel_partitions(partitions, compare, workspace, workers, threads, memor
                             log.info(message)
                         completed[chromosome] = (summary, paths, schemas)
                 if exhausted is None and not errors:
-                    for _ in done:
+                    while len(active) < workers:
+                        before = len(active)
                         exhausted = submit_next()
-                        if exhausted is not None:
+                        if exhausted is not None or len(active) == before:
                             break
         if errors:
             raise errors[0]
@@ -1195,13 +1209,13 @@ def _compare_staged_partitions(
         completed = {chromosome: compare(chromosome, workspace=workspace, log=log)
                      for chromosome in partitions}
     else:
-        workers, worker_threads, available = _concordance_worker_budget(
+        workers, worker_threads, available, reservations = _concordance_worker_budget(
             partitions, (input_path, vcf_path, duplicate_path, external_eaf_path, strand_action_path),
             threads, memory_gb, policies,
             external_template=bool(row.external_eaf_file and external_eaf_path is None),
         )
         completed = _parallel_partitions(
-            partitions, compare, workspace, workers, worker_threads, available, policies, log,
+            partitions, compare, workspace, workers, worker_threads, available, policies, log, reservations,
         )
     partition_summaries = []
     report_paths = {name: [] for name in _PARTITION_REPORTS}

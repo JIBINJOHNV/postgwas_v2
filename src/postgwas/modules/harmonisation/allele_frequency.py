@@ -74,6 +74,8 @@ from postgwas.core.paths import configured_output_path
 from postgwas.core.polars_runtime import bounded_polars_executor
 from postgwas.core.errors import MissingRequiredArgumentsError
 from postgwas.core.execution.runtime import safe_thread_count
+from postgwas.core.execution.scheduling import ResourceQueue
+from .scheduling import chromosome_cpu_budget, large_chromosome_jobs
 from postgwas.core.required_arguments import RequiredArgument, require_resolved_arguments
 from postgwas.core.completion import configuration_digest
 from postgwas.core.checkpointing import software_identity
@@ -221,19 +223,26 @@ def _prepare_orientation_reference(frame, sample_columns, column, path, populati
     return paired, matches, count, metadata, warnings
 
 
-def _run_orientation_reference_jobs(jobs, workers, policies, emit, progress, *, notify_retry=None):
+def _run_orientation_reference_jobs(
+    jobs, workers, policies, emit, progress, *, notify_retry=None,
+    reservations=None, available_memory=None, exclusive=(),
+):
     """Stop submissions on failure and drain workers before a lower-cap retry."""
     pending = list(jobs)
     completed = {}
     retries = 0
     while pending:
-        remaining = iter(pending)
+        queue = ResourceQueue(
+            {key: reservations[key] if reservations is not None else 1.0 for key in pending},
+            available_memory if available_memory is not None else workers,
+            workers, mix_sizes=reservations is not None, exclusive=exclusive,
+        )
         active = {}
         failure = resource_failure = None
         with bounded_polars_executor(min(workers, len(pending)), 1) as executor:
             while True:
                 while len(active) < workers and failure is None and resource_failure is None:
-                    name = next(remaining, None)
+                    name = queue.admit()
                     if name is None:
                         break
                     try:
@@ -245,6 +254,7 @@ def _run_orientation_reference_jobs(jobs, workers, policies, emit, progress, *, 
                 done, _ = wait(active, return_when=FIRST_COMPLETED)
                 for future in done:
                     name = active.pop(future)
+                    queue.complete(name)
                     try:
                         completed[name] = future.result()
                     except (MemoryError, ArrowMemoryError, BrokenProcessPool) as exc:
@@ -377,31 +387,38 @@ def validate_study_allele_frequency(
                 projected.filter(scope), sample_columns, column, path, population,
                 reference_mapping, pol, exclusions, outputs,
             )
-        workers = min(len(jobs), int(cpu_budget or 1))
+        workers = min(len(jobs), chromosome_cpu_budget(cpu_budget or 1, pol))
+        workloads = {job: args[0].height for job, args in jobs.items()}
+        exclusive = large_chromosome_jobs(workloads, pol, chromosome_groups=references)
+        reservations = None
+        available_memory = None
         if memory_budget is not None:
             gib = 1024 ** 3
             headroom = max(psutil.Process().memory_info().rss / gib,
                            memory_budget * pol.get("execution.memory_headroom_fraction"))
-            row_gib = max(job[0].height for job in jobs.values()) * pol.get(
-                "execution.memory_bytes_per_variant") / gib
-            reservation = pol.get("execution.memory_safety_factor") * (
-                pol.get("execution.worker_memory_floor_gb") + row_gib
-                + pol.get("strand.reference_batch_bytes") / gib
-            )
+            available_memory = memory_budget - headroom
+            margin = pol.get("execution.memory_safety_factor")
+            floor = pol.get("execution.worker_memory_floor_gb") + pol.get("strand.reference_batch_bytes") / gib
+            per_row = pol.get("execution.memory_bytes_per_variant") / gib
+            reservations = {job: margin * (floor + rows * per_row) for job, rows in workloads.items()}
             try:
-                workers = safe_thread_count(
-                    workers, reservation, available_ram_gb=memory_budget - headroom,
+                safe_thread_count(
+                    workers, max(reservations.values()), available_ram_gb=available_memory,
                     reporter=None, enforce_memory_budget=True,
                 )
             except ValueError as exc:
                 raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
+            exclusive = large_chromosome_jobs(reservations, pol, chromosome_groups=references)
         label = f"{len(jobs):,} orientation AF references"
         start = f"Preparing {label} · {workers:,} concurrent jobs"
         emit.info(start)
         try:
             with progress(start, f"Prepared {label}") if progress else nullcontext():
                 completed = (
-                    _run_orientation_reference_jobs(jobs, workers, pol, emit, emit.info, notify_retry=notify_retry)
+                    _run_orientation_reference_jobs(
+                        jobs, workers, pol, emit, emit.info, notify_retry=notify_retry,
+                        reservations=reservations, available_memory=available_memory, exclusive=exclusive,
+                    )
                     if cpu_budget is not None else
                     {key: _prepare_orientation_reference(*job) for key, job in jobs.items()}
                 )

@@ -883,8 +883,10 @@ CLI component. No deprecated harmonisation interface is available.
 
 For chromosome processing, `--threads` is a total CPU budget rather than a
 worker count. Adaptive scheduling is the default. It allows up to
-`floor(threads / execution.min_threads_per_chromosome)` workers (default minimum
-2), subject to chromosome count and memory. The allocated threads never exceed
+`floor(worker_cpu_budget / execution.min_threads_per_chromosome)` workers,
+subject to chromosome count and memory. The default minimum is one thread per
+worker. The worker CPU budget leaves one thread for coordination when possible.
+The allocated threads never exceed
 `execution.threads_per_chromosome` (default maximum 5); a one-thread CPU budget
 uses one worker with one thread. Polars and bcftools receive the same allocation.
 PostGWAS places
@@ -938,12 +940,19 @@ not measured peaks or guarantees. In particular, encoded Parquet sizes and
 compressed text sizes do not equal resident memory.
 
 Workers share the resolved memory budget after reserving the larger of parent
-RSS and `memory_headroom_fraction` (default 0.10). Admission alternates the
-largest and smallest remaining jobs that fit. Only admitted jobs are submitted;
-when one completes, its reservation is released and the next fitting job starts.
-A chromosome whose estimate cannot fit even alone fails planning with an
-actionable message. OOM failures still stop the dataset without identical retries.
-Scientific transformations and output merge order are unchanged.
+RSS and `memory_headroom_fraction` (default 0.10). Adaptive workers also reserve
+one CPU thread for coordination by default, so an eight-thread request allows
+up to seven one-thread chromosome workers, subject to memory. Each chromosome
+worker runs its own GWAS-to-VCF process.
+
+Orientation reference preparation, chromosome processing, and concordance
+admit only one large job at a time. The large group combines the configured
+`protected_large_chromosomes` (default 1–4) with the highest estimated
+workloads in `large_chromosome_fraction` (default 25%, rounded up).
+Smaller jobs can share the available memory with the large job. Only admitted
+jobs are submitted. When one finishes, its reservation is released and another
+fitting job starts. Recovery drains the active pool before retrying at a lower
+worker cap. The same large-job restriction applies to retries.
 
 Set `modules.harmonisation.policies.execution.scheduling_mode: fixed` in a run
 configuration to use the previous fixed 20 GiB reservation and 5-thread allocation.

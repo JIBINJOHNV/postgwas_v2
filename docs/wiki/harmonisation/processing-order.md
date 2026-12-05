@@ -592,11 +592,12 @@ and the standard
    validation and harmonisation. The full in-memory study is released before
    the external scan. PostGWAS then resolves how many chromosomes may run
    together and how many threads each chromosome receives. The total
-   `--threads` budget is shared between adaptive workers (default minimum two
-   threads, maximum five). Memory estimates use existing row counts, Parquet
-   metadata and reference sizes with configured safety margins. Large and small
-   chromosomes are admitted together when their summed estimates fit the
-   `--memory-gb` budget after parent headroom; a freed slot is refilled immediately.
+   `--threads` budget reserves one thread for coordination when possible.
+   Adaptive workers use one to five threads by default. Memory estimates use
+   existing row counts, Parquet metadata and reference sizes with configured
+   safety margins. Only one large chromosome runs at a time. Smaller jobs may
+   run alongside it while their combined estimates fit the worker memory budget.
+   When a job finishes, the next eligible chromosome can take its slot.
    An estimate exceeding the worker budget fails before any chromosome starts.
    `execution.scheduling_mode: fixed` retains fixed per-chromosome reservations.
    Estimates are logged and need calibration; they are not measured peak RAM.

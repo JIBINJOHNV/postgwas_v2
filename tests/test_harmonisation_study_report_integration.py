@@ -104,6 +104,29 @@ def test_default_orientation_scan_checks_out_of_range_af_beyond_study_positions(
         read_study_orientation_reference(source, mapping, "EUR", coordinates, default_policies())
 
 
+def test_large_chromosomes_share_one_memory_admission_slot():
+    from postgwas.core.execution.scheduling import ResourceQueue
+    from postgwas.modules.harmonisation.scheduling import chromosome_cpu_budget, large_chromosome_jobs
+
+    policies = default_policies()
+    costs = {"1": 4.0, "2": 4.0, "3": 3.0, "4": 3.0, "10": 2.0, "22": 1.0}
+    large = large_chromosome_jobs(costs, policies)
+    assert large == set("1234")
+    assert chromosome_cpu_budget(8, policies) == 7
+    assert chromosome_cpu_budget(1, policies) == 1
+
+    queue = ResourceQueue(costs, budget=6, workers=7, exclusive=large)
+    assert queue.admit() == "1"
+    assert queue.admit() == "22"
+    assert queue.admit() is None
+    queue.complete("1")
+    assert queue.admit() == "2"
+    assert queue.admit() is None
+    queue.complete("22")
+    assert queue.admit() == "10"
+    assert queue.admit() is None
+
+
 def test_orientation_workers_drain_before_retrying_only_unfinished_jobs(monkeypatch):
     from concurrent.futures import Future
     from contextlib import contextmanager

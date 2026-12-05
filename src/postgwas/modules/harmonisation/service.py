@@ -58,7 +58,7 @@ import pandas as pd
 # ----------------------------------------------------------------------
 from postgwas.core.execution.runtime import safe_thread_count, validate_path
 from postgwas.core.execution.scheduling import ResourceQueue
-from postgwas.modules.harmonisation.scheduling import plan_chromosome_schedule
+from postgwas.modules.harmonisation.scheduling import large_chromosome_jobs, plan_chromosome_schedule
 from postgwas.core.polars_runtime import (
     POLARS_THREAD_ENVIRONMENT_VARIABLE as _POLARS_THREAD_ENVIRONMENT_VARIABLE,
     bounded_polars_executor as _bounded_chromosome_executor,
@@ -2699,6 +2699,7 @@ def _run_one_round(
     progress=None,
     schedule=None,
     memory_drain_timeout=None,
+    exclusive_chromosomes=(),
 ):
     """Run one pass over `pending`, printing exactly one block per chromosome.
 
@@ -2742,6 +2743,7 @@ def _run_one_round(
                 schedule["worker_memory_budget_gb"] if schedule else float(workers),
                 workers,
                 mix_sizes=schedule is not None,
+                exclusive=exclusive_chromosomes,
             )
 
             def submit_chromosome(chrom):
@@ -3984,7 +3986,12 @@ def harmonise_chromosomes(
         workers, threads_per_chromosome = _derive_parallelism(
             pol, max_workers, n_chr, logger=logger
         )
+    exclusive_chromosomes = (
+        schedule["large_chromosomes"] if schedule else
+        sorted(large_chromosome_jobs(partition_rows, pol), key=str)
+    )
     dataset_extra["parallelism"] = {
+        "large_chromosomes": exclusive_chromosomes,
         "mode": pol.get("execution.scheduling_mode"),
         "workers": workers,
         "threads_per_chromosome": threads_per_chromosome,
@@ -4132,6 +4139,7 @@ def harmonise_chromosomes(
             logger=logger,
             progress=progress,
             schedule=schedule,
+            exclusive_chromosomes=exclusive_chromosomes,
             memory_drain_timeout=float(pol.get("execution.memory_drain_timeout_seconds")),
         )
 

@@ -8,13 +8,16 @@ bypass admission. All sizes use the same caller-defined unit.
 from __future__ import annotations
 
 import math
-from typing import Mapping
+from collections.abc import Hashable, Iterable, Mapping
 
 
 class ResourceQueue:
     """Alternate large and small fitting jobs and refill after completion."""
 
-    def __init__(self, costs: Mapping[str, float], budget: float, workers: int, *, mix_sizes: bool = True):
+    def __init__(
+        self, costs: Mapping[Hashable, float], budget: float, workers: int, *,
+        mix_sizes: bool = True, exclusive: Iterable[Hashable] = (),
+    ):
         if not math.isfinite(budget) or budget <= 0 or workers < 1:
             raise ValueError("Scheduling requires positive memory and worker budgets.")
         self.costs = dict(costs)
@@ -27,26 +30,30 @@ class ResourceQueue:
                     "worker budget. Increase --memory-gb or review the configured "
                     "memory estimates before starting analysis." % (name, cost, budget)
                 )
+        self.exclusive = frozenset(exclusive)
         self.budget = budget
         self.workers = workers
         self.pending = (
-            sorted(self.costs, key=lambda k: (-self.costs[k], k))
+            sorted(self.costs, key=lambda k: (-self.costs[k], str(k)))
             if mix_sizes else list(self.costs)
         )
         self.mix_sizes = mix_sizes
-        self.active: dict[str, float] = {}
+        self.active: dict[Hashable, float] = {}
         self.prefer_large = True
 
     @property
     def reserved(self) -> float:
         return math.fsum(self.active.values())
 
-    def admit(self) -> str | None:
+    def admit(self) -> Hashable | None:
         """Reserve one fitting job; None means wait for a running job."""
         if len(self.active) >= self.workers:
             return None
         order = self.pending if self.prefer_large else reversed(self.pending)
+        exclusive_active = not self.exclusive.isdisjoint(self.active)
         for name in order:
+            if exclusive_active and name in self.exclusive:
+                continue
             if math.fsum([*self.active.values(), self.costs[name]]) <= self.budget:
                 self.pending.remove(name)
                 self.active[name] = self.costs[name]
@@ -55,6 +62,6 @@ class ResourceQueue:
                 return name
         return None
 
-    def complete(self, name: str) -> None:
+    def complete(self, name: Hashable) -> None:
         """Release a finished job, whether it succeeded or failed."""
         del self.active[name]

@@ -18,6 +18,25 @@ from postgwas.core.execution.scheduling import ResourceQueue
 from postgwas.core.paths import configured_output_path
 
 
+def large_chromosome_jobs(costs, policies, *, chromosome_groups=None):
+    """Protect configured chromosomes and the highest estimated workloads."""
+    protected = {str(chromosome) for chromosome in policies.get("execution.protected_large_chromosomes")}
+    groups = chromosome_groups if chromosome_groups is not None else {
+        key: (key,) for key in costs
+    }
+    ranked = sorted(costs, key=lambda key: (-costs[key], str(key)))
+    count = math.ceil(len(ranked) * policies.get("execution.large_chromosome_fraction"))
+    return set(ranked[:count]) | {
+        key for key, chromosomes in groups.items()
+        if any(str(chromosome) in protected for chromosome in chromosomes)
+    }
+
+
+def chromosome_cpu_budget(cpu, policies):
+    """Keep coordinator headroom while allowing a single-CPU run."""
+    return max(1, int(cpu) - int(policies.get("execution.chromosome_coordinator_threads")))
+
+
 def plan_chromosome_schedule(
     policies, chromosome_files, partition_rows, resource_maps, *,
     requested_workers, output_dir, output_layout, sample_id,
@@ -58,8 +77,9 @@ def plan_chromosome_schedule(
         )
     # The lightest jobs bound possible concurrency. Actual admission below also
     # checks the sum, so a large chromosome can reduce simultaneous jobs.
-    workers = min(len(chromosome_files), requested_workers, max(1, cpu // minimum_threads))
-    threads = min(maximum_threads, max(1, cpu // workers))
+    worker_cpu = chromosome_cpu_budget(cpu, policies)
+    workers = min(len(chromosome_files), requested_workers, max(1, worker_cpu // minimum_threads))
+    threads = min(maximum_threads, max(1, worker_cpu // workers))
     estimates = {}
     evidence = {}
     metadata_cache = {}
@@ -125,7 +145,10 @@ def plan_chromosome_schedule(
     return {
         "mode": "adaptive", "workers": workers,
         "threads_per_chromosome": threads,
-        "total_cpu_budget": cpu, "memory_budget_gb": memory,
+        "total_cpu_budget": cpu,
+        "worker_cpu_budget": worker_cpu,
+        "large_chromosomes": sorted(large_chromosome_jobs(estimates, policies), key=str),
+        "memory_budget_gb": memory,
         "parent_rss_gb": parent, "memory_headroom_gb": headroom,
         "worker_memory_budget_gb": available,
         "estimated_memory_gb_by_chromosome": estimates,

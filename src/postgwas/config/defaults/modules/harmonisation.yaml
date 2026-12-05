@@ -1407,6 +1407,9 @@ group_order:
       - memory_gb_per_chromosome
       - scheduling_mode
       - min_threads_per_chromosome
+      - chromosome_coordinator_threads
+      - protected_large_chromosomes
+      - large_chromosome_fraction
       - worker_memory_floor_gb
       - memory_headroom_fraction
       - memory_safety_factor
@@ -6281,16 +6284,41 @@ policies:
       type: enum
       validator: {kind: enum, members: [adaptive, fixed]}
     min_threads_per_chromosome:
-      default: 2
+      default: 1
       help: |-
         What it does: Sets the target minimum CPU allocation per adaptive worker, clipped to the total CPU budget.
         When it applies: adaptive scheduling; the existing threads_per_chromosome remains the maximum.
-        Values: a positive integer no greater than threads_per_chromosome. With 11 CPU threads,
-          at most five workers receive two threads each, subject to memory admission.
+        Values: a positive integer no greater than threads_per_chromosome. With eight CPU threads
+          and one reserved for coordination, up to seven workers may run, subject to memory admission.
       origin: scheduling.py:plan_chromosome_schedule
       recommendation: null
       type: int
       validator: {kind: num, minimum: 1, integer: true}
+    chromosome_coordinator_threads:
+      default: 1
+      help: CPU threads reserved for coordination during adaptive chromosome processing, with at least one thread left for work.
+      origin: scheduling.py:chromosome_cpu_budget
+      recommendation: null
+      type: int
+      validator: {kind: num, minimum: 0, integer: true}
+    protected_large_chromosomes:
+      default: ["1", "2", "3", "4"]
+      help: Chromosomes that must share a single large-job slot even when a partition has few rows.
+      origin: scheduling.py:large_chromosome_jobs
+      recommendation: null
+      type: list
+      validator:
+        kind: list
+        allow_empty: true
+        unique: true
+        item: {kind: text}
+    large_chromosome_fraction:
+      default: 0.25
+      help: Fraction of jobs with the highest estimated memory that share the single large-job slot, rounded up.
+      origin: scheduling.py:large_chromosome_jobs
+      recommendation: null
+      type: float
+      validator: {kind: num, minimum: 0, maximum: 1}
     worker_memory_floor_gb:
       default: 1.0
       help: |-
