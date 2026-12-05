@@ -3,20 +3,27 @@
 from __future__ import annotations
 
 import csv
+from concurrent.futures import FIRST_COMPLETED, wait
+from concurrent.futures.process import BrokenProcessPool
 from copy import copy
+from functools import partial
 import gzip
 import json
+import math
 from pathlib import Path
 import re
 import shutil
 import tempfile
+import time
 import traceback
+from types import SimpleNamespace
 from typing import Any, Mapping
 
 import polars as pl
 import pyarrow as pa
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
+import psutil
 
 from postgwas.core.io.delimiters import (
     open_binary, open_text, resolve_delimiter, skip_table_preamble,
@@ -24,6 +31,7 @@ from postgwas.core.io.delimiters import (
 from postgwas.core.paths import configured_output_matches, configured_output_path
 from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.core.processes import run_checked_command
+from postgwas.core.polars_runtime import bounded_polars_executor
 from postgwas.core.ui.screen import screen_field, screen_line
 from postgwas.core.vcf import (
     extract_vcf_table,
@@ -283,8 +291,7 @@ def _stage_csv(
             "Cannot stage %s %s: %s" % (description, source, exc)
         ) from exc
     log.info(
-        "%s staged: %s rows and %s selected columns; chromosome partitions "
-        "will be read one at a time."
+        "%s staged: %s rows and %s selected columns."
         % (description.capitalize(), f"{rows:,}", len(columns))
     )
     return rows
@@ -912,6 +919,240 @@ def _spooled_lazy(paths: list[Path], empty: pl.DataFrame) -> pl.LazyFrame:
     return pl.scan_parquet(paths) if paths else empty.lazy()
 
 
+def _compare_one_partition(
+    partition,
+    *,
+    input_path: Path,
+    vcf_path: Path,
+    duplicate_path: Path | None,
+    external_eaf_path: Path | None,
+    strand_action_path: Path | None = None,
+    workspace: Path,
+    row,
+    effect_type: str,
+    se_scale: str | None = None,
+    p_value_type: str,
+    eaf_is_maf: bool | None,
+    input_eaf_is_maf: bool | None = None,
+    strand_consensus: str | None = None,
+    settings,
+    policies,
+    external_eaf_mapping,
+    external_eaf_build: str,
+    log: PipelineLogger,
+    post_duplicate_report: tuple[Path, str, str] | None = None,
+    zero_p_context: dict[str, Any] | None = None,
+):
+    input_frame = _read_partition(input_path, partition)
+    vcf_frame = _read_partition(vcf_path, partition)
+    duplicate_frame = (
+        _read_partition(duplicate_path, partition)
+        if duplicate_path is not None else None
+    )
+    post_actions = None
+    if duplicate_frame is not None and "deferred" in duplicate_frame["duplicate_action"]:
+        if post_duplicate_report is None:
+            raise ConcordanceValidationError("No output layout for post-orientation duplicate decisions.")
+        root, pattern, separator = post_duplicate_report
+        path = configured_output_path(
+            root, pattern,
+            dataset_id=row.dataset_id, chromosome=partition,
+        )
+        if not path.is_file():
+            raise ConcordanceValidationError(f"Missing post-orientation duplicate report: {path}")
+        post_actions = pl.read_csv(
+            path, separator=separator,
+            columns=["duplicate_input_row", "duplicate_action"],
+            schema_overrides={"duplicate_input_row": pl.UInt64, "duplicate_action": pl.String},
+        )
+    strand_action_frame = (
+        _read_partition(strand_action_path, partition)
+        if strand_action_path is not None else None
+    )
+    if external_eaf_path is not None:
+        external_eaf_frame = _read_partition(external_eaf_path, partition)
+    elif (
+        row.external_eaf_file
+        and input_frame.height
+        and partition is not None
+    ):
+        external_eaf_frame = _read_external_eaf_partition(
+            row,
+            external_eaf_mapping,
+            partition,
+            external_eaf_build,
+            policies,
+            log,
+            workspace=workspace,
+            batch_rows=int(settings.staging_batch_rows),
+            compression=str(settings.staging_compression),
+        )
+    else:
+        external_eaf_frame = None
+    analysis = compare_input_partition(
+        input_frame,
+        vcf_frame,
+        row,
+        effect_type=effect_type,
+        se_scale=se_scale,
+        p_value_type=p_value_type,
+        eaf_is_maf=eaf_is_maf,
+        input_eaf_is_maf=input_eaf_is_maf,
+        strand_consensus=strand_consensus,
+        settings=settings,
+        policies=policies,
+        external_eaf_frame=external_eaf_frame,
+        external_eaf_mapping=external_eaf_mapping,
+        duplicate_report_frame=duplicate_frame,
+        post_orientation_duplicate_actions=post_actions,
+        strand_action_frame=strand_action_frame,
+        zero_p_context=zero_p_context,
+    )
+    paths = {}
+    schemas = {}
+    for name in _PARTITION_REPORTS:
+        paths[name] = []
+        schemas[name] = _spool_frame(getattr(analysis, name), workspace, paths[name]).schema
+    return analysis.summary, paths, schemas
+
+
+def _partition_worker(partition, compare, workspace):
+    messages = []
+    directory = Path(tempfile.mkdtemp(prefix="concordance-attempt-", dir=workspace))
+    summary, paths, schemas = compare(partition, workspace=directory, log=SimpleNamespace(info=messages.append))
+    return summary, paths, schemas, messages
+
+
+_PARTITION_REPORTS = ("matched", "position_matches", "input_only", "vcf_only", "vcf_duplicates")
+
+
+def _concordance_worker_budget(partitions, paths, threads, memory_gb, policies, *, external_template):
+    """Estimate a conservative cap using the largest staged partition."""
+    gib = 1024 ** 3
+    headroom = max(psutil.Process().memory_info().rss / gib,
+                   memory_gb * policies.get("execution.memory_headroom_fraction"))
+    available = memory_gb - headroom
+    if available <= 0:
+        raise ConcordanceValidationError(
+            "No concordance worker memory remains after parent headroom. Increase --memory-gb."
+        )
+    sizes = dict.fromkeys(partitions, 0.0)
+    for path in (path for path in paths if path is not None):
+        metadata = pq.read_metadata(path)
+        if not metadata.num_rows:
+            continue
+        encoded_bytes = sum(metadata.row_group(i).total_byte_size for i in range(metadata.num_row_groups))
+        bytes_per_row = max(policies.get("execution.memory_bytes_per_variant"),
+                            encoded_bytes / metadata.num_rows * policies.get("execution.study_memory_multiplier"))
+        counts = pl.scan_parquet(path).group_by(PARTITION_COLUMN).len().collect()
+        for chromosome, count in counts.iter_rows():
+            if chromosome in sizes:
+                sizes[chromosome] += count * bytes_per_row / gib
+    reservation = policies.get("execution.memory_safety_factor") * (
+        policies.get("execution.worker_memory_floor_gb") + max(sizes.values())
+    )
+    if external_template:
+        reservation = max(reservation, policies.get("execution.memory_gb_per_chromosome"))
+    cpu_workers = max(1, threads // policies.get("execution.min_threads_per_chromosome"))
+    workers = max(1, min(len(partitions), cpu_workers, math.floor(available / reservation)))
+    worker_threads = min(policies.get("execution.threads_per_chromosome"), max(1, threads // workers))
+    return workers, worker_threads, available
+
+
+def _is_partition_resource_failure(error):
+    """Recognise allocator failures even when staging wrapped the exception."""
+    while error is not None:
+        if isinstance(error, (MemoryError, pa.ArrowMemoryError, BrokenProcessPool)):
+            return True
+        error = error.__cause__
+    return False
+
+
+def _parallel_partitions(partitions, compare, workspace, workers, threads, memory, policies, log):
+    """Drain each pool before retrying unfinished partitions at lower concurrency."""
+    remaining = list(partitions)
+    completed = {}
+    retries = 0
+    while remaining:
+        workers = min(workers, len(remaining))
+        log.info(
+            f"Concordance round {retries + 1}: {workers} worker(s), {threads} thread(s) each, "
+            f"estimated worker headroom {memory / workers:.2f} GiB per slot."
+        )
+        pending = iter(remaining)
+        exhausted = None
+        errors = []
+        deadline = None
+        with bounded_polars_executor(workers, threads) as executor:
+            active = {}
+
+            def submit_next():
+                nonlocal deadline
+                for chromosome in pending:
+                    try:
+                        active[executor.submit(_partition_worker, chromosome, compare, workspace)] = chromosome
+                    except BrokenProcessPool as exc:
+                        deadline = time.monotonic() + policies.get("execution.memory_drain_timeout_seconds")
+                        return exc
+                    break
+                return None
+
+            for _ in range(workers):
+                exhausted = submit_next()
+                if exhausted is not None:
+                    break
+            while active:
+                timeout = None if deadline is None else max(0, deadline - time.monotonic())
+                done, _ = wait(active, timeout=timeout, return_when=FIRST_COMPLETED)
+                if not done:
+                    errors.append(ConcordanceValidationError(
+                        "Concordance workers exceeded the drain deadline. Recovery was disabled."
+                    ))
+                    log.error("Concordance drain deadline exceeded. Waiting for old workers to exit safely.")
+                    deadline = None
+                    continue
+                for future in done:
+                    chromosome = active.pop(future)
+                    try:
+                        summary, paths, schemas, messages = future.result()
+                    except Exception as exc:
+                        if _is_partition_resource_failure(exc):
+                            if exhausted is None:
+                                exhausted = exc
+                                deadline = time.monotonic() + policies.get("execution.memory_drain_timeout_seconds")
+                            log.warning(f"Concordance chromosome {chromosome}: {type(exc).__name__}: {exc}")
+                        else:
+                            errors.append(exc)
+                    else:
+                        for message in messages:
+                            log.info(message)
+                        completed[chromosome] = (summary, paths, schemas)
+                if exhausted is None and not errors:
+                    for _ in done:
+                        exhausted = submit_next()
+                        if exhausted is not None:
+                            break
+        if errors:
+            raise errors[0]
+        remaining = [chromosome for chromosome in remaining if chromosome not in completed]
+        if not remaining:
+            break
+        if workers == 1 or retries >= policies.get("execution.max_retry_rounds"):
+            raise ConcordanceValidationError(
+                f"Concordance stopped after {type(exhausted).__name__} with {workers} worker(s). "
+                "No further lower-concurrency attempt is available. Check available RAM or increase --memory-gb "
+                "when more memory is available."
+            ) from exhausted
+        reduced = max(1, workers // 2)
+        log.warning(
+            f"Previous concordance workers exited. Retrying {len(remaining)} unfinished partition(s) "
+            f"with worker cap {workers} → {reduced} and the same total memory budget."
+        )
+        workers = reduced
+        retries += 1
+    return completed
+
+
 def _compare_staged_partitions(
     *,
     input_path: Path,
@@ -934,115 +1175,50 @@ def _compare_staged_partitions(
     log: PipelineLogger,
     post_duplicate_report: tuple[Path, str, str] | None = None,
     zero_p_context: dict[str, Any] | None = None,
+    threads: int = 1,
+    memory_gb: float | None = None,
 ) -> ConcordanceAnalysis:
     partitions = retained_chromosome_scope(
         _partition_values(input_path, vcf_path), policies,
     ) or [None]
-    log.info(
-        "Concordance comparison will process %s canonical chromosome partition(s) "
-        "sequentially: %s."
-        % (
-            f"{len(partitions):,}",
-            ", ".join("invalid/null" if value is None else str(value) for value in partitions),
-        )
+    log.info(f"Concordance comparison will process {len(partitions):,} canonical chromosome partition(s).")
+    compare = partial(
+        _compare_one_partition, input_path=input_path, vcf_path=vcf_path,
+        duplicate_path=duplicate_path, strand_action_path=strand_action_path, row=row,
+        external_eaf_path=external_eaf_path, effect_type=effect_type, se_scale=se_scale,
+        p_value_type=p_value_type, eaf_is_maf=eaf_is_maf, input_eaf_is_maf=input_eaf_is_maf,
+        strand_consensus=strand_consensus, settings=settings, policies=policies,
+        external_eaf_mapping=external_eaf_mapping, external_eaf_build=external_eaf_build,
+        post_duplicate_report=post_duplicate_report, zero_p_context=zero_p_context,
     )
-    partition_summaries: list[dict[str, Any]] = []
-    report_paths: dict[str, list[Path]] = {
-        "matched": [],
-        "position_matches": [],
-        "input_only": [],
-        "vcf_only": [],
-        "vcf_duplicates": [],
-    }
-    empty_reports: dict[str, pl.DataFrame] = {}
+    if memory_gb is None:
+        completed = {chromosome: compare(chromosome, workspace=workspace, log=log)
+                     for chromosome in partitions}
+    else:
+        workers, worker_threads, available = _concordance_worker_budget(
+            partitions, (input_path, vcf_path, duplicate_path, external_eaf_path, strand_action_path),
+            threads, memory_gb, policies,
+            external_template=bool(row.external_eaf_file and external_eaf_path is None),
+        )
+        completed = _parallel_partitions(
+            partitions, compare, workspace, workers, worker_threads, available, policies, log,
+        )
+    partition_summaries = []
+    report_paths = {name: [] for name in _PARTITION_REPORTS}
+    empty_reports = {}
     for partition in partitions:
-        input_frame = _read_partition(input_path, partition)
-        vcf_frame = _read_partition(vcf_path, partition)
-        duplicate_frame = (
-            _read_partition(duplicate_path, partition)
-            if duplicate_path is not None else None
-        )
-        post_actions = None
-        if duplicate_frame is not None and "deferred" in duplicate_frame["duplicate_action"]:
-            if post_duplicate_report is None:
-                raise ConcordanceValidationError("No output layout for post-orientation duplicate decisions.")
-            root, pattern, separator = post_duplicate_report
-            path = configured_output_path(
-                root, pattern,
-                dataset_id=row.dataset_id, chromosome=partition,
-            )
-            if not path.is_file():
-                raise ConcordanceValidationError(f"Missing post-orientation duplicate report: {path}")
-            post_actions = pl.read_csv(
-                path, separator=separator,
-                columns=["duplicate_input_row", "duplicate_action"],
-                schema_overrides={"duplicate_input_row": pl.UInt64, "duplicate_action": pl.String},
-            )
-        strand_action_frame = (
-            _read_partition(strand_action_path, partition)
-            if strand_action_path is not None else None
-        )
-        if external_eaf_path is not None:
-            external_eaf_frame = _read_partition(external_eaf_path, partition)
-        elif (
-            row.external_eaf_file
-            and input_frame.height
-            and partition is not None
-        ):
-            external_eaf_frame = _read_external_eaf_partition(
-                row,
-                external_eaf_mapping,
-                partition,
-                external_eaf_build,
-                policies,
-                log,
-                workspace=workspace,
-                batch_rows=int(settings.staging_batch_rows),
-                compression=str(settings.staging_compression),
-            )
-        else:
-            external_eaf_frame = None
-        analysis = compare_input_partition(
-            input_frame,
-            vcf_frame,
-            row,
-            effect_type=effect_type,
-            se_scale=se_scale,
-            p_value_type=p_value_type,
-            eaf_is_maf=eaf_is_maf,
-            input_eaf_is_maf=input_eaf_is_maf,
-            strand_consensus=strand_consensus,
-            settings=settings,
-            policies=policies,
-            external_eaf_frame=external_eaf_frame,
-            external_eaf_mapping=external_eaf_mapping,
-            duplicate_report_frame=duplicate_frame,
-            post_orientation_duplicate_actions=post_actions,
-            strand_action_frame=strand_action_frame,
-            zero_p_context=zero_p_context,
-        )
-        partition_summaries.append(analysis.summary)
-        for name in report_paths:
-            frame = getattr(analysis, name)
-            empty_reports[name] = _spool_frame(
-                frame, workspace, report_paths[name],
-            )
+        summary, paths, schemas = completed[partition]
+        partition_summaries.append(summary)
+        for name in _PARTITION_REPORTS:
+            report_paths[name].extend(paths[name])
+            empty_reports.setdefault(name, pl.DataFrame(schema=schemas[name]))
         log.info(
             "Concordance partition %s: input=%s, VCF=%s, matched=%s."
             % (
                 "invalid/null" if partition is None else partition,
-                f"{analysis.summary['input_rows']:,}",
-                f"{analysis.summary['vcf_records']:,}",
-                f"{analysis.summary['matched_variants']:,}",
+                f"{summary['input_rows']:,}", f"{summary['vcf_records']:,}",
+                f"{summary['matched_variants']:,}",
             )
-        )
-        del (
-            analysis,
-            input_frame,
-            vcf_frame,
-            duplicate_frame,
-            external_eaf_frame,
-            strand_action_frame,
         )
 
     return combine_concordance_partitions(
@@ -1650,6 +1826,7 @@ def run_concordance_validation(
     settings,
     policies,
     threads: int,
+    memory_gb: float | None = None,
     bcftools: str,
     output_layout,
     vcf_config,
@@ -1687,8 +1864,8 @@ def run_concordance_validation(
         log.info("Input summary statistics: %s" % row.input_file)
         log.info("VCF: %s" % vcf)
         log.info(
-            "Concordance execution: %s configured thread(s); chromosome "
-            "partitions are processed sequentially." % int(threads)
+            f"Concordance execution: {threads} configured CPU thread(s), "
+            f"memory budget {memory_gb if memory_gb is not None else 'not supplied (serial comparison)'}."
         )
         log.info("Resolved validation settings: %s" % json.dumps(settings.model_dump(mode="json"), sort_keys=True))
         log.info(
@@ -1890,6 +2067,7 @@ def run_concordance_validation(
             external_eaf_build=observed_build,
             log=log,
             zero_p_context=decisions,
+            threads=threads, memory_gb=memory_gb,
         )
         reports = {
             "summary": _write_summary(_summary_rows(analysis, {

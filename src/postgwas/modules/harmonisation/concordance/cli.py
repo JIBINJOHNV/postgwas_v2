@@ -125,6 +125,7 @@ def run_standalone_validation(args) -> dict:
         settings=config.modules.harmonisation.concordance_validation,
         policies=load_policies(config.modules.harmonisation.policies),
         threads=config.execution.threads,
+        memory_gb=config.execution.memory_gb,
         bcftools=config.resources.executables.bcftools,
         output_layout=args._resolved_output_layout,
         vcf_config=config.modules.harmonisation.vcf_processing.model_dump(),

@@ -2040,6 +2040,7 @@ def _run_validated_rows(
                         settings=config.modules.harmonisation.concordance_validation,
                         policies=load_policies(config.modules.harmonisation.policies),
                         threads=config.execution.threads,
+                        memory_gb=config.execution.memory_gb,
                         bcftools=config.resources.executables.bcftools,
                         output_layout=defaults["output_layout"],
                         vcf_config=defaults["vcf_processing"],

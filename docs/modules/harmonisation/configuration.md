@@ -2056,13 +2056,24 @@ as not applicable.
 Concordance does not materialize the complete raw summary-statistics table and
 extracted VCF together. It streams only the configured comparison columns once
 into temporary Parquet staging tables while assigning immutable one-based
-source-row IDs. The existing scientific comparison then runs sequentially for
-each canonical chromosome value, including a separate invalid/null group.
+source-row IDs. Each canonical chromosome value, including the invalid/null
+group, is compared independently. CLI runs reuse the resolved CPU and memory
+budgets for bounded workers. The largest staged chromosome estimate, estimated
+parent headroom and the per-worker thread limit constrain admission. A direct
+library call that omits the memory budget keeps sequential comparison.
+
+On an allocator failure or a lost process pool, concordance stops submitting
+work and drains the old pool. A fresh pool retries only unfinished partitions
+at half the previous worker cap. The same total memory budget gives the
+remaining workers more headroom. The existing chromosome retry limit and drain
+deadline apply. If the drain deadline expires, recovery is disabled and the
+scheduler waits for the old pool to exit. The run cannot obtain additional RAM
+from the operating system or a job scheduler.
 `concordance_validation.staging_batch_rows` bounds the rows held during source-ID
 assignment, and `staging_compression` controls the temporary Parquet compression.
 Duplicate decisions and a single all-chromosome external EAF file use the same
 partition key. A per-chromosome external EAF template is resolved with the VCF's
-confirmed build and read only for the active chromosome, avoiding a combined
+confirmed build and read only for the active chromosome partition, avoiding a combined
 genome-wide reference table. Each chromosome produces the aligned comparison
 frames and counts without calculating metric suites that the combiner would
 discard. Compact partition counts are combined globally, and the final overall,
