@@ -764,13 +764,14 @@ fatal warnings remain immediate; this display timing does not alter inference.
 
 ### Effect-statistic concordance
 
-Chromosome step 09 only produces Z: it retains a supplied value or calculates
-`Z = BETA / SE` where BETA and SE are finite and SE exceeds the positive,
-configurable division floor. An unusable calculation input leaves Z empty; no
-validation policy is applied and no row is removed in this step.
+Chromosome step 09 retains supplied Z and fills missing Z using `Z = BETA / SE`
+where BETA and SE are finite and SE is strictly positive. Partial backfill
+requires a finite quotient. Malformed and non-finite supplied Z still follow
+Z validation. The recovery count is recorded, and recovered Z does not count
+as independent evidence in the BETA/SE–Z agreement check.
 
 Chromosome step 10 owns the six basic checks and runs them exactly once: SE
-missing, SE non-finite, SE at or below the division floor, BETA missing or
+missing, SE non-finite, SE at or below zero, BETA missing or
 non-finite, BETA exactly zero, and Z missing or non-finite. The SE masks are
 mutually exclusive and finiteness is tested before the denominator threshold,
 so positive infinity cannot pass and one row is not counted under multiple SE

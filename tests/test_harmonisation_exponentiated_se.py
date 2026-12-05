@@ -5,12 +5,15 @@ import math
 import polars as pl
 import pytest
 
+from postgwas.modules.harmonisation.effect_validation import validate_effect_statistics
 from postgwas.modules.harmonisation.effect_type import (
     EffectTypeError,
     detect_or_standard_error_scale,
     harmonise_effect_estimates,
 )
 from postgwas.modules.harmonisation.policies import default_policies
+from postgwas.modules.harmonisation.summary_statistics_io import normalise_summary_statistics_values
+from postgwas.modules.harmonisation.z_score import derive_z_score_from_effect_and_standard_error
 
 
 def _frame(scale, rows=120):
@@ -214,3 +217,35 @@ def test_all_null_effects_provide_no_scale_confirmation():
     )
     assert detected is None
     assert evidence["informative_variants"] == 0
+
+
+def test_partial_z_recovery_preserves_invalid_values_and_concordance_denominator():
+    raw = pl.DataFrame({
+        "row": ["supplied", "recovered", "malformed", "infinite", "zero_se", "overflow"],
+        "BETA": [0.2, -0.3, 0.2, 0.2, 0.2, 1e308],
+        "SE": [0.1, 0.1, 0.1, 0.1, 0.0, 1e-14],
+        "Z": ["7", None, "bad", "inf", None, None],
+    })
+    source = normalise_summary_statistics_values(
+        raw, "CHR", numeric_columns=("Z",), preserve_invalid_numeric_columns=("Z",),
+    )
+    policies = default_policies().with_overrides({
+        "validation.beta_se_z_concordance": "warn",
+        "validation.z_pval_concordance": "off",
+        "validation.max_reject_fraction": 1.0,
+    })
+    derived, qc, mapping = derive_z_score_from_effect_and_standard_error(
+        "1", source, {"beta_col": "BETA", "se_col": "SE", "imp_z_col": "Z"},
+        policies=policies,
+    )
+    assert qc["z_recovered_rows"] == 1
+    assert derived["Z"].null_count() == 2
+    assert derived["Z"].is_nan().sum() == 1
+    result, validation, _ = validate_effect_statistics(
+        "1", derived, mapping, policies=policies, z_recovered_column=qc["z_recovered_column"],
+    )
+    assert result["row"].to_list() == ["supplied", "recovered"]
+    assert result["Z"].to_list() == pytest.approx([7.0, -3.0])
+    assert validation["removed_by_reason"] == {"z_invalid": 3, "se_non_positive": 1}
+    assert validation["beta_se_z_concordance"]["checked"] == 1
+    assert validation["beta_se_z_concordance"]["discordant"] == 1

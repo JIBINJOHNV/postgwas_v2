@@ -830,12 +830,13 @@ See [Authoritative input mappings](sample-sheet.md#authoritative-input-mappings)
    `p = 0` without SE or usable Z fails by default because zero is
    underflow/censoring, not an exact probability.
 
-9. **Chromosome step 9 — Produce the final Z score.** Keep a supplied Z;
-   otherwise calculate `Z = BETA / SE` only where BETA and SE are finite and
+9. **Chromosome step 9 — Produce the final Z score.** Keep a supplied Z. For missing values, calculate `Z = BETA / SE` only where BETA and SE are finite and
    `SE > 0`. There is no configurable SE cutoff. A finite negative BETA is valid,
    and a valid zero BETA gives `Z = 0`. Unusable calculation inputs leave Z empty;
    a non-finite calculated Z is handled by the existing Z-validity gate in the
-   next step. This calculation step removes no row.
+   next step. Partial backfill requires a finite quotient. Malformed supplied Z
+   still follows Z validation. Step 9 records the recovery count and removes
+   no row. Recovered values do not count as independent BETA/SE–Z checks.
 
 10. **Chromosome step 10 — Check statistical agreement.** Apply the six
     basic SE, BETA, and Z checks; handle SE-from-clipped-p-value provenance;

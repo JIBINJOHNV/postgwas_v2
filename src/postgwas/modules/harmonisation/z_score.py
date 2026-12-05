@@ -4,7 +4,7 @@ Public entry point: ``derive_z_score_from_effect_and_standard_error``.
 
     Z = BETA / SE
 
-A study that already supplies a Z score keeps it. Otherwise this step computes
+A study-supplied Z score is retained. For missing values this step computes
 ``Z = BETA / SE`` only where BETA and SE are finite and SE is strictly positive.
 The immediately following effect-
 statistics step owns the six basic BETA, SE and Z checks and applies their
@@ -69,17 +69,6 @@ def derive_z_score_from_effect_and_standard_error(
     existing_z_col = optional_text(sample_column_dict.get("imp_z_col"))
     has_existing_z = existing_z_col is not None and existing_z_col in df.columns
 
-    if has_existing_z:
-        df = df.with_columns(
-            pl.col(existing_z_col).cast(pl.Float64, strict=False).alias(existing_z_col)
-        )
-        sample_column_dict["imp_z_col"] = existing_z_col
-        _info(
-            logger,
-            "The study supplies a Z score in column '{}', so it is used as given and "
-            "not recalculated.".format(existing_z_col),
-        )
-
     has_beta_se = (
         beta_col is not None
         and se_col is not None
@@ -108,42 +97,43 @@ def derive_z_score_from_effect_and_standard_error(
             pl.col(beta_col).cast(pl.Float64, strict=False),
             pl.col(se_col).cast(pl.Float64, strict=False),
         )
-    else:
-        _info(
-            logger,
-            "The effect size and standard error columns are not both present. The "
-            "study-supplied Z score in column '{}' is retained for the single "
-            "validation gate in step 10.".format(existing_z_col),
-        )
-
-    if not has_existing_z:
-        output_z_col = unused_column_name("imp_z_col", df)
+    recover_partial_z = has_existing_z and has_beta_se and df.get_column(existing_z_col).null_count() > 0
+    if not has_existing_z or recover_partial_z:
         beta = pl.col(beta_col)
         se = pl.col(se_col)
-        df = df.with_columns(
-            pl.when(
-                beta.is_not_null()
-                & beta.is_finite()
-                & se.is_not_null()
-                & se.is_finite()
-                & (se > 0)
-            )
+        calculated_z = (
+            pl.when(beta.is_finite() & se.is_finite() & (se > 0))
             .then(beta / se)
-            .otherwise(None)
-            .alias(output_z_col)
         )
+    recovered = 0
+    if has_existing_z:
+        supplied_z = pl.col(existing_z_col)
+        z = supplied_z.cast(pl.Float64, strict=False)
+        if recover_partial_z:
+            # Keep a row flag through step 10 so a calculated Z does not
+            # count as independent evidence of agreement with BETA / SE.
+            recovered_column = unused_column_name("__postgwas_z_recovered", df)
+            eligible = supplied_z.is_null() & calculated_z.is_finite().fill_null(False)
+            df = df.with_columns(eligible.alias(recovered_column))
+            recovered = int(df.get_column(recovered_column).sum() or 0)
+            if recovered:
+                z = pl.when(pl.col(recovered_column)).then(calculated_z).otherwise(z)
+                qc_info["z_recovered_column"] = recovered_column
+            else:
+                df = df.drop(recovered_column)
+        df = df.with_columns(z.alias(existing_z_col))
+        sample_column_dict["imp_z_col"] = existing_z_col
+        _info(logger, "Retained supplied Z scores from '%s'; recovered %d missing values as BETA / SE."
+              % (existing_z_col, recovered))
+    else:
+        output_z_col = unused_column_name("imp_z_col", df)
+        df = df.with_columns(calculated_z.alias(output_z_col))
         sample_column_dict["imp_z_col"] = output_z_col
-        _info(
-            logger,
-            "The study supplies no Z score, so Z was calculated as BETA / SE from "
-            "columns '{}' and '{}' into '{}'. Rows with unusable inputs were "
-            "left with a null "
-            "calculated Z for the single validation gate in step 10.".format(
-                beta_col, se_col, output_z_col,
-            ),
-        )
+        _info(logger, "No study Z column was supplied; calculated Z as BETA / SE into '%s'."
+              % output_z_col)
 
     qc_info.update({
+        "z_recovered_rows": recovered,
         "z_column": sample_column_dict["imp_z_col"],
         "total_variants": df.height,
     })

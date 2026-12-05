@@ -2465,6 +2465,7 @@ def process_one_chromosome(
         # --------------------------------------------------------------
         # 10  effect_statistics_validation
         # --------------------------------------------------------------
+        recovered_column = z_qc.pop("z_recovered_column", None)
         df, effect_validation_qc, sample_column_dict = validate_effect_statistics(
             chromosome,
             df,
@@ -2472,9 +2473,13 @@ def process_one_chromosome(
             policies=pol,
             logger=logger,
             rejects=rejects,
+            z_recovered_column=recovered_column,
             step_number=10,
             step_total=CHR_STEP_TOTAL,
         )
+
+        if recovered_column is not None:
+            df = df.drop(recovered_column)
 
         # --------------------------------------------------------------
         # 11  info_harmonisation
@@ -4741,6 +4746,7 @@ def _run_post_merge_stages(
         output_directory=sample_column_dict["output_folder"],
         run_manifest=str(manifest_path),
         vcf_config=vcf_config,
+        z_recovered_rows=_metric_total(postgwas_qc_df2, "z_recovered_rows"),
     )
     manifest["vcf_provenance"] = vcf_provenance
 

@@ -1175,6 +1175,7 @@ def _chromosome_analysis_lines(summary, width):
     if zscore:
         section("Z score", [
             ("Calculation / source", _source_name(zscore.get("z_source"))),
+            ("Missing Z recovered", count(zscore, "z_recovered_rows")),
             ("Exact zero effects", count(validation, "variants_with_zero_beta")),
             ("Zero-effect action", value(validation, "beta_zero_action")),
             ("Invalid BETA/SE removed", count(validation, "variants_removed_invalid_beta_se")),

@@ -386,6 +386,8 @@ def validate_effect_statistics(
     rejects=None,
     step_number=10,
     step_total=16,
+    *,
+    z_recovered_column=None,
 ):
     # type: (str, pl.DataFrame, Dict[str, Any], Any, Any, Any, int, int) -> Tuple[pl.DataFrame, Dict[str, Any], Dict[str, Any]]
     """Pipeline step 10 - remove variants whose effect statistics are unusable.
@@ -480,7 +482,7 @@ def validate_effect_statistics(
         # 5. Optional supplied-Z vs BETA / SE concordance
         # ------------------------------------------------------------------
         df, concordance = _beta_se_z_concordance(
-            df, beta_col, se_col, z_col, pol, ctx, rejects, qc_info,
+            df, beta_col, se_col, z_col, pol, ctx, rejects, qc_info, z_recovered_column,
         )
         qc_info["beta_se_z_concordance"] = concordance
         record("beta_se_z_discordant", concordance.get("removed", 0))
@@ -553,7 +555,9 @@ def validate_effect_statistics(
     return df, qc_info, sample_column_dict
 
 
-def _beta_se_z_concordance(df, beta_col, se_col, z_col, pol, ctx, rejects, qc_info):
+def _beta_se_z_concordance(
+    df, beta_col, se_col, z_col, pol, ctx, rejects, qc_info, z_recovered_column,
+):
     """Compare a supplied Z score with the Wald identity ``Z = BETA / SE``."""
     action = pol.get("validation.beta_se_z_concordance")
     absolute_tolerance = float(pol.get("validation.beta_se_z_absolute_tolerance"))
@@ -599,6 +603,8 @@ def _beta_se_z_concordance(df, beta_col, se_col, z_col, pol, ctx, rejects, qc_in
         & z.is_not_null() & z.is_finite()
         & expected.is_finite()
     )
+    if z_recovered_column is not None:
+        comparable = comparable & ~pl.col(z_recovered_column)
     difference = (z - expected).abs()
     allowed = pl.lit(absolute_tolerance) + pl.lit(relative_tolerance) * expected.abs()
     discordant = comparable & (difference > allowed)

@@ -315,6 +315,7 @@ def build_harmonisation_vcf_provenance(
     output_directory: str,
     run_manifest: str,
     vcf_config: Mapping[str, Any],
+    z_recovered_rows: int | None = None,
 ) -> dict[str, str]:
     """Return configured-header logical values for one harmonised dataset."""
     provenance_config = dict(vcf_config["provenance"])
@@ -623,17 +624,20 @@ def build_harmonisation_vcf_provenance(
         "se_output_field": str(output_fields["se"]),
         "z_input_column": str(sample.get("imp_z_col") or missing),
         "z_source": (
-            "study column"
-            if optional_text(sample.get("imp_z_col")) is not None
+            "study column with missing Z recovered from BETA and SE" if z_recovered_rows
+            else "study column" if optional_text(sample.get("imp_z_col")) is not None
             else "derived from harmonised BETA and SE"
         ),
         "z_harmonisation": (
-            "Supplied Z retained and oriented to the final VCF ALT allele"
+            "Supplied Z oriented to final VCF ALT; missing Z recovered before effect-statistic validation"
+            if z_recovered_rows
+            else "Supplied Z retained and oriented to the final VCF ALT allele"
             if optional_text(sample.get("imp_z_col")) is not None
             else "Calculated from harmonised BETA and SE"
         ),
         "z_formula": (
-            "No Z calculation; supplied Z retained"
+            "Z = BETA / SE for missing Z" if z_recovered_rows
+            else "No Z calculation; supplied Z retained"
             if optional_text(sample.get("imp_z_col")) is not None
             else "Z = BETA / SE"
         ),

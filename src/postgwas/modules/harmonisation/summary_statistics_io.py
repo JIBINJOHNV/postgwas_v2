@@ -320,6 +320,7 @@ def normalise_summary_statistics_values(
     sample_count_columns=None,
     compound_numeric_columns=None,
     conversion_counts=None,
+    preserve_invalid_numeric_columns=(),
 ) -> pl.DataFrame:
     """
     Normalize configured scientific numeric columns after the first read.
@@ -328,8 +329,10 @@ def normalise_summary_statistics_values(
     columns are forced to strings by :func:`load_summary_statistics_table`, so
     numeric-looking IDs never pass through Float64.
 
-    Scalar numeric values that cannot be parsed become null and are reported;
-    the immutable source snapshot retains their original text for rejection
+    Scalar numeric values that cannot be parsed become null and are reported.
+    Selected columns mark malformed values as NaN to distinguish them from
+    genuinely missing values during row-level recovery.
+    The immutable source snapshot retains their original text for rejection
     provenance. Sample-count columns use the configured nearest-integer/fail
     contract, audit rounded cells and fail on invalid provided counts before
     missing-N handling. Configured compound numeric columns such as delimited
@@ -389,17 +392,22 @@ def normalise_summary_statistics_values(
                 "non_missing": original.len() - original.null_count(),
                 "invalid": new_nulls,
             }
-        valid_cols.append(numeric_series)
+        preserve_invalid = col in preserve_invalid_numeric_columns
         if new_nulls > 0:
-            non_null = original.len() - original.null_count()
+            if preserve_invalid:
+                numeric_series = numeric_series.set(
+                    original.is_not_null() & numeric_series.is_null(), float("nan"),
+                )
             _emit(
                 logger,
                 "Configured numeric column '%s' had %d of %d non-missing values "
-                "that could not be parsed; those cells were set to missing. "
+                "that could not be parsed; those cells were marked as %s. "
                 "Original input values remain available in rejection provenance."
-                % (col, new_nulls, non_null),
+                % (col, new_nulls, original.len() - original.null_count(),
+                   "invalid" if preserve_invalid else "missing"),
                 warn=True,
             )
+        valid_cols.append(numeric_series)
     df = df.with_columns(valid_cols)
     # 4. Chromosome Fix (12.0 -> 12)
     if chr_col and chr_col in df.columns and chr_col not in preserved:
@@ -1916,6 +1924,7 @@ def read_summary_statistics(
             numeric_columns=numeric_columns,
             sample_count_columns=sample_count_columns,
             compound_numeric_columns=compound_numeric_columns,
+            preserve_invalid_numeric_columns=(optional_text(sample_column_dict.get("imp_z_col")),),
             conversion_counts=field_completeness["numeric_conversion_by_column"],
         )
         # A selected encoding must not mistake a failed source cast for an
