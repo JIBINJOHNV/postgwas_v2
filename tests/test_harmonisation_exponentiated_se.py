@@ -4,14 +4,20 @@ import math
 
 import polars as pl
 import pytest
+from scipy.stats import norm
 
+from postgwas.modules.harmonisation.effect_from_z import derive_effect_and_standard_error_from_z
 from postgwas.modules.harmonisation.effect_validation import validate_effect_statistics
 from postgwas.modules.harmonisation.effect_type import (
     EffectTypeError,
     detect_or_standard_error_scale,
     harmonise_effect_estimates,
 )
+from postgwas.modules.harmonisation.p_values import harmonise_p_values
 from postgwas.modules.harmonisation.policies import default_policies
+from postgwas.modules.harmonisation.standard_error import (
+    derive_standard_error_from_effect_and_p_value,
+)
 from postgwas.modules.harmonisation.summary_statistics_io import normalise_summary_statistics_values
 from postgwas.modules.harmonisation.z_score import derive_z_score_from_effect_and_standard_error
 
@@ -249,3 +255,37 @@ def test_partial_z_recovery_preserves_invalid_values_and_concordance_denominator
     assert validation["removed_by_reason"] == {"z_invalid": 3, "se_non_positive": 1}
     assert validation["beta_se_z_concordance"]["checked"] == 1
     assert validation["beta_se_z_concordance"]["discordant"] == 1
+
+
+@pytest.mark.parametrize("action", ["fail", "reject", "approximate"])
+def test_nonfinite_se_recovery_keeps_literal_zero_se_policy(action):
+    policies = default_policies().with_overrides({"pvalue.zero_missing_se": action})
+    frame = pl.DataFrame({
+        "BETA": [0.2] * 5 + [0.0],
+        "Z": [4.0, None, None, 4.0, None, None],
+        "SE": [float("nan"), float("inf"), float("-inf"), float("nan"), 1e-40, float("inf")],
+        "P": [0.01, 0.01, 0.0, 0.0, 0.01, 0.01],
+    })
+    mapping = {
+        "beta_or_col": "BETA", "beta_col": "BETA",
+        "imp_z_col": "Z", "se_col": "SE", "pval_col": "P",
+    }
+    frame, z_qc, mapping = derive_effect_and_standard_error_from_z(
+        "1", frame, mapping, policies=policies
+    )
+    assert z_qc["se_recovered_from_z"] == 2
+    assert frame["SE"][0] == pytest.approx(0.05)
+    assert frame["SE"][3] == pytest.approx(0.05)
+
+    frame, _, mapping = harmonise_p_values(
+        "1", frame, mapping, decision="raw", policies=policies
+    )
+    result, se_qc, mapping = derive_standard_error_from_effect_and_p_value(
+        "1", frame, mapping, policies=policies
+    )
+    assert se_qc["zero_p_missing_se"] == 0
+    assert se_qc["se_missing_recovered_from_pvalue"] == 1
+    assert result["SE"].to_list() == pytest.approx([
+        0.05, 0.2 / norm.isf(0.005), -math.inf, 0.05, 1e-40, math.inf,
+    ])
+    assert result["SE"][4] == 1e-40

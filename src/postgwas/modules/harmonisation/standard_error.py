@@ -23,8 +23,8 @@ GWAS Catalog requires accompanying precision metadata when a submitted p-value
 is zero: https://www.ebi.ac.uk/gwas/docs/summary-statistics-format
 
 When a supplied SE column is only partly populated, the configured
-``pvalue.derive_partial_missing_se`` policy fills only its null cells. Finite
-study-supplied and Z-derived values are never recalculated. The SE column is
+``pvalue.derive_partial_missing_se`` policy fills eligible null and
+non-finite cells. Finite study-supplied and Z-derived values are never recalculated. The SE column is
 always present on the returned frame so the validation step can read it
 unconditionally.
 
@@ -53,6 +53,7 @@ from .p_values import (
 )
 from .shared.allele_join import unused_column_name
 from .shared.runtime import log_info, log_warning, reject_rows, resolve_policies
+from .shared.statistics import unavailable_numeric
 
 
 __all__ = [
@@ -202,15 +203,26 @@ def derive_standard_error_from_effect_and_p_value(
         if REPORTED_ZERO_COLUMN in df.columns
         else (pl.col(pval_col).cast(pl.Float64, strict=False) == 0).fill_null(False)
     )
-    # Column presence is not row completeness. A partially populated supplied
-    # column and a partially successful BETA/Z recovery both require the same
-    # row-level test here. The Z-recovery flag remains provenance; the null SE
-    # cell is the authoritative statement that recovery is still needed.
-    needs_se = pl.col(se_col).is_null() if has_se else pl.lit(True)
+    missing_se = pl.col(se_col).is_null() if has_se else pl.lit(True)
+    # The existing literal-zero action only applies to absent or null SE.
+    zero_missing_se = reported_zero & missing_se
+    needs_se = missing_se
+    if has_se and derive_partial_missing_se:
+        pvalue = pl.col(pval_col)
+        usable_p = pvalue.is_finite() & (pvalue > 0) & (pvalue <= 1)
+        if log_p_col in df.columns:
+            log_p = pl.col(log_p_col).cast(pl.Float64, strict=False)
+            usable_p = usable_p | (log_p.is_finite() & (log_p <= 0))
+        needs_se = missing_se | (
+            unavailable_numeric(pl.col(se_col))
+            & ~reported_zero
+            & ~_flag(df, CLIPPED_HIGH_COLUMN)
+            & ~_flag(df, CLIPPED_LOW_COLUMN)
+            & usable_p.fill_null(False)
+        )
     n_missing_se_on_entry = int(
         df.select(needs_se.sum().alias("count")).item() or 0
     )
-    zero_missing_se = reported_zero & needs_se
     n_zero_missing_se = int(
         df.select(zero_missing_se.sum().alias("count")).item() or 0
     )
@@ -257,13 +269,6 @@ def derive_standard_error_from_effect_and_p_value(
             context=logger,
             detail="policy pvalue.zero_missing_se=reject",
         )
-        reported_zero = (
-            _flag(df, REPORTED_ZERO_COLUMN)
-            if REPORTED_ZERO_COLUMN in df.columns
-            else (pl.col(pval_col).cast(pl.Float64, strict=False) == 0).fill_null(False)
-        )
-        needs_se = pl.col(se_col).is_null() if has_se else pl.lit(True)
-        zero_missing_se = reported_zero & needs_se
 
     # -------------------------------------------------------
     # SKIP WHEN EVERY ROW HAS SE, OR PARTIAL RECOVERY IS OFF
@@ -316,10 +321,10 @@ def derive_standard_error_from_effect_and_p_value(
         )
         source = (
             "The partial-SE recovery policy is disabled; supplied values in '{}' "
-            "were preserved and remaining null cells were left for "
+            "were preserved and remaining unavailable cells were left for "
             "validation.se_invalid".format(se_col)
             if n_missing_se_on_entry and not derive_partial_missing_se
-            else "Every row already has a standard error in column '{}'".format(se_col)
+            else "No standard-error cells are eligible for P-based recovery in column '{}'".format(se_col)
         )
         _info(
             logger,
@@ -354,7 +359,7 @@ def derive_standard_error_from_effect_and_p_value(
         stats = _se_statistics(df, se_col)
         n_undefined = int(
             df.select(
-                (pl.col(se_col).is_null() | ~pl.col(se_col).is_finite()).sum()
+                unavailable_numeric(pl.col(se_col)).sum()
             ).item()
             or 0
         )
@@ -464,7 +469,7 @@ def derive_standard_error_from_effect_and_p_value(
     # OUT-OF-RANGE P-VALUES
     # -------------------------------------------------------
     zero_approximation = (
-        reported_zero & needs_se
+        zero_missing_se
         if zero_missing_se_action == "approximate"
         else pl.lit(False)
     )
@@ -655,34 +660,28 @@ def derive_standard_error_from_effect_and_p_value(
     df = df.with_columns(
         pl.Series(candidate_column, candidate_se, dtype=pl.Float64)
     )
-    recoverable = needs_se & pl.col(candidate_column).is_finite()
+    candidate = pl.col(candidate_column)
+    recoverable = (
+        needs_se & candidate.is_finite() & ((candidate > 0) | zero_approximation)
+    ).fill_null(False)
     n_requested = int(df.select(needs_se.sum().alias("count")).item() or 0)
     n_recovered = int(df.select(recoverable.sum().alias("count")).item() or 0)
     n_undefined = n_requested - n_recovered
 
-    if has_se:
-        # Preserve every populated supplied or Z-derived value. Only a null SE
-        # cell is eligible for the p-based candidate.
-        df = df.with_columns(
-            pl.when(recoverable)
-            .then(pl.col(candidate_column))
-            .otherwise(pl.col(se_col))
-            .alias(output_se_col)
-        )
-    else:
-        df = df.with_columns(
-            pl.when(pl.col(candidate_column).is_finite())
-            .then(pl.col(candidate_column))
-            .otherwise(None)
-            .alias(output_se_col)
-        )
+    existing_se = pl.col(se_col) if has_se else pl.lit(None)
+    df = df.with_columns(
+        pl.when(recoverable)
+        .then(candidate)
+        .otherwise(existing_se)
+        .alias(output_se_col)
+    )
     df = df.drop(
         [candidate_column, "_pval_safe", "__ln_p_safe", "__ln_p_provenance"]
     )
     sample_column_dict["se_col"] = output_se_col
     _info(
         logger,
-        "Standard-error output column '{}': {:,} missing cell(s) recovered "
+        "Standard-error output column '{}': {:,} unavailable cell(s) recovered "
         "from the selected effect and p-value columns.".format(
             output_se_col, n_recovered,
         ),

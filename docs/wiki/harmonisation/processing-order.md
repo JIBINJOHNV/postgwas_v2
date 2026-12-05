@@ -981,7 +981,7 @@ association did not change.
 | Values available after effect conversion | Action |
 |---|---|
 | BETA and a complete SE column | Keep both. Z is kept if supplied, otherwise calculated later. |
-| BETA and a partially missing SE column | Preserve every populated SE; for null cells require BETA and signed Z to agree in direction, calculate positive `SE = abs(BETA / Z)`, then use BETA and P as the configured fallback. |
+| BETA and a partially missing SE column | Preserve every finite SE; for null or non-finite cells require BETA and signed Z to agree in direction, calculate positive `SE = abs(BETA / Z)`, then use BETA and P as the configured fallback. |
 | BETA and Z, but no SE | Require BETA and signed Z to agree in direction, then calculate positive `SE = abs(BETA / Z)`. Opposite signs, or zero BETA with non-zero Z, are rejected by default as `beta_z_sign_discordant`. |
 | Z and SE, but no BETA | Calculate `BETA = Z × SE`. |
 | Z only | Validate EAF, the configured effective-variance floor, and the finite positive denominator; then estimate standardized BETA and SE using Z, EAF, and Neff. |
@@ -1010,14 +1010,14 @@ At or below that limit, the packaged
 which no positive SE can satisfy both supplied statistics. The reject reason is
 `beta_z_sign_discordant`, and per-chromosome screen summaries report the count.
 The explicit `fail` action remains stricter and stops on any discordant row.
-This check applies only where SE is missing and never overwrites a populated
+This check applies where SE is null or non-finite and preserves every finite
 study SE. The packaged
 `pvalue.derive_partial_missing_se: true` then applies the configured normal-tail
-calculation to any null cells still unresolved. Neither step overwrites a
-populated study or Z-derived SE. Setting the policy to `false` disables only the
-p-based fallback and leaves the remaining null cells for
+calculation to eligible cells still unresolved. Both steps preserve finite
+study and Z-derived SEs. Setting the policy to `false` disables only the
+p-based fallback and leaves unresolved cells for
 `validation.se_invalid`. Literal input `p=0` remains governed separately by
-`pvalue.zero_missing_se` for any retained zero-P row with unresolved SE.
+`pvalue.zero_missing_se` for any retained zero-P row with absent or null SE. An unresolved non-finite SE follows effect-statistics validation.
 Literal raw zeros are handled in the preceding P-value step according to
 `pvalue.zero_action`. [Reported zero P configuration](../../modules/harmonisation/configuration.md#reported-raw-p--0)
 

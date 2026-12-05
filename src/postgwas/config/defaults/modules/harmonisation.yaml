@@ -3570,31 +3570,29 @@ policies:
     derive_partial_missing_se:
       default: true
       help: |-
-        What it does: Fills a missing standard-error cell from that row's harmonised BETA and
-          raw p-value while preserving every standard error already supplied by the study or
-          recovered from a usable Z score.
-        When it applies: chromosome step 08 when an SE column exists but is only partly
-          populated. It does not overwrite a finite supplied or Z-derived SE. Rows without a
-          usable BETA or p-value remain empty for the configured effect-statistics validation
-          gate. Literal input p = 0 continues to follow pvalue.zero_missing_se.
+        What it does: Fills an eligible null or non-finite standard error from that row's
+          harmonised BETA and p-value while preserving finite supplied and Z-derived values.
+        When it applies: chromosome step 08 when a supplied SE column contains eligible cells.
+          Rows without a usable BETA or p-value retain their original SE for validation.
         Recovery order for each row:
-          1. Preserve a non-null standard error supplied by the study.
-          2. If SE is null and finite BETA and a finite, non-zero Z are available, chromosome
-             step 06 first requires signed BETA/Z agreement, then derives the positive value
+          1. Preserve a finite standard error supplied by the study.
+          2. For a null or non-finite SE, chromosome step 06 requires finite BETA and finite,
+             non-zero Z with matching signs, then derives the positive value
              SE = abs(BETA / Z). Directionally incompatible rows follow
              effect_from_z.beta_z_sign_mismatch instead of being assigned a negative SE.
-          3. If SE is still null because Z is absent, null, zero, or non-finite, true enables
+          3. If SE is still unavailable because Z is absent, null, zero, or non-finite, true enables
              the step-08 p-value fallback: |Z| = -ndtri_exp(ln(P) -
              ln(pvalue.se_tail)), followed by SE = |BETA / Z|. The log-probability form remains
              valid when raw P is too small for Float64.
-          4. If BETA or P is unusable, or the calculation is non-finite, leave SE null for the
-             action configured by validation.se_invalid. A literal input P = 0 instead follows
-             pvalue.zero_missing_se because its exact Z cannot be recovered.
+          4. If no finite, positive estimate can be derived, retain the original SE for
+             validation.se_invalid. Rows with literal raw P = 0 and absent or null SE follow
+             pvalue.zero_missing_se. A literal-zero replacement is ineligible for the ordinary
+             P-based recovery of a non-finite SE.
         Values:
-          true - derive only null SE cells as |BETA / z|, where z is obtained from the
+          true - derive eligible null or non-finite SE cells as |BETA / z|, where z is obtained from the
             pvalue.se_tail normal tail, and record the recovered-row count.
           false - disable only the step-08 p-value fallback. Supplied SE and exact step-06
-            BETA/Z recovery are still preserved; remaining null cells proceed to
+            BETA/Z recovery are still preserved; remaining unavailable cells proceed to
             validation.se_invalid. The pvalue.zero_missing_se policy still governs a null-SE
             row whose study p-value was literally zero.
         Example: for SE values [0.02, null, 0.05], true preserves 0.02 and 0.05 and derives only
@@ -3603,7 +3601,7 @@ policies:
           the whole column.
         Scientific basis: for an association statistic with the configured normal-test tail,
           z is recovered from p and SE = |BETA / z|. This is the same calculation already used
-          when the complete study SE column is absent; applying it only to null cells prevents
+          when the complete study SE column is absent; applying it only to eligible cells prevents
           avoidable variant loss without changing reported study estimates.
       origin: standard_error.py:derive_standard_error_from_effect_and_p_value
       recommendation: null

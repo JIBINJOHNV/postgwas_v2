@@ -5,6 +5,11 @@ import math
 import polars as pl
 
 
+def unavailable_numeric(value):
+    """Identify missing or non-finite numeric values without changing them."""
+    return ~value.is_finite().fill_null(False)
+
+
 def valid_frequency_mask(value):
     """Return a null-safe mask for finite probabilities in the closed unit interval.
 
@@ -96,5 +101,6 @@ __all__ = [
     "frequency_maf_screen",
     "pool_frequency_maf_screens",
     "two_sided_negative_log10_p_from_z",
+    "unavailable_numeric",
     "valid_frequency_mask",
 ]

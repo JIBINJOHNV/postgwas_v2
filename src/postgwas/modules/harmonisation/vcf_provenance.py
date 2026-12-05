@@ -213,9 +213,9 @@ def _se_provenance(
             harmonisation = "Supplied SE retained without scale conversion"
             formula = "No SE-scale conversion"
         if z_column is not None:
-            source += "; null cells configured for recovery from harmonised BETA and Z"
+            source += "; null or non-finite cells configured for recovery from harmonised BETA and Z"
             harmonisation += (
-                "; finite supplied values retained and null cells recovered where "
+                "; finite supplied values retained and eligible cells recovered where "
                 "BETA and signed Z were usable and directionally consistent"
             )
             formula += (
@@ -223,13 +223,13 @@ def _se_provenance(
             )
         if derive_partial_missing_se:
             source += (
-                "; remaining null cells configured for recovery from raw P-value"
+                "; remaining null or non-finite cells configured for recovery from raw P-value"
                 if z_column is not None
-                else "; null cells configured for recovery from harmonised BETA "
+                else "; null or non-finite cells configured for recovery from harmonised BETA "
                 "and raw P-value"
             )
             harmonisation += (
-                "; remaining null cells recovered where BETA and P were usable"
+                "; remaining eligible cells recovered where BETA and P were usable"
             )
             formula += (
                 "; remaining missing |Z| = -ndtri_exp(ln(P)-ln(%d)); "

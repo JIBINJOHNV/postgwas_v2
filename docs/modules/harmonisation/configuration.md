@@ -1065,17 +1065,19 @@ passes after dataset step-08 staging. SE has no external-file source. When no SE
 column is selected, it is
 derived from usable Z or from BETA and P under the configured scientific
 policies. When a selected study SE column is only partly populated, the
-pipeline preserves every populated value, first recovers eligible null cells
+pipeline preserves every finite value, first recovers eligible null or non-finite cells
 exactly from BETA and Z, and then uses the packaged
-`pvalue.derive_partial_missing_se: true` BETA/P fallback for null cells still
+`pvalue.derive_partial_missing_se: true` BETA/P fallback for eligible cells still
 unresolved. The p-based inverse-normal calculation uses preserved `ln(P)` and
 `scipy.special.ndtri_exp`, so a positive raw token such as `1e-400` or a
 negative-log10 value of `400` is not clipped before SE recovery. The derived
 counts are recorded in chromosome QC, and the recovery hierarchy is recorded
 in VCF provenance. Setting the policy to `false` disables only the p-based
-fallback and leaves remaining null cells for `validation.se_invalid`.
-If a literal-zero row reaches this stage without an eligible SE, the
-SE-specific YAML setting `pvalue.zero_missing_se` applies.
+fallback and leaves unresolved cells for `validation.se_invalid`.
+If a literal-zero row reaches this stage with absent or null SE,
+`pvalue.zero_missing_se` applies. An unresolved non-finite SE follows
+effect-statistics validation. The ordinary fallback excludes literal-zero
+replacements when recovering a non-finite SE.
 
 When supplied SE is complete, or ordinary partial recovery is disabled and
 no missing-SE zero-P case needs attention, the SE step skips constructing

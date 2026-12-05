@@ -99,6 +99,7 @@ from .shared.runtime import (
     reject_rows,
     resolve_policies,
 )
+from .shared.statistics import unavailable_numeric
 
 
 __all__ = [
@@ -200,7 +201,7 @@ def _beta_z_sign_statistic_expressions(
     effect = pl.col(effect_col).cast(pl.Float64, strict=False)
     z_score = pl.col(z_col).cast(pl.Float64, strict=False)
     needs_se = (
-        pl.col(se_col).cast(pl.Float64, strict=False).is_null()
+        unavailable_numeric(pl.col(se_col).cast(pl.Float64, strict=False))
         if se_col is not None
         else pl.lit(True)
     )
@@ -346,7 +347,7 @@ def _recover_positive_se_from_signed_z(
     A standard error is strictly positive and ``Z = BETA / SE``. Therefore a
     finite, non-zero signed Z can recover SE only when BETA has the same
     non-zero sign. This shared implementation serves both a wholly absent SE
-    column and null cells in a supplied SE column. Only ``supplied_se_col``
+    column and unavailable cells in a supplied SE column. Only ``supplied_se_col``
     identifies supplied values; an output name never selects a source column.
     """
     if supplied_se_col is not None and supplied_se_col not in df.columns:
@@ -361,7 +362,7 @@ def _recover_positive_se_from_signed_z(
         )
     action = str(policies.get("effect_from_z.beta_z_sign_mismatch"))
     needs_se = (
-        pl.col(supplied_se_col).is_null()
+        unavailable_numeric(pl.col(supplied_se_col))
         if supplied_se_col is not None else pl.lit(True)
     )
     beta = pl.col(beta_col)
@@ -416,26 +417,10 @@ def _recover_positive_se_from_signed_z(
             warn_without_collector=True,
         )
 
-    # Rebuild expressions against the surviving frame. The absolute value is
-    # a numerical-domain safeguard; sign agreement is what makes this an exact
-    # recovery instead of a silent correction of contradictory inputs.
-    needs_se = (
-        pl.col(supplied_se_col).is_null()
-        if supplied_se_col is not None else pl.lit(True)
-    )
-    beta = pl.col(beta_col)
-    z_score = pl.col(z_col)
+    candidate = (beta / z_score).abs()
     usable_for_se = (
-        needs_se
-        & beta.is_not_null()
-        & beta.is_finite()
-        & z_score.is_not_null()
-        & z_score.is_finite()
-        & (z_score != 0.0)
-        & (
-            ((beta > 0.0) & (z_score > 0.0))
-            | ((beta < 0.0) & (z_score < 0.0))
-        )
+        finite_nonzero_z_pair & same_nonzero_sign
+        & candidate.is_finite() & (candidate > 0)
     ).fill_null(False)
     n_recovered = _count(df, usable_for_se)
     existing_se = (
@@ -443,12 +428,12 @@ def _recover_positive_se_from_signed_z(
     )
     df = df.with_columns(
         pl.when(usable_for_se)
-        .then((beta / z_score).abs())
+        .then(candidate)
         .otherwise(existing_se)
         .cast(pl.Float64, strict=False)
         .alias(output_se_col)
     )
-    unavailable = pl.col(output_se_col).is_null()
+    unavailable = unavailable_numeric(pl.col(output_se_col))
     n_unavailable = _count(df, unavailable)
     df = df.with_columns(unavailable.alias(SE_UNAVAILABLE_FROM_Z_COLUMN))
 
@@ -636,7 +621,7 @@ def derive_effect_and_standard_error_from_z(
     ==============  =========  ==================================================
     BETA present    SE present  action
     ==============  =========  ==================================================
-    yes             yes        preserve populated SE; fill null cells with
+    yes             yes        preserve finite SE; fill unavailable cells with
                                abs(BETA / Z) only after signed agreement
     yes             no         SE = abs(BETA / Z) after signed agreement, otherwise
                                left to ``derive_standard_error_from_effect_and_p_value``
@@ -699,7 +684,7 @@ def derive_effect_and_standard_error_from_z(
                 if has_z else []
             )
         )
-        missing_se = pl.col(se_col).is_null()
+        missing_se = unavailable_numeric(pl.col(se_col))
         n_missing_se = int(
             df.select(missing_se.sum().alias("count")).item() or 0
         )
@@ -728,7 +713,7 @@ def derive_effect_and_standard_error_from_z(
             _info(
                 logger,
                 "The study supplies both an effect size ('{}') and a standard error "
-                "column ('{}'). Populated SE values were preserved; {} null cell(s) "
+                "column ('{}'). Finite SE values were preserved; {} unavailable cell(s) "
                 "were recovered as positive abs(BETA / Z) values after signed "
                 "BETA/Z agreement against '{}'; {} incompatible cell(s) followed "
                 "effect_from_z.beta_z_sign_mismatch='{}', and {} remain for the "
@@ -746,7 +731,7 @@ def derive_effect_and_standard_error_from_z(
             _info(
                 logger,
                 "The study supplies both an effect size ('{}') and a standard error "
-                "column ('{}'). Populated SE values were preserved; {} null cell(s) "
+                "column ('{}'). Finite SE values were preserved; {} unavailable cell(s) "
                 "remain for the configured p-value fallback because no Z score "
                 "column is available.".format(beta_col, se_col, n_missing_se),
             )
@@ -869,7 +854,7 @@ def derive_effect_and_standard_error_from_z(
                 "following standard-error step applies "
                 "pvalue.zero_missing_se to any row whose raw p-value was zero and, "
                 "when pvalue.derive_partial_missing_se is enabled, attempts to fill "
-                "other null SE cells from BETA and p. Values that remain unresolved "
+                "other unavailable SE cells from BETA and p. Values that remain unresolved "
                 "reach the configured standard-error validation gate."
                 .format(n_undefined),
             )
