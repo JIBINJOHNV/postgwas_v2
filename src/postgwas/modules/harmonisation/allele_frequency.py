@@ -56,7 +56,8 @@ defaults"; ``eaf.degenerate`` defaults to ``reject`` as documented there.
 
 import math
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, wait
+from concurrent.futures.process import BrokenProcessPool
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -64,8 +65,11 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Dict, Optional, Tuple
 
 import polars as pl
+import psutil
+from pyarrow import ArrowMemoryError
 
 from postgwas.core.paths import configured_output_path
+from postgwas.core.polars_runtime import bounded_polars_executor
 from postgwas.core.errors import MissingRequiredArgumentsError
 from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.core.required_arguments import RequiredArgument, require_resolved_arguments
@@ -197,10 +201,77 @@ class StudyAlleleFrequencyError(AlleleFrequencyError):
         )
 
 
+def _prepare_orientation_reference(frame, sample_columns, column, path, population,
+                                   mapping, policies, exclusions, outputs):
+    warnings = []
+    options = {"diagnostic_exclusions": exclusions} if exclusions is not None else {}
+    paired, matches, metadata = prepare_study_reference_matches(
+        frame, sample_columns, column, path, population, mapping, policies,
+        warn=warnings.append, diagnostic_require_biallelic=False,
+        target_study_positions=True, **options,
+    )
+    count = paired.height
+    if outputs:
+        compression = policies.get("input.chromosome_partition_compression")
+        for table, output in zip((paired, matches), outputs):
+            _write_parquet_atomically(table, output, compression=compression)
+        paired, matches = outputs
+    return paired, matches, count, metadata, warnings
+
+
+def _run_orientation_reference_jobs(jobs, workers, policies, emit, progress):
+    """Stop submissions on failure and drain workers before a lower-cap retry."""
+    pending = list(jobs)
+    completed = {}
+    retries = 0
+    while pending:
+        remaining = iter(pending)
+        active = {}
+        failure = resource_failure = None
+        with bounded_polars_executor(min(workers, len(pending)), 1) as executor:
+            while True:
+                while len(active) < workers and failure is None and resource_failure is None:
+                    name = next(remaining, None)
+                    if name is None:
+                        break
+                    try:
+                        active[executor.submit(_prepare_orientation_reference, *jobs[name])] = name
+                    except BrokenProcessPool as exc:
+                        resource_failure = exc
+                if not active:
+                    break
+                done, _ = wait(active, return_when=FIRST_COMPLETED)
+                for future in done:
+                    name = active.pop(future)
+                    try:
+                        completed[name] = future.result()
+                    except (MemoryError, ArrowMemoryError, BrokenProcessPool) as exc:
+                        resource_failure = exc
+                    except Exception as exc:
+                        failure = exc
+                    else:
+                        progress(f"Orientation AF preparation: {len(completed)}/{len(jobs)} reference jobs complete "
+                                  f"({name[0]}).")
+        if failure is not None:
+            raise failure
+        pending = [name for name in pending if name not in completed]
+        if pending:
+            if workers == 1 or retries >= policies.get("execution.max_retry_rounds"):
+                raise StudyAlleleFrequencyError(
+                    f"Orientation AF preparation ran out of worker resources for {pending[0][0]}. "
+                    "Check available RAM and the configured --memory-gb budget."
+                ) from resource_failure
+            workers = max(1, workers // 2)
+            retries += 1
+            emit.warn(f"Orientation AF workers exited. Retrying {len(pending)} unfinished "
+                      f"reference job(s) with {workers} process(es).")
+    return completed
+
+
 def validate_study_allele_frequency(
     df, sample_columns, study_decisions, resource_maps, reference_mapping,
     policies=None, logger=None, *, eaf_replacement_file=None, eaf_replacement_column=None,
-    tabix=None, orientation_source=None, prepared_matches_dir=None,
+    orientation_source=None, prepared_matches_dir=None, progress=None,
 ):
     """Return the AF decision and study frame with reusable reference matches.
 
@@ -283,69 +354,89 @@ def validate_study_allele_frequency(
                                             study_decisions=decisions)
         cpu_budget = pol.get("execution.total_cpu_budget")
         memory_budget = pol.get("execution.memory_budget_gb")
-        workers = min(len(references), max(1, int(cpu_budget or 1) // pol.get("execution.threads_per_chromosome")))
-        if memory_budget is not None and workers > 1:
-            workers = safe_thread_count(workers, pol.get("execution.memory_gb_per_chromosome"),
-                                        available_ram_gb=memory_budget, reporter=None)
-        emit.info(f"Preparing {len(references):,} orientation AF resource(s) with {workers:,} concurrent job(s).")
-
-        def prepare(job):
-            (path, population), chromosomes = job
-            warnings = []
-            chromosome_scope = pl.col(sample_columns["chr_col"]).cast(pl.Utf8).is_in(chromosomes)
-            diagnostic_options = (
-                {"diagnostic_exclusions": deferred_rows.filter(chromosome_scope).select(SOURCE_INPUT_ROW_COLUMN)}
-                if deferred_rows is not None else {}
+        jobs = {}
+        chromosome_column = sample_columns["chr_col"]
+        for key, chromosomes in references.items():
+            path, population = key
+            scope = pl.col(chromosome_column).cast(pl.Utf8).is_in(chromosomes)
+            exclusions = (
+                deferred_rows.filter(scope).select(SOURCE_INPUT_ROW_COLUMN)
+                if deferred_rows is not None else None
+            )
+            outputs = []
+            if prepared_matches_dir is not None:
+                for _ in range(2):
+                    with NamedTemporaryFile(dir=prepared_matches_dir, suffix=".parquet", delete=False) as handle:
+                        outputs.append(Path(handle.name))
+            jobs[key] = (
+                projected.filter(scope), sample_columns, column, path, population,
+                reference_mapping, pol, exclusions, outputs,
+            )
+        workers = min(len(jobs), int(cpu_budget or 1))
+        if memory_budget is not None:
+            gib = 1024 ** 3
+            headroom = max(psutil.Process().memory_info().rss / gib,
+                           memory_budget * pol.get("execution.memory_headroom_fraction"))
+            row_gib = max(job[0].height for job in jobs.values()) * pol.get(
+                "execution.memory_bytes_per_variant") / gib
+            reservation = pol.get("execution.memory_safety_factor") * (
+                pol.get("execution.worker_memory_floor_gb") + row_gib
+                + pol.get("strand.reference_batch_bytes") / gib
             )
             try:
-                paired, matches, metadata = prepare_study_reference_matches(
-                    projected.filter(chromosome_scope),
-                    sample_columns, column, path, population, reference_mapping,
-                    pol, warn=warnings.append, diagnostic_require_biallelic=False,
-                    target_study_positions=True, tabix=tabix, **diagnostic_options,
+                workers = safe_thread_count(
+                    workers, reservation, available_ram_gb=memory_budget - headroom,
+                    reporter=None, enforce_memory_budget=True,
                 )
-            except StrandOrientationError as exc:
+            except ValueError as exc:
                 raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
-            return chromosomes, paired, matches, metadata, warnings
-
-        with ThreadPoolExecutor(max_workers=workers) as executor:
-            for chromosomes, paired, matches, metadata, warnings in executor.map(prepare, references.items()):
-                for warning in warnings:
-                    emit.warn(warning)
-                read = metadata["reference_read"]
-                reference_reads.append(read)
-                record_file_validation(
-                    read["path"], "orientation AF table",
-                    checks=("study allele orientation candidate preparation",),
-                    metrics=read,
-                )
-                diagnostic_stats = metadata["diagnostic_statistics"]
-                diagnostic_non_biallelic += diagnostic_stats["excluded_non_biallelic_rows"]
-                diagnostic_excluded += diagnostic_stats.get("excluded_orientation_rows",
-                    diagnostic_stats["excluded_non_biallelic_rows"])
-                for name, count in diagnostic_stats.get("excluded_counts", {}).items():
-                    diagnostic_exclusion_counts[name] = diagnostic_exclusion_counts.get(name, 0) + count
-                pair_count += paired.height
-                if prepared_matches_dir is None:
-                    pairs.append(paired)
-                    prepared.append(matches)
-                else:
+        progress = progress or emit.info
+        progress(f"Preparing {len(jobs):,} orientation AF resource(s) with {workers:,} concurrent job(s).")
+        try:
+            completed = (
+                _run_orientation_reference_jobs(jobs, workers, pol, emit, progress)
+                if cpu_budget is not None else
+                {key: _prepare_orientation_reference(*job) for key, job in jobs.items()}
+            )
+        except StrandOrientationError as exc:
+            raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
+        for key, chromosomes in references.items():
+            paired, matches, count, metadata, warnings = completed[key]
+            for warning in warnings:
+                emit.warn(warning)
+            read = metadata["reference_read"]
+            reference_reads.append(read)
+            record_file_validation(
+                read["path"], "orientation AF table",
+                checks=("study allele orientation candidate preparation",),
+                metrics=read,
+            )
+            diagnostic_stats = metadata["diagnostic_statistics"]
+            diagnostic_non_biallelic += diagnostic_stats["excluded_non_biallelic_rows"]
+            diagnostic_excluded += diagnostic_stats.get("excluded_orientation_rows",
+                diagnostic_stats["excluded_non_biallelic_rows"])
+            for name, count_excluded in diagnostic_stats.get("excluded_counts", {}).items():
+                diagnostic_exclusion_counts[name] = diagnostic_exclusion_counts.get(name, 0) + count_excluded
+            pair_count += count
+            pairs.append(paired)
+            if prepared_matches_dir is None:
+                prepared.append(matches)
+            elif len(chromosomes) == 1:
+                prepared_paths[chromosomes[0]] = matches
+            else:
+                shared_matches = pl.read_parquet(matches)
+                for chromosome in chromosomes:
+                    row_ids = jobs[key][0].filter(
+                        pl.col(chromosome_column).cast(pl.Utf8) == chromosome
+                    ).select(SOURCE_INPUT_ROW_COLUMN)
+                    matched_rows = shared_matches.join(row_ids, on=SOURCE_INPUT_ROW_COLUMN, how="semi")
                     with NamedTemporaryFile(dir=prepared_matches_dir, suffix=".parquet", delete=False) as handle:
-                        pair_path = Path(handle.name)
-                    _write_parquet_atomically(paired, pair_path, compression=pol.get("input.chromosome_partition_compression"))
-                    pairs.append(pair_path)
-                    chromosome_column = sample_columns["chr_col"]
-                    for chromosome in chromosomes:
-                        row_ids = projected.filter(pl.col(chromosome_column) == chromosome).select(SOURCE_INPUT_ROW_COLUMN)
-                        matched_rows = matches.join(row_ids, on=SOURCE_INPUT_ROW_COLUMN, how="semi")
-                        with NamedTemporaryFile(dir=prepared_matches_dir, suffix=".parquet", delete=False) as handle:
-                            prepared_path = Path(handle.name)
-                        _write_parquet_atomically(
-                            matched_rows, prepared_path,
-                            compression=pol.get("input.chromosome_partition_compression"),
-                        )
-                        prepared_paths[chromosome] = prepared_path
-                prepared_references.update({chromosome: metadata for chromosome in chromosomes})
+                        prepared_path = Path(handle.name)
+                    _write_parquet_atomically(
+                        matched_rows, prepared_path, compression=pol.get("input.chromosome_partition_compression")
+                    )
+                    prepared_paths[chromosome] = prepared_path
+            prepared_references.update({chromosome: metadata for chromosome in chromosomes})
         if prepared_matches_dir is None:
             paired = pl.concat(pairs, rechunk=False)
             comparison_pairs = paired

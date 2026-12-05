@@ -3471,8 +3471,9 @@ def _prepare_dataset_for_chromosome_processing(
             default_eaf_colmap, policies=policies, logger=logger,
             eaf_replacement_file=eaf_replacement_file,
             eaf_replacement_column=eaf_replacement_column,
-            tabix=executables.get("tabix"), orientation_source=default_eaf_reference_source,
+            orientation_source=default_eaf_reference_source,
             prepared_matches_dir=prepared_matches_dir,
+            progress=lambda message: _announce(logger, screen_line("info", message)),
         )
     except StudyAlleleFrequencyError as exc:
         decisions = getattr(exc, "study_decisions", None) or study_decisions

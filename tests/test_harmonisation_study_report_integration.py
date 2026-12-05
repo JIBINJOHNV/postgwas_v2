@@ -4,8 +4,7 @@ from pathlib import Path
 import json
 import math
 import os
-import shutil
-import subprocess
+import gzip
 import time
 from types import SimpleNamespace
 
@@ -29,39 +28,28 @@ from postgwas.modules.harmonisation.study_reporting import render_study_decision
 from postgwas.modules.harmonisation.study_z_p_qc import assess_study_z_p
 
 
-@pytest.mark.skipif(not shutil.which("tabix") or not shutil.which("bgzip"), reason="Tabix and BGZF are required")
-def test_orientation_reference_index_and_stream_retain_all_alleles(tmp_path):
+def test_orientation_polars_scan_retains_all_alleles_across_batches(tmp_path):
     from postgwas.modules.harmonisation.orientation_reference import read_study_orientation_reference
 
     source = tmp_path / "panel.tsv.gz"
-    with source.open("wb") as handle:
-        subprocess.run(
-            ["bgzip", "-c"], stdout=handle, check=True, text=True,
-            input="CHR\tPOS\tREF\tALT\tEUR\n1\t10\tC\tA\t0.03\n"
-                  "1\t10\tC\tG\t0.12\n1\t20\tA\tG\t0.2\n",
-        )
-    subprocess.run(["tabix", "-s", "1", "-b", "2", "-e", "2", "-S", "1", str(source)], check=True)
+    with gzip.open(source, "wt") as handle:
+        handle.write("## example\n\nCHR\tPOS\tREF\tALT\tEUR\n1\t10\tC\tA\t0.03\n"
+                     "1\t10\tC\tG\t0.12\n1\t20\tA\tG\t0.2\n")
     mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
     coordinates = pl.DataFrame({"CHR": ["1", "1"], "POS": [10, 30]})
-    settings = default_policies().with_overrides({
-        "strand.reference_batch_rows": 1, "strand.reference_index_max_positions": 100,
-    })
+    settings = default_policies().with_overrides({"strand.reference_batch_bytes": 1})
 
-    indexed, index_read = read_study_orientation_reference(
-        source, mapping, "EUR", coordinates, settings, tabix=shutil.which("tabix"),
-    )
-    scanned, stream_read = read_study_orientation_reference(source, mapping, "EUR", coordinates, settings)
-    assert index_read["method"] == "indexed" and stream_read["method"] == "sequential"
-    assert index_read["rows_read"] == 2 and stream_read["rows_read"] == 3
-    assert indexed.to_dicts() == scanned.to_dicts() == [
+    scanned, evidence = read_study_orientation_reference(source, mapping, "EUR", coordinates, settings)
+    assert evidence["method"] == "sequential"
+    assert evidence["rows_read"] == 3
+    assert scanned.to_dicts() == [
         {"CHR": "1", "POS": 10, "REF": "C", "ALT": "A", "EUR": .03},
         {"CHR": "1", "POS": 10, "REF": "C", "ALT": "G", "EUR": .12},
     ]
-    absent, absent_read = read_study_orientation_reference(
-        source, mapping, "EUR", coordinates.filter(pl.col("POS") == 30),
-        settings, tabix=shutil.which("tabix"),
+    absent, evidence = read_study_orientation_reference(
+        source, mapping, "EUR", coordinates.filter(pl.col("POS") == 30), settings,
     )
-    assert absent.is_empty() and absent_read["method"] == "indexed"
+    assert absent.is_empty() and evidence["rows_read"] == 3
 
 
 def test_default_orientation_scan_checks_out_of_range_af_beyond_study_positions(tmp_path):
@@ -73,6 +61,45 @@ def test_default_orientation_scan_checks_out_of_range_af_beyond_study_positions(
     coordinates = pl.DataFrame({"CHR": ["1"], "POS": [10]})
     with pytest.raises(ValueError, match="outside 0 to 1"):
         read_study_orientation_reference(source, mapping, "EUR", coordinates, default_policies())
+
+
+def test_orientation_workers_drain_before_retrying_only_unfinished_jobs(monkeypatch):
+    from concurrent.futures import Future
+    from contextlib import contextmanager
+    from postgwas.modules.harmonisation import allele_frequency as af
+
+    events = []
+
+    @contextmanager
+    def pool(workers, threads):
+        events.append(("start", workers, threads))
+
+        class Executor:
+            def submit(self, _worker, name):
+                events.append(("submit", name))
+                future = Future()
+                if name == "chr2" and workers == 2:
+                    future.set_exception(MemoryError("test allocation failure"))
+                else:
+                    future.set_result(name)
+                return future
+
+        yield Executor()
+        events.append(("drained", workers))
+
+    monkeypatch.setattr(af, "bounded_polars_executor", pool)
+    jobs = {(name, "EUR"): (name,) for name in ("chr1", "chr2", "chr3")}
+    progress = []
+    result = af._run_orientation_reference_jobs(
+        jobs, 2, default_policies(), SimpleNamespace(warn=lambda message: None), progress.append,
+    )
+
+    assert list(sorted(result.values())) == ["chr1", "chr2", "chr3"]
+    assert events == [
+        ("start", 2, 1), ("submit", "chr1"), ("submit", "chr2"), ("drained", 2),
+        ("start", 1, 1), ("submit", "chr2"), ("submit", "chr3"), ("drained", 1),
+    ]
+    assert "3/3" in progress[-1]
 
 
 def test_native_eaf_preparation_pools_non_palindromic_pairs_across_chromosomes(tmp_path):

@@ -100,8 +100,7 @@ EXPORTABLE_STRAND_ACTIONS = (
 POLICY_KEYS = (
     "strand.mode",
     "strand.native_frequency_swap",
-    "strand.reference_batch_rows",
-    "strand.reference_index_max_positions",
+    "strand.reference_batch_bytes",
     "strand.consensus_threshold",
     "strand.min_informative_variants",
     "strand.palindromic_af_ambiguity_lower",
@@ -548,7 +547,7 @@ def unpack_prepared_reference_matches(df, row_column):
 def prepare_study_reference_matches(
     df, columns, frequency_column, reference_file, population_column,
     reference_mapping, policies, *, warn=None, diagnostic_require_biallelic=True,
-    target_study_positions=False, tabix=None, diagnostic_exclusions=None,
+    target_study_positions=False, diagnostic_exclusions=None,
 ):
     """Align reference AF to original study EA without transforming study data.
 
@@ -586,7 +585,7 @@ def prepare_study_reference_matches(
         ).drop_nulls()
         try:
             reference_rows, reference_read = read_study_orientation_reference(
-                reference_file, reference_mapping, population_column, coordinates, policies, tabix=tabix, warn=warn,
+                reference_file, reference_mapping, population_column, coordinates, policies, warn=warn,
             )
         except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
             raise StrandOrientationError(f"Could not prepare strand reference {reference_file}: {exc}") from exc

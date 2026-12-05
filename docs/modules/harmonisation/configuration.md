@@ -1624,18 +1624,16 @@ YAML the key is under `modules.harmonisation`. `--comparison-af-source` and
 also ALFA EUR. Both selections are resolved through the existing configuration
 loader and recorded with the run.
 
-Native study AF preparation uses `policies.strand.reference_index_max_positions`
-for the maximum number of requested coordinates per resource eligible for a
-Tabix lookup. The default of zero keeps full-panel AF range validation in the
-sequential scan. Set a positive limit for independently validated panels that
-can use indexed matching. PostGWAS verifies the TBI's chromosome and coordinate
-columns and uses sequential scanning when the index is absent, older than the
-source or incompatible. `policies.strand.reference_batch_rows` sets the
-sequential batch size (default 100,000). Both methods retain all allele records
-at each requested site. Indexed reads validate the selected sites. Sequential
-reads also check AF range across scanned rows. Full-read behavior is retained
-when reference duplicate policies request failure on duplicates anywhere in the
-panel. [HTSlib Tabix manual](https://www.htslib.org/doc/tabix.html)
+Native study AF preparation scans tab-delimited orientation AF tables in
+bounded Polars batches. `policies.strand.reference_batch_bytes` sets the
+uncompressed batch size (default 32 MiB). Each scan validates the panel's AF
+range and retains every allele record at the study's requested positions.
+PostGWAS uses one single-threaded process per active reference job, up to the
+resolved CPU and memory budgets. Chromosomes sharing a reference and population
+reuse one scan. Full-table duplicate checks remain in force when configured.
+Remove explicit `strand.reference_index_max_positions` and
+`strand.reference_batch_rows` overrides from older YAML files. Use
+`strand.reference_batch_bytes` to tune scan batch size.
 
 Every choice uses the same configured chromosome TSV path
 contract and must contain the selected population column. This role remains
