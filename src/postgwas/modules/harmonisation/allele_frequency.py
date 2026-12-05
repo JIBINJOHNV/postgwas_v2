@@ -68,6 +68,7 @@ import polars as pl
 import psutil
 from pyarrow import ArrowMemoryError
 
+from postgwas.core.dataframes import LEFT_JOIN_ORDER, NULL_EQUAL_JOIN
 from postgwas.core.paths import configured_output_path
 from postgwas.core.polars_runtime import bounded_polars_executor
 from postgwas.core.errors import MissingRequiredArgumentsError
@@ -875,7 +876,7 @@ def _consume_replacement_assignments(frame, cache, descriptor, keys, policies, *
     selected = frame.with_row_index(order).join(candidates.with_columns(pl.lit(True).alias(marker)),
         # Null keys identify an explicit cached unmatched assignment for this
         # source row; this does not permit null-key matches to reference alleles.
-        on=join_keys, how="left", coalesce=True, join_nulls=True).sort(order)
+        on=join_keys, how="left", coalesce=True, **NULL_EQUAL_JOIN).sort(order)
     if selected.height != frame.height or selected[marker].null_count():
         raise AlleleFrequencyError(label + " cache lacks a known assignment for an oriented study row.")
     selected = selected.drop(marker)
@@ -1255,7 +1256,7 @@ def _prepare_selected_allele_frequency(
                                 cache = cache.drop(binding["assignment_cache"]["column"])
                         physical_path = binding["partition"]["path"]
                         joined = pl.scan_parquet(physical_path).join(cache.lazy(),
-                            on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
+                            on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True, **LEFT_JOIN_ORDER)
                         _write_parquet_atomically(joined, Path(physical_path),
                             compression=str(pol.get("input.chromosome_partition_compression")),
                             expected_rows=rows[chromosome],
@@ -2661,7 +2662,7 @@ def _finalize_external_allele_frequencies(
         .drop("__orientation_resolved")
     )
     matched_all = matched_all.join(
-        palindromic_orientation, on=row_col, how="left", coalesce=True
+        palindromic_orientation, on=row_col, how="left", coalesce=True, **LEFT_JOIN_ORDER
     ).with_columns(
         pl.when(
             matched_palindromic

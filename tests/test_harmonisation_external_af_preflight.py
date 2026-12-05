@@ -232,11 +232,18 @@ def test_external_publication_never_approves_mutated_or_partly_written_shards(tm
             return result
         monkeypatch.setattr(af, "_compare_frequency_pairs", mutation)
     elif when == "after_stream":
+        from io import BytesIO
+
+        changed_parquet = BytesIO()
+        changed.write_parquet(changed_parquet)
         sink = pl.LazyFrame.sink_parquet
-        def mutation(*a, **k):
-            result = sink(*a, **k)
-            changed.write_parquet(path)
+
+        def mutation(frame, destination, *args, **kwargs):
+            result = sink(frame, destination, *args, **kwargs)
+            if isinstance(destination, (str, Path)) and Path(destination).name.startswith(f".{path.name}."):
+                path.write_bytes(changed_parquet.getvalue())
             return result
+
         monkeypatch.setattr(pl.LazyFrame, "sink_parquet", mutation)
     else:
         writer = af._write_parquet_atomically

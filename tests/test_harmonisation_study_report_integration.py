@@ -52,13 +52,30 @@ def test_missing_resource_template_reports_configuration_error(tmp_path):
         )
 
 
+@pytest.mark.skipif(not hasattr(pl.LazyFrame, "collect_batches"), reason="Tests the Polars 2 streaming reader")
+def test_streamed_tsv_projection_preserves_multiline_records_and_missing_values(tmp_path):
+    from postgwas.core.dataframes import iter_csv_batches
+
+    source = tmp_path / "projected.tsv"
+    source.write_text('ID\tIGNORED\tVALUE\n"first\nrecord"\tx\t1e-400\nsecond\ty\tNA\n')
+    result = pl.concat(list(iter_csv_batches(
+        source, batch_rows=1, columns=["ID", "VALUE"], separator="\t",
+        null_values=["NA"], infer_schema_length=0,
+    )))
+
+    assert result.to_dicts() == [
+        {"ID": "first\nrecord", "VALUE": "1e-400"},
+        {"ID": "second", "VALUE": None},
+    ]
+
+
 def test_orientation_polars_scan_retains_all_alleles_across_batches(tmp_path):
     from postgwas.modules.harmonisation.orientation_reference import read_study_orientation_reference
 
     source = tmp_path / "panel.tsv.gz"
     with gzip.open(source, "wt") as handle:
-        handle.write("## example\n\nCHR\tPOS\tREF\tALT\tEUR\n1\t10\tC\tA\t0.03\n"
-                     "1\t10\tC\tG\t0.12\n1\t20\tA\tG\t0.2\n")
+        handle.write("## example\n\nCHR\tPOS\tREF\tALT\tOTHER\tEUR\n1\t10\tC\tA\t0.4\t0.03\n"
+                     "1\t10\tC\tG\t0.5\t0.12\n1\t20\tA\tG\t0.6\t0.2\n")
     mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
     coordinates = pl.DataFrame({"CHR": ["1", "1"], "POS": [10, 30]})
     settings = default_policies().with_overrides({"strand.reference_batch_bytes": 1})

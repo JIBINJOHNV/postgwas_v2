@@ -40,7 +40,8 @@ analysis = [
     "marshmallow==2.18.1",
     "numpy>=1.23,<3",
     "pandas>=2,<3",
-    "polars>=0.20",
+    "polars==0.20.31; python_version < '3.11'",
+    "polars==2.2.0; python_version >= '3.11'",
     "psutil>=5.9",
     "pyliftover>=0.4.1",
     "pyarrow>=12",
@@ -71,6 +72,8 @@ single-cell = [
 test = [
     "build>=1",
     "pytest>=8",
+    # Adapter contract tests import Marshmallow 2, which still uses distutils.
+    "setuptools>=68; python_version >= '3.12'",
 ]
 
 [project.scripts]

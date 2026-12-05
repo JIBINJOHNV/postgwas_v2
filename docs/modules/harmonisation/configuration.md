@@ -1,5 +1,26 @@
 # Harmonisation configuration
 
+## Separate analysis and GWAS-to-VCF environments
+
+The Python analysis extra uses Polars 2.2.0 on Python 3.11 and newer. The
+existing Conda analysis environment uses the legacy Polars 0.20.31 release.
+Create the new analysis environment separately so it can be validated against
+the legacy environment on identical inputs.
+
+The bundled converter starts a separate Python process. In the run YAML,
+set `resources.executables.python` to the absolute interpreter path in the
+working converter environment. For example:
+
+```yaml
+resources:
+  executables:
+    python: /path/to/gwas2vcf-env/bin/python
+```
+
+Use the same `bcftools` executable, plugins, sample sheet, reference files,
+and compute settings for a comparison. Compare the rejected rows, QC counts,
+and parsed GRCh37 and GRCh38 VCF records before adopting the new environment.
+
 ## Canonical command
 
 ```console

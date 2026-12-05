@@ -46,6 +46,8 @@ from typing import Any, Dict, List, Optional, Union
 
 import polars as pl
 
+from postgwas.core.dataframes import iter_csv_batches
+
 __all__ = [
     "REASONS",
     "SOURCE_INPUT_ROW_COLUMN",
@@ -756,21 +758,14 @@ def _iter_reject_batches(source, delimiter, batch_rows, multiline_safe):
             yield frame
         return
 
-    reader = pl.read_csv_batched(
+    yield from iter_csv_batches(
         source,
         separator=delimiter,
         infer_schema_length=0,
         has_header=True,
         truncate_ragged_lines=False,
-        batch_size=batch_rows,
+        batch_rows=batch_rows,
     )
-    while True:
-        batches = reader.next_batches(1)
-        if not batches:
-            break
-        for frame in batches:
-            yield frame
-
 
 def _write_reject_batch_stream(
     paths, path, columns, delimiter, compressed, batch_rows, multiline_safe,

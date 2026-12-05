@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any, Callable, Type
+from typing import Any, Callable, Iterator, Type
 
 import polars as pl
 
 
 FLOAT_DTYPES = (pl.Float32, pl.Float64)
+NULL_EQUAL_JOIN = (
+    {"nulls_equal": True} if "nulls_equal" in inspect.signature(pl.DataFrame.join).parameters
+    else {"join_nulls": True}
+)
+
+LEFT_JOIN_ORDER = (
+    {"maintain_order": "left"} if "maintain_order" in inspect.signature(pl.DataFrame.join).parameters
+    else {}
+)
 
 
 def streaming_collect_options(
@@ -40,6 +49,24 @@ def collect_streaming(
         error_type=error_type,
     )
     return frame.collect(**options)
+
+
+def iter_csv_batches(
+    source, *, batch_rows: int, columns=None, **options,
+) -> Iterator[pl.DataFrame]:
+    """Read bounded CSV batches in source order on both analysis runtimes."""
+    if hasattr(pl.LazyFrame, "collect_batches"):
+        scan = pl.scan_csv(source, glob=False, **options)
+        if columns is not None:
+            scan = scan.select(columns)
+        yield from scan.collect_batches(
+            chunk_size=batch_rows, maintain_order=True, engine="streaming",
+        )
+        return
+
+    reader = pl.read_csv_batched(source, columns=columns, batch_size=batch_rows, **options)
+    while batches := reader.next_batches(1):
+        yield from batches
 
 
 def numeric_column(frame: pl.DataFrame, column: str) -> pl.Expr:
@@ -121,6 +148,7 @@ __all__ = [
     "FLOAT_DTYPES",
     "chromosome_expression",
     "collect_streaming",
+    "iter_csv_batches",
     "count_matching_rows",
     "count_non_null",
     "numeric_column",

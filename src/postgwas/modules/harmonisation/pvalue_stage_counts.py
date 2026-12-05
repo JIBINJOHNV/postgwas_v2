@@ -48,7 +48,7 @@ def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False):
     number = pl.col("number")
     cutoffs = tuple(thresholds[key] for key in BANDS)
     finite = number.is_finite()
-    raw_edges = finite & number.is_in((0, 1, *cutoffs))
+    raw_edges = finite & number.is_in((0.0, 1.0, *cutoffs))
     raw_usable = finite & (number > 0) & (number <= 1) & ~raw_edges
     log_usable = finite & (number > 0)
     log_limits = tuple(-log10(cutoff) for cutoff in cutoffs)

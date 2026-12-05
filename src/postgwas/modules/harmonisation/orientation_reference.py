@@ -27,20 +27,19 @@ def read_study_orientation_reference(path, mapping, population, coordinates, pol
 
     coordinates = coordinates.unique()
     projected = sorted(columns, key=header.index)
-    indices = [header.index(column) for column in projected]
     batch_bytes = int(policies.get("strand.reference_batch_bytes"))
     frames = []
     scanned = present = retained = 0
     with open_binary(path) as stream:
         skip_table_preamble(stream, comment_prefix="##")
-        stream.readline()
+        header_bytes = stream.readline()
         while block := stream.read(batch_bytes):
             # Reference TSV rows are physical lines with scalar variant fields.
             if not block.endswith(b"\n"):
                 block += stream.readline()
             frame = pl.read_csv(
-                block, separator="\t", has_header=False, columns=indices,
-                new_columns=projected, infer_schema_length=0, raise_if_empty=False,
+                header_bytes + block, separator="\t", columns=projected,
+                infer_schema_length=0, raise_if_empty=False,
                 null_values=list(policies.get("input.null_values")),
             )
             if not frame.height:

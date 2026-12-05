@@ -93,7 +93,7 @@ def annotate_study_snp_alleles(frame, columns, policies):
         return frame.with_columns(singles["count"].alias(STUDY_SNP_ALLELE_COUNT_COLUMN),
             singles["strand_equivalent"].alias(STUDY_SNP_STRAND_EQUIVALENT_COLUMN))
     sites = repeats.group_by("chr", "pos").agg(
-        pl.concat_list("ea", "oa").flatten().n_unique().alias("count"),
+        pl.concat_list("ea", "oa").list.explode().n_unique().alias("count"),
         pl.col("snp").all().alias("snp"),
         ((pl.col("strand_class").n_unique() == 1) & (pl.col("strand_class").first() != 0))
         .alias("strand_equivalent"),

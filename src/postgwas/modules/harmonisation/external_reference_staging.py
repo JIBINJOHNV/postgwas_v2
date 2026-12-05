@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 import polars as pl
+
+from postgwas.core.dataframes import iter_csv_batches
 import pyarrow.parquet as pq
 
 from postgwas.core.io.delimiters import open_text, resolve_delimiter
@@ -210,7 +212,7 @@ def _reference_batches(
                 yield pl.from_pandas(batch).select(list(columns))
         return
 
-    reader = pl.read_csv_batched(
+    yield from iter_csv_batches(
         source,
         separator=separator,
         columns=list(columns),
@@ -218,15 +220,9 @@ def _reference_batches(
         infer_schema_length=int(infer_schema_length),
         ignore_errors=False,
         low_memory=True,
-        batch_size=int(batch_rows),
+        batch_rows=int(batch_rows),
         skip_rows=leading_rows,
     )
-    while True:
-        batches = reader.next_batches(1)
-        if not batches:
-            return
-        yield from batches
-
 
 def projected_reference_batches(
     source: str | Path,
