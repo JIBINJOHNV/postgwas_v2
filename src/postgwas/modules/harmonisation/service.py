@@ -79,6 +79,7 @@ from postgwas.core.ui.screen import screen_field, screen_line
 from postgwas.core.paths import configured_output_path
 from postgwas.core.variant_qc import single_base_variant
 from postgwas.modules.harmonisation.vcf_finalisation import finalise_vcf_headers
+from postgwas.modules.harmonisation.study_z_p_qc import STUDY_Z_P_SECTION
 from postgwas.core.io.artifacts import publish_artifact_set
 from postgwas.core.io.reports import write_json_report
 from postgwas.modules.harmonisation.rejects import (
@@ -3213,7 +3214,7 @@ def _prepare_dataset_for_chromosome_processing(
         raise
     study_decisions.update(strand_decision)
     reporter.publish(study_decisions, ("Effect type", "Standard-error scale", "P-value type",
-        "BETA/Z direction for missing-SE recovery"), policies=policies)
+        STUDY_Z_P_SECTION, "BETA/Z direction for missing-SE recovery"), policies=policies)
     # Retain already-computed scalar evidence for manifest reconstruction.
     dataset_study_decisions = {
         # These optional fields were always present in the manifest contract.

@@ -172,6 +172,19 @@ _REASONS = {
     "pval_null":
         "The p-value is missing.",
 
+    "zero_p_rejected":
+        "The selected zero-P action rejects literal source zeros.",
+    "zero_p_no_usable_z":
+        "The literal-zero row has no usable independent Z or beta and SE.",
+    "zero_p_conflicting_statistics":
+        "Supplied Z and beta divided by SE disagree for the literal-zero row.",
+    "zero_p_reporting_limit":
+        "The uncapped estimated P exceeds the study's configured zero-reporting limit.",
+    "zero_p_insufficient_evidence":
+        "Original positive P values provide insufficient support for this zero-P recovery.",
+    "zero_p_low_agreement":
+        "Agreement on original positive P values is below the configured recovery minimum.",
+
     # -- step 08, standard error from p-value -------------------------------
     "zero_p_missing_se":
         "The reported p-value is zero and neither a supplied standard error nor a "
@@ -267,6 +280,12 @@ _REASON_STEPS = {
     "effect_from_z_invalid_denominator": "06",
     "pval_out_of_range": "07",
     "pval_null": "07",
+    "zero_p_rejected": "07",
+    "zero_p_no_usable_z": "07",
+    "zero_p_conflicting_statistics": "07",
+    "zero_p_reporting_limit": "07",
+    "zero_p_insufficient_evidence": "07",
+    "zero_p_low_agreement": "07",
     "zero_p_missing_se": "08",
     "se_null": "10",
     "se_non_finite": "10",

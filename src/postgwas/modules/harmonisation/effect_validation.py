@@ -62,6 +62,7 @@ from postgwas.core.dataframes import count_matching_rows, numeric_column
 from postgwas.core.values import format_number, format_percentage
 
 from .p_values import (
+    ZERO_P_OUTCOME_COLUMN,
     P_VALUE_EXACT_RAW_KEY,
     P_VALUE_LOG_KEY,
 )
@@ -737,6 +738,10 @@ def _z_pval_concordance(
         difference = np.abs(expected - observed)
 
     comparable = np.isfinite(difference)
+    if ZERO_P_OUTCOME_COLUMN in df.columns:
+        managed = df[ZERO_P_OUTCOME_COLUMN].is_not_null().to_numpy()
+        result["managed_zero_p_excluded"] = int(managed.sum())
+        comparable &= ~managed
     discordant = comparable & (difference > float(tolerance))
 
     result["checked"] = int(comparable.sum())

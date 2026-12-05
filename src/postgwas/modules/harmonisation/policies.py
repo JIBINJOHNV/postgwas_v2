@@ -1275,6 +1275,8 @@ def _cross_check(values):
             )
 
     pair("pvalue.clip_low", "pvalue.clip_high", "p-value")
+    pair("validation.study_z_p_strong_lp", "validation.study_z_p_strongest_lp", "study-wide Z–P")
+    pair("validation.study_z_p_strongest_lp", "validation.study_z_p_extreme_lp", "study-wide Z–P")
     pair("info.clip_min", "info.clip_max", "imputation quality")
     pair(
         "info.clip_tolerance", "info.mach_rsq_max",

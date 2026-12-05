@@ -394,6 +394,28 @@ def _compare_se_candidates(method, reference, candidates, comparable, absolute, 
     return decision, evidence
 
 
+def odds_ratio_wald_z(odds_ratio, standard_error, scale):
+    """Compute a Wald Z after converting the supplied OR and SE to log odds."""
+    import numpy as np
+
+    usable = (
+        np.isfinite(odds_ratio) & (odds_ratio > 0.0)
+        & np.isfinite(standard_error) & (standard_error > 0.0)
+    )
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        beta = np.log(odds_ratio)
+        if scale == "log_odds":
+            log_odds_se = standard_error
+        elif scale == "as_given":
+            log_odds_se = standard_error / odds_ratio
+        elif scale == "exponentiated_log_odds":
+            log_odds_se = np.log(standard_error)
+            usable &= standard_error > 1.0
+        else:
+            raise ValueError(f"Unsupported odds-ratio standard-error scale: {scale}")
+        return np.where(usable, beta / log_odds_se, np.nan)
+
+
 def detect_or_standard_error_scale(
     df: pl.DataFrame,
     effect_col: str,
@@ -445,15 +467,10 @@ def detect_or_standard_error_scale(
         & np.isfinite(standard_error)
         & (standard_error > 0.0)
     )
-    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        beta = np.log(odds_ratio)
-        candidates = {
-            "log_odds": beta / standard_error,
-            "as_given": beta / (standard_error / odds_ratio),
-            "exponentiated_log_odds": np.where(
-                standard_error > 1.0, beta / np.log(standard_error), np.nan,
-            ),
-        }
+    candidates = {
+        scale: odds_ratio_wald_z(odds_ratio, standard_error, scale)
+        for scale in OR_STANDARD_ERROR_SCALES
+    }
 
     evidence = {
         "rows": int(df.height),

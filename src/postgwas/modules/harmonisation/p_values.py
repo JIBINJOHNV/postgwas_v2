@@ -30,7 +30,9 @@ second public p-value field. A positive source token such as ``1e-400`` is
 therefore never confused with a study-reported zero.
 """
 
+from collections import Counter
 from decimal import Decimal, InvalidOperation, localcontext
+import json
 import math
 import sys
 from typing import Any, Dict, Optional, Tuple
@@ -40,12 +42,17 @@ import polars as pl
 from postgwas.core.values import format_count as _count, format_number as _fmt
 from postgwas.core.statistics import negative_log10_to_raw_p
 
+from .rejects import SOURCE_INPUT_ROW_COLUMN
+from .shared.allele_join import unused_column_name
 from .shared.runtime import (
+    configured_column,
     NullStepContext,
     reject_rows,
     resolve_policies,
     step_context,
 )
+
+from .zero_p_values import classify_reported_zeros, configured_probability_lp
 
 
 __all__ = [
@@ -93,6 +100,8 @@ POLICY_KEYS = [
     "pvalue.tolerance_above_one",
     "pvalue.out_of_range",
     "pvalue.clip_low",
+    "pvalue.zero_action",
+    "pvalue.zero_reported_max_p",
     "pvalue.clip_high",
     "pvalue.mlogp_min",
     "pvalue.verify_per_chromosome",
@@ -105,6 +114,7 @@ CLIPPED_HIGH_COLUMN = "__pval_clipped_high"
 CLIPPED_LOW_COLUMN = "__pval_clipped_low"
 CLIPPED_COLUMNS = (CLIPPED_HIGH_COLUMN, CLIPPED_LOW_COLUMN)
 REPORTED_ZERO_COLUMN = "__pval_reported_zero"
+ZERO_P_OUTCOME_COLUMN = "__pval_zero_outcome"
 SOURCE_TEXT_COLUMN = "__pval_source_text"
 LOG_P_COLUMN = "__pval_ln"
 EXACT_RAW_P_COLUMN = "__pval_exact_raw"
@@ -129,6 +139,7 @@ P_VALUE_LOG_KEY = "pvalue_log_col"
 P_VALUE_EXACT_RAW_KEY = "pvalue_exact_raw_col"
 
 INTERNAL_PVALUE_COLUMNS = CLIPPED_COLUMNS + (
+    ZERO_P_OUTCOME_COLUMN,
     REPORTED_ZERO_COLUMN,
     SOURCE_TEXT_COLUMN,
     LOG_P_COLUMN,
@@ -795,11 +806,105 @@ def convert_negative_log10_to_p_value(
     return df, mlogp_stats, sample_column_dict
 
 
+def _apply_reported_zero_policy(
+    df, pval_col, mapping, decision, chromosome, ctx, logger, rejects, qc_info,
+):
+    settings = decision["zero_p_policy"]
+    action = settings["action"]
+    reported = qc_info["initial_variants_with_zero_pvalues"]
+    qc_info.update(
+        zero_p_action=action, zero_p_reported=reported, zero_p_recovered=0,
+        zero_p_recovered_capped=0, zero_p_force_capped=0, zero_p_rejected=0,
+        zero_p_rejection_reasons={},
+    )
+    if not reported:
+        return df
+
+    if ZERO_P_OUTCOME_COLUMN in df.columns:
+        raise PValueTypeError(f"Input uses reserved column {ZERO_P_OUTCOME_COLUMN!r}.")
+    row_key = unused_column_name("__zero_p_row", df)
+    df = df.with_row_index(row_key)
+    zeros = df.filter(pl.col(REPORTED_ZERO_COLUMN))
+    statistics = []
+    for names in (("imp_z_col",), ("beta_or_col", "beta_col"), ("se_col",)):
+        name = configured_column(mapping, names, zeros)
+        expression = pl.col(name) if name else pl.repeat(None, pl.len(), dtype=pl.Float64)
+        statistics.append(
+            zeros.select(expression.cast(pl.Float64, strict=False)).to_series().to_numpy()
+        )
+    outcomes, uncapped, exported = classify_reported_zeros(
+        *statistics, settings, decision.get("study_z_p_agreement") or {},
+    )
+    counts = Counter(outcomes)
+    diagnostic = {
+        "recovered": counts["recovered"] + counts["recovered_capped"],
+        "recovered_capped": counts["recovered_capped"],
+        "force_capped": counts["force_capped"],
+        "rejected": {name: count for name, count in counts.items() if name.startswith("zero_p_")},
+    }
+    qc_info.update(
+        zero_p_recovered=diagnostic["recovered"],
+        zero_p_recovered_capped=diagnostic["recovered_capped"],
+        zero_p_force_capped=diagnostic["force_capped"],
+        zero_p_rejected=sum(diagnostic["rejected"].values()),
+        zero_p_rejection_reasons=diagnostic["rejected"],
+    )
+    before = df.height
+    df = df.join(
+        zeros.select(row_key).with_columns(pl.Series(ZERO_P_OUTCOME_COLUMN, outcomes)),
+        on=row_key, how="left", coalesce=True,
+    )
+    for reason in diagnostic["rejected"]:
+        df, _ = reject_rows(
+            df, (pl.col(ZERO_P_OUTCOME_COLUMN) == reason).fill_null(False),
+            step_label=STEP_LABEL, reason=reason, context=ctx, collector=rejects,
+            detail=f"pvalue.zero_action={action}", warn_on_remove=True,
+        )
+
+    source_key = SOURCE_INPUT_ROW_COLUMN if SOURCE_INPUT_ROW_COLUMN in zeros.columns else row_key
+    ceiling = configured_probability_lp(settings["clip_low"])
+    retained = []
+    for index, source_row, outcome, estimate, lp in zip(
+        zeros[row_key], zeros[source_key], outcomes, uncapped, exported,
+    ):
+        if math.isfinite(lp):
+            exact = (
+                str(settings["clip_low"]) if lp == ceiling
+                else _raw_text_from_neglog10(Decimal(str(lp)))
+            )
+            retained.append((index, float(exact), exact, -lp * math.log(10.0)))
+        if logger is not None and hasattr(logger, "log"):
+            logger.log("OBSERVED", "zero_p_record " + json.dumps({
+                "chromosome": chromosome, "source_row": source_row, "action": action,
+                "outcome": outcome,
+                "estimated_lp": float(estimate) if math.isfinite(estimate) else None,
+                "exported_lp": float(lp) if math.isfinite(lp) else None,
+            }, allow_nan=False), screen=False, wrap=False)
+    if retained:
+        corrected = pl.DataFrame(
+            retained, schema={
+                row_key: df.schema[row_key], pval_col: pl.Float64,
+                EXACT_RAW_P_COLUMN: pl.String, LOG_P_COLUMN: pl.Float64,
+            }, orient="row",
+        )
+        df = df.update(corrected, on=row_key)
+    ctx.qc(
+        "Reported zero P-values",
+        f"{_count(reported)} reported · {_count(diagnostic['recovered'])} recovered "
+        f"({_count(diagnostic['recovered_capped'])} capped) · "
+        f"{_count(diagnostic['force_capped'])} force-capped · "
+        f"{_count(before - df.height)} rejected ({action}).",
+        before, df.height, changed=len(retained), step=STEP_LABEL,
+    )
+    return df.drop(row_key)
+
+
 # ---------------------------------------------------------------------------
 # 5.  The step itself
 # ---------------------------------------------------------------------------
 def _harmonise_canonical_pvalues(
     df, pval_col, input_scale, policies, ctx, rejects, qc_info, chromosome,
+    *, literal_zero_managed=False,
 ):
     """Validate one canonical raw-p column after either input-scale branch.
 
@@ -849,11 +954,14 @@ def _harmonise_canonical_pvalues(
         values.is_finite() & (values > tolerance)
     ).fill_null(False)
     unsalvageable = (source_invalid | below_zero | above_tolerance).fill_null(False)
-    reported_zero = pl.col(REPORTED_ZERO_COLUMN).fill_null(False)
+    literal_zero = pl.col(REPORTED_ZERO_COLUMN).fill_null(False)
+    managed_zero = literal_zero & pl.lit(literal_zero_managed)
+    reported_zero = literal_zero & ~managed_zero
     too_high = (
         values.is_finite()
         & (values > clip_high)
         & (values <= tolerance)
+        & ~managed_zero
     ).fill_null(False)
     counts = df.select(
         [
@@ -974,7 +1082,7 @@ def _harmonise_canonical_pvalues(
 
     # 3. literal zero or a rounding excess above one. Positive p-values are
     # valid at every representable magnitude and are not floored.
-    too_low = pl.col(REPORTED_ZERO_COLUMN).fill_null(False)
+    too_low = reported_zero
     if action == "reject" and n_out_of_range:
         df, _ = reject_rows(
             df,
@@ -1081,7 +1189,9 @@ def _harmonise_canonical_pvalues(
             "variants_with_gt1_05_pvalues_removed": (
                 n_gt_tolerance if action in ("clip", "reject") else 0
             ),
-            "variants_with_zero_pvalues_replaced": n_below_clip,
+            "variants_with_zero_pvalues_replaced": (
+                n_below_clip + qc_info.get("zero_p_recovered", 0) + qc_info.get("zero_p_force_capped", 0)
+            ),
             "variants_with_pvalues_clipped_low": n_below_clip,
             "variants_with_pvalues_clipped_high": n_above_clip,
             "pvalue_out_of_range_action": action,
@@ -1294,6 +1404,10 @@ def harmonise_p_values(
         # ------------------------------------------------------------------
         # Apply
         # ------------------------------------------------------------------
+        literal_zero_managed = (
+            scale == "raw" and isinstance(decision, dict)
+            and "zero_p_policy" in decision
+        )
         if scale == "raw":
             df = _attach_raw_source_provenance(df, pval_col, source_col)
             source_counts = df.select(
@@ -1309,6 +1423,11 @@ def harmonise_p_values(
             if output_col != pval_col:
                 df = df.with_columns(pl.col(pval_col).alias(output_col))
             sample_column_dict["pval_col"] = output_col
+            if literal_zero_managed:
+                df = _apply_reported_zero_policy(
+                    df, output_col, sample_column_dict, decision, chromosome,
+                    ctx, logger, rejects, qc_info,
+                )
         else:
             total_before = df.height
             # The low-level converter deliberately refuses negative LP values.
@@ -1351,6 +1470,7 @@ def harmonise_p_values(
             rejects,
             qc_info,
             chromosome,
+            literal_zero_managed=literal_zero_managed,
         )
 
         sample_column_dict[P_VALUE_LOG_KEY] = LOG_P_COLUMN

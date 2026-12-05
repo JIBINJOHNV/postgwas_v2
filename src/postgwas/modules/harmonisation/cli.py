@@ -208,8 +208,12 @@ CLI_OVERRIDE_PATHS = {
     "validate": "modules.harmonisation.concordance_validation.enabled",
     "fixed_info": "modules.harmonisation.fixed_info.value",
     "exclude_chr_x": "modules.harmonisation.policies.chromosome.exclude_x",
-    "zero_p_se_action": (
-        "modules.harmonisation.policies.pvalue.zero_missing_se"
+    "zero_p_action": "modules.harmonisation.policies.pvalue.zero_action",
+    "z_p_tolerance_log10": (
+        "modules.harmonisation.policies.validation.z_pval_tolerance_log10"
+    ),
+    "zero_p_min_agreement_percent": (
+        "modules.harmonisation.policies.validation.study_z_p_recovery_agreement_fraction"
     ),
     "keep_gwas2vcf_intermediate": (
         "modules.harmonisation.policies.vcf.keep_gwas2vcf_intermediate"
@@ -460,6 +464,19 @@ class _DatasetScreenRouter:
             self._terminal.flush()
 
 
+def _percentage_as_fraction(value: str) -> float:
+    try:
+        percentage = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("Enter a percentage greater than 0 and at most 100.") from exc
+    if not 0 < percentage <= 100:
+        raise argparse.ArgumentTypeError("Enter a percentage greater than 0 and at most 100.")
+    fraction = percentage / 100
+    if not fraction:
+        raise argparse.ArgumentTypeError("The percentage is too small to represent.")
+    return fraction
+
+
 def _unit_interval_float(value: str) -> float:
     """Argparse type for a finite score in the closed unit interval."""
     try:
@@ -476,7 +493,10 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
     defaults = load_configuration()
     harmonisation = defaults.modules.harmonisation
     policy_defaults = load_policies(defaults.modules.harmonisation.policies)
-    zero_p_se_policy = POLICIES["pvalue.zero_missing_se"]
+    zero_p_policy = POLICIES["pvalue.zero_action"]
+    minimum_zero_p_agreement = policy_defaults.get(
+        "validation.study_z_p_recovery_agreement_fraction"
+    )
     parser = argparse.ArgumentParser(
         add_help=add_help,
         formatter_class=AlignedRichHelpFormatter,
@@ -632,20 +652,43 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "user-provided, not measured per variant."
         ),
     )
-    statistics = parser.add_argument_group("Effect reconstruction")
+    statistics = parser.add_argument_group("Reported zero p-values")
     statistics.add_argument(
-        "--zero-p-se-action",
-        dest="zero_p_se_action",
-        choices=zero_p_se_policy.validator.members,
+        "--zero-p-action",
+        choices=zero_p_policy.validator.members,
         default=argparse.SUPPRESS,
         metavar="ACTION",
         help=help_with_default(
-            "What to do when a raw p-value is exactly zero and SE cannot be "
-            "obtained from supplied SE or a usable Z score: 'fail' stops without "
-            "discarding the variants, 'approximate' derives SE using the configured "
-            "p-value floor and records the approximation, and 'reject' writes the "
-            "variants to the rejected-variant output",
-            policy_defaults.get("pvalue.zero_missing_se"),
+            "Handle raw P = 0. recover estimates a two-sided P from supplied Z "
+            "or beta and SE when study agreement supports it, then applies the "
+            "configured LP ceiling. reject removes the variant. force-cap "
+            "assigns the ceiling directly and bypasses the agreement gate",
+            policy_defaults.get("pvalue.zero_action"),
+        ),
+    )
+    statistics.add_argument(
+        "--z-p-tolerance-log10",
+        type=float,
+        default=argparse.SUPPRESS,
+        metavar="LP",
+        help=help_with_default(
+            "Maximum absolute difference between reported and Z-based "
+            "-log10(P) for a pair to agree. An LP difference of 1 corresponds "
+            "to a tenfold difference in P",
+            policy_defaults.get("validation.z_pval_tolerance_log10"),
+        ),
+    )
+    statistics.add_argument(
+        "--zero-p-min-agreement-percent",
+        type=_percentage_as_fraction,
+        default=argparse.SUPPRESS,
+        metavar="PERCENT",
+        help=help_with_default(
+            "Minimum share of valid positive P rows that must agree for "
+            "recovery. Includes rows with no usable Z in the denominator. "
+            "Applies to the study and relevant strong-signal band. "
+            "Enter a value greater than 0 and at most 100",
+            f"{minimum_zero_p_agreement * 100:g}%%",
         ),
     )
     return parser

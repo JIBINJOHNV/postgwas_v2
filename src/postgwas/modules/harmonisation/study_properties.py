@@ -33,6 +33,7 @@ their existing authoritative, no-cross-check behaviour.
 Python 3.8 compatible.  Imports polars and the standard library at module level.
 """
 
+import json
 import math
 from copy import deepcopy
 from typing import Any, Dict, Optional
@@ -53,6 +54,7 @@ from .shared.runtime import (
     resolve_policies,
 )
 from .shared.statistics import valid_frequency_mask
+from .study_z_p_qc import STUDY_Z_P_POLICY_KEYS, assess_study_z_p, zero_p_settings
 
 __all__ = [
     "resolve_study_properties",
@@ -98,8 +100,8 @@ _POLICY_KEYS = [
     "eaf.maf_decision_cutoff",
     "validation.beta_se_z_absolute_tolerance",
     "validation.beta_se_z_relative_tolerance",
-    "validation.z_pval_tolerance_log10",
     "validation.declaration_mismatch_action",
+    *STUDY_Z_P_POLICY_KEYS,
 ]
 
 
@@ -1134,6 +1136,15 @@ def resolve_study_properties(
             _decide_or_se_scale(
                 df, sample_column_dict, pol, ctx, decisions, logger=logger,
             )
+            agreement = assess_study_z_p(df, sample_column_dict, decisions, pol)
+            decisions["study_z_p_agreement"] = agreement
+            decisions["zero_p_policy"] = zero_p_settings(pol)
+            ctx.extra["study_z_p_agreement"] = agreement
+            if hasattr(log, "log"):
+                log.log(
+                    "OBSERVED", "study_z_p_agreement " + json.dumps(agreement, allow_nan=False),
+                    screen=False, wrap=False,
+                )
             _decide_eaf_is_maf(
                 df, sample_column_dict, pol, ctx, decisions, statistics,
             )

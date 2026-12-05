@@ -112,6 +112,35 @@ by the [GWAS Catalog summary-statistics format](https://www.ebi.ac.uk/gwas/docs/
 (`LP = -log10(p)`). Signed `log10(p)`, signed `ln(p)`, and positive `-ln(p)`
 are not accepted; convert them to raw p or non-negative `-log10(p)` first.
 
+#### Reported raw P = 0
+
+| CLI option | Canonical YAML key | Packaged default |
+| --- | --- | --- |
+| `--zero-p-action {recover,reject,force-cap}` | `pvalue.zero_action` | `recover` |
+| `--z-p-tolerance-log10 LP` | `validation.z_pval_tolerance_log10` | `1.0` LP |
+| `--zero-p-min-agreement-percent PERCENT` | `validation.study_z_p_recovery_agreement_fraction` | `0.95` (95%) |
+
+- **`recover`** estimates a two-sided P from a supplied Z or beta divided by
+  SE. The two-sided normal tail is evaluated in log space with the existing
+  [SciPy Gaussian log-CDF calculation](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.log_ndtr.html).
+  Recovery requires agreement overall and in the strongest applicable
+  configured LP band, enough comparable rows, and support from the statistic
+  used through the LP that would be exported. For example, a 99% setting
+  requires at least 99% of valid positive P rows to be within the tolerance.
+  Positive rows without a usable comparison remain in the denominator.
+- **`reject`** removes literal-zero rows and records the reason.
+- **`force-cap`** uses `pvalue.clip_low` as an explicit placeholder and
+  bypasses the agreement gate. Standard error and other variant QC still apply.
+
+LP means `−log10(P)`. A 1 LP difference is a factor of ten in P. With the
+packaged `pvalue.clip_low: 1e-300`, a supported estimate of LP 270 is written
+as 270 and LP 340 is written as 300. Reported positive probabilities keep
+their magnitude, including `1e-400`. A zero in an LP column means P = 1.
+If the study documents the largest raw P it reports as zero, set
+`pvalue.zero_reported_max_p`. PostGWAS checks the uncapped estimate against
+that value. The canonical log records the estimated LP, the LP assigned at the
+P-value step and the source row. Same-build `--validate` replays the run's decision.
+
 Automatic detection runs once on the complete study before chromosome fan-out.
 Neither supported representation can be negative. The dataset-level
 `pvalue.max_negative_fraction` gate uses finite numeric cells as its denominator:
@@ -1008,8 +1037,9 @@ unresolved. The p-based inverse-normal calculation uses preserved `ln(P)` and
 negative-log10 value of `400` is not clipped before SE recovery. The derived
 counts are recorded in chromosome QC, and the recovery hierarchy is recorded
 in VCF provenance. Setting the policy to `false` disables only the p-based
-fallback and leaves remaining null cells for `validation.se_invalid`; literal
-input `p=0` continues to follow `pvalue.zero_missing_se`.
+fallback and leaves remaining null cells for `validation.se_invalid`.
+If a literal-zero row reaches this stage without an eligible SE, the
+SE-specific YAML setting `pvalue.zero_missing_se` applies.
 
 When supplied SE is complete, or ordinary partial recovery is disabled and
 no missing-SE zero-P case needs attention, the SE step skips constructing

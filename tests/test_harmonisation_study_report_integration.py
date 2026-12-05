@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import math
 import time
 from types import SimpleNamespace
 
@@ -10,11 +11,19 @@ import pytest
 
 from postgwas.config import load_configuration
 from postgwas.core.pipeline_logging import PipelineLogger
+from postgwas.core.statistics import normal_z_magnitude_from_ln_p
 from postgwas.modules.harmonisation import service
-from postgwas.modules.harmonisation.policies import default_policies
+from postgwas.modules.harmonisation.cli import get_harmonisation_parser
+from postgwas.modules.harmonisation.concordance.analysis import _attach_harmonised_p_values
+from postgwas.modules.harmonisation.p_values import harmonise_p_values
+from postgwas.modules.harmonisation.rejects import SOURCE_INPUT_ROW_COLUMN
+from postgwas.modules.harmonisation.policies import PolicyError, default_policies
 from postgwas.modules.harmonisation.study_properties import (
     StudyPropertyError, resolve_study_properties,
 )
+from postgwas.modules.harmonisation.html_report import render_dataset_report
+from postgwas.modules.harmonisation.study_reporting import render_study_decisions
+from postgwas.modules.harmonisation.study_z_p_qc import assess_study_z_p
 
 
 def test_early_property_failure_retains_completed_decision_evidence():
@@ -321,3 +330,245 @@ def test_fatal_declaration_mismatch_is_immediate_even_when_routine_notices_defer
     assert "DECLARATION MISMATCH" in capsys.readouterr().out
     assert caught.value.study_decisions["effect_type"] == "odds_ratio"
     assert caught.value.study_decisions["effect_type_matches_declaration"] is False
+
+
+def _two_sided_z_for_lp(lp):
+    return float(normal_z_magnitude_from_ln_p([-lp * math.log(10)], tail=2)[0])
+
+
+def _study_z_p_policies(**overrides):
+    return default_policies().with_overrides({
+        "validation.study_z_p_batch_rows": 3,
+        "validation.study_z_p_minimum_pairs": 1,
+        **overrides,
+    })
+
+
+def test_study_qc_keeps_source_values_and_distinguishes_exact_boundaries(tmp_path):
+    lp = [200., 250., 251., 280., 281., 400.]
+    raw = ["1e-200", "1e-250", "1e-251", "1e-280", "1e-281", "1e-400"]
+    z = [_two_sided_z_for_lp(value) for value in lp]
+    original = pl.DataFrame({
+        "P": [*raw, "0.0", "0.05", None, "not_a_p"],
+        "Z": [*z, 2., None, 2., 2.],
+        "BETA": [*(x / 10 for x in z), .2, .2, .2, .2],
+        "SE": [.1] * 10,
+    })
+    mapping = {
+        "pval_col": "P", "imp_z_col": "Z", "beta_or_col": "BETA", "se_col": "SE",
+        "declared_pvalue_type": "raw", "declared_effect_type": "beta",
+    }
+    baseline = original.clone()
+    with PipelineLogger("study", "dataset", str(tmp_path)) as logger:
+        decisions = resolve_study_properties(original, mapping, policies=_study_z_p_policies(), logger=logger)
+    result = decisions["study_z_p_agreement"]
+    assert original.equals(baseline)
+    assert {key: result[key] for key in (
+        "reported_zero", "missing_pvalue", "invalid_pvalue", "supplied_z_pairs", "effect_se_pairs",
+    )} == {
+        "reported_zero": 1, "missing_pvalue": 1, "invalid_pvalue": 1,
+        "supplied_z_pairs": 6, "effect_se_pairs": 1,
+    }
+    assert [band["compared"] for band in result["bands"]] == [7, 6, 4, 2]
+    assert all(band["discordant"] == 0 for band in result["bands"])
+    assert any("study_z_p_agreement" in path.read_text() for path in Path(tmp_path).glob("*.log"))
+    screen = render_study_decisions(decisions, only=("Study-wide Z–P agreement",))
+    assert "Study-wide Z–P agreement" in screen
+    assert "LP > 280" in screen and "0 / 2 disagreed" in screen
+    html = render_dataset_report({"dataset_id": "study"}, {"dataset": {"study_decisions": decisions}})
+    assert "Study-wide Z–P agreement" in html and "95th percentile absolute gap (LP)" in html
+
+
+def test_qc_uses_supplied_z_preferentially_and_reports_independent_se_cross_check():
+    frame = pl.DataFrame({
+        "P": ["1.342", "1.342", "0", None],
+        "Z": [5., None, 0., 1.],
+        "OR": [math.exp(.2), math.exp(.2), 1., None],
+        "SE": [.1, .1, .1, .1],
+    })
+    report = assess_study_z_p(
+        frame, {"pval_col": "P", "imp_z_col": "Z", "beta_or_col": "OR", "se_col": "SE"},
+        {"pvalue_type": "neglog10", "effect_type": "odds_ratio", "se_scale": "log_odds"},
+        _study_z_p_policies(**{"validation.study_z_p_minimum_pairs": 2}),
+    )
+    assert report["reported_zero"] == 0
+    assert report["supplied_z_pairs"] == 2 and report["effect_se_pairs"] == 1
+    assert report["z_beta_se_compared"] == 2 and report["z_beta_se_discordant"] == 1
+    assert report["bands"][0]["discordant"] == 1 and report["status"] == "discordant"
+    assert report["bands"][1]["status"] == "no_pairs"
+
+
+def test_configured_bands_are_ordered_and_one_sided_input_is_reported_as_unsupported():
+    with pytest.raises(PolicyError, match="study_z_p_strongest_lp"):
+        _study_z_p_policies(**{"validation.study_z_p_strongest_lp": 290.})
+    with pytest.raises(PolicyError, match="study_z_p_batch_rows"):
+        _study_z_p_policies(**{"validation.study_z_p_batch_rows": 2.5})
+    result = assess_study_z_p(
+        pl.DataFrame({"P": ["0.05"], "Z": [1.96]}),
+        {"pval_col": "P", "imp_z_col": "Z"}, {"pvalue_type": "raw"},
+        _study_z_p_policies(**{"pvalue.se_tail": 1}),
+    )
+    assert result["status"] == "unsupported_test"
+
+
+def _zero_p_study(missing_z=1):
+    positive_z = [_two_sided_z_for_lp(320)] * (99 - missing_z) + [None] * missing_z
+    return pl.DataFrame({
+        SOURCE_INPUT_ROW_COLUMN: list(range(1, 106)),
+        "P": ["1e-320"] * 99 + ["0.0", "0", "0.00", "0", "0", "1e-400"],
+        "Z": [*positive_z, _two_sided_z_for_lp(270), _two_sided_z_for_lp(340),
+              _two_sided_z_for_lp(290), None, 5., _two_sided_z_for_lp(400)],
+        "BETA": [None] * 101 + [-1.0, None, None, None],
+        "SE": [None] * 101 + [0.1, None, None, None],
+    })
+
+
+def _zero_p_harmonise(frame, **overrides):
+    policies = _study_z_p_policies(**{
+        "validation.study_z_p_recovery_agreement_fraction": 0.99,
+        **overrides,
+    })
+    mapping = dict(pval_col="P", imp_z_col="Z", beta_or_col="BETA", se_col="SE")
+    decisions = resolve_study_properties(frame, {
+        **mapping, "declared_effect_type": "beta", "declared_pvalue_type": "raw",
+    }, policies=policies)
+    harmonised, qc, columns = harmonise_p_values(
+        "1", frame, mapping, decision=decisions, policies=policies,
+    )
+    return harmonised, qc, columns, decisions, policies
+
+
+def test_recovery_includes_missing_pairs_in_denominator_and_replays_for_validation():
+    frame = _zero_p_study()
+    result, qc, columns, decisions, policies = _zero_p_harmonise(frame)
+    overall = decisions["study_z_p_agreement"]["bands"][0]
+    assert overall["valid_positive_p"] == 100
+    assert overall["recovery"]["within_tolerance"] == 99
+    assert overall["recovery"]["unavailable"] == 1
+    assert qc["zero_p_reported"] == 5
+    assert qc["zero_p_recovered"] == 2
+    assert qc["zero_p_recovered_capped"] == 1
+    assert qc["zero_p_rejection_reasons"] == {
+        "zero_p_conflicting_statistics": 1, "zero_p_no_usable_z": 1,
+        "zero_p_insufficient_evidence": 1,
+    }
+    expected = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN) >= 100).select(
+        (-pl.col(columns["pvalue_log_col"]) / math.log(10)).alias("lp")
+    )["lp"].to_list()
+    assert expected == pytest.approx([270., 300., 400.])
+    audit_input = frame.rename({
+        SOURCE_INPUT_ROW_COLUMN: "input_row", "P": "input_p_source", "Z": "input_z_supplied",
+        "BETA": "input_beta", "SE": "input_se",
+    })
+    replayed = _attach_harmonised_p_values(audit_input, "raw", policies, decisions)
+    assert replayed.filter(pl.col("input_row") >= 100).drop_nulls("input_lp")[
+        "input_lp"
+    ].to_list() == pytest.approx(expected)
+    assert replayed.filter(pl.col("input_row") >= 100)["input_lp"].null_count() == 3
+
+
+@pytest.mark.parametrize(("action", "recovered", "capped", "rejected"), [
+    ("recover", 0, 0, 5), ("reject", 0, 0, 5), ("force-cap", 0, 5, 0),
+])
+def test_zero_modes_with_insufficient_agreement(action, recovered, capped, rejected):
+    result, qc, columns, _, _ = _zero_p_harmonise(
+        _zero_p_study(missing_z=2),
+        **{"pvalue.zero_action": action, "pvalue.clip_low": 1e-275},
+    )
+    assert (qc["zero_p_recovered"], qc["zero_p_force_capped"], qc["zero_p_rejected"]) == (
+        recovered, capped, rejected,
+    )
+    if action == "recover":
+        assert qc["zero_p_rejection_reasons"]["zero_p_low_agreement"] == 3
+    if action == "force-cap":
+        corrected = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN).is_between(100, 104))
+        assert corrected[columns["pval_col"]].to_list() == [1e-275] * 5
+
+
+def test_configured_reporting_limit_checks_uncapped_estimate():
+    _, qc, _, _, _ = _zero_p_harmonise(
+        _zero_p_study(),
+        **{"pvalue.zero_reported_max_p": 1e-310},
+    )
+    assert qc["zero_p_recovered"] == 1
+    assert qc["zero_p_recovered_capped"] == 1
+    assert qc["zero_p_rejection_reasons"]["zero_p_reporting_limit"] == 2
+
+
+def test_zero_p_help_and_cli_overrides_use_the_public_options():
+    parser = get_harmonisation_parser()
+    help_text = parser.format_help()
+    for option in ("--zero-p-action", "--z-p-tolerance-log10", "--zero-p-min-agreement-percent"):
+        assert option in help_text
+    assert "--zero-p-se-action" not in help_text
+    for flag in ("zero_p_action", "z_p_tolerance_log10", "zero_p_min_agreement_percent"):
+        assert not hasattr(parser.parse_args([]), flag)
+    assert parser.parse_args([
+        "--zero-p-action", "recover", "--z-p-tolerance-log10", "0.5",
+        "--zero-p-min-agreement-percent", "99.5",
+    ]).zero_p_min_agreement_percent == 0.995
+    for invalid in ("0", "100.01", "nan", "inf", "abc"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["--zero-p-min-agreement-percent", invalid])
+
+
+def test_dual_source_positives_support_recovery_from_beta_and_se():
+    frame = _zero_p_study(missing_z=0).with_columns(
+        pl.when(pl.col(SOURCE_INPUT_ROW_COLUMN) <= 99)
+        .then(pl.col("Z") * 0.1)
+        .when(pl.col(SOURCE_INPUT_ROW_COLUMN) == 100)
+        .then(pl.lit(_two_sided_z_for_lp(270) * 0.1))
+        .otherwise(pl.col("BETA"))
+        .alias("BETA"),
+        pl.when(pl.col(SOURCE_INPUT_ROW_COLUMN) <= 100)
+        .then(pl.lit(0.1))
+        .otherwise(pl.col("SE"))
+        .alias("SE"),
+        pl.when(pl.col(SOURCE_INPUT_ROW_COLUMN) == 100)
+        .then(None).otherwise(pl.col("Z")).alias("Z"),
+    )
+    result, qc, columns, decisions, _ = _zero_p_harmonise(frame)
+    strongest = decisions["study_z_p_agreement"]["bands"][-1]
+    assert strongest["recovery_by_source"]["beta_se"]["within_tolerance"] == 99
+    assert qc["zero_p_recovered"] == 2
+    recovered = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN) == 100)
+    assert recovered[columns["pval_col"]].item() == pytest.approx(1e-270, abs=0, rel=1e-10)
+
+
+def test_source_lp_zero_remains_p_one_even_with_zero_rejection():
+    policies = _study_z_p_policies(**{"pvalue.zero_action": "reject"})
+    frame = pl.DataFrame({"P": [0., 400.]})
+    mapping = {"pval_col": "P", "declared_pvalue_type": "neglog10"}
+    decisions = resolve_study_properties(frame, mapping, policies=policies)
+    result, qc, columns = harmonise_p_values(
+        "1", frame, mapping, policies=policies, decision=decisions,
+    )
+    assert qc.get("zero_p_rejected", 0) == 0
+    assert result[columns["pval_col"]][0] == 1.
+    assert result[columns["pvalue_exact_raw_col"]][1].lower() == "1e-400"
+
+
+def test_positive_observation_at_the_export_ceiling_supports_recovery(tmp_path):
+    frame = pl.DataFrame({
+        "P": ["1e-300", "0"],
+        "Z": [_two_sided_z_for_lp(300), _two_sided_z_for_lp(340)],
+        SOURCE_INPUT_ROW_COLUMN: [10, 20],
+    })
+    mapping = {"pval_col": "P", "imp_z_col": "Z", "declared_pvalue_type": "raw"}
+    policies = _study_z_p_policies()
+    decisions = resolve_study_properties(frame, mapping, policies=policies)
+    with PipelineLogger("zero-p", "dataset", str(tmp_path)) as logger:
+        result, qc, columns = harmonise_p_values(
+            "1", frame, mapping, policies=policies, decision=decisions, logger=logger,
+        )
+    assert qc["zero_p_recovered_capped"] == 1
+    assert result[columns["pval_col"]].to_list() == [1e-300, 1e-300]
+    recorded = "\n".join(path.read_text() for path in tmp_path.glob("*.log"))
+    audit = [
+        json.loads(line.split("zero_p_record ", 1)[1])
+        for line in recorded.splitlines() if "zero_p_record " in line
+    ]
+    assert len(audit) == 1
+    assert audit[0]["source_row"] == 20
+    assert audit[0]["estimated_lp"] == pytest.approx(340.)
+    assert audit[0]["exported_lp"] == 300.

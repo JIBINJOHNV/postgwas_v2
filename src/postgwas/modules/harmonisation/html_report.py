@@ -21,6 +21,9 @@ from postgwas.core.pipeline_logging import _elapsed
 from postgwas.modules.harmonisation.report_steps import (
     chromosome_steps, dataset_steps, post_merge_steps, summarise_chromosome_evidence,
 )
+from postgwas.modules.harmonisation.study_z_p_qc import (
+    STUDY_Z_P_SECTION, study_z_p_band_label, study_z_p_test_summary,
+)
 from postgwas.modules.harmonisation.study_reporting import (
     frequency_summary_fields,
 )
@@ -881,6 +884,52 @@ def _overview_inputs(record: Mapping, manifest: Mapping) -> list[tuple[str, str,
     return [("Study and run", run, 2), ("Input validation", _key_value_table(rows), 3)]
 
 
+def _study_z_p_table(agreement: Mapping[str, Any]) -> str:
+    if "bands" not in agreement:
+        return _key_value_table([("Outcome", agreement.get("reason") or "Disabled in configuration")])
+    metadata = _key_value_table([
+        ("Original P column and scale", f"{agreement['pvalue_column']} · {agreement['pvalue_scale']}"),
+        ("Supplied Z column", agreement["z_column"]),
+        ("Effect and SE columns", f"{_text(agreement['effect_column'])} / {_text(agreement['se_column'])}"),
+        ("Test and tolerance", study_z_p_test_summary(agreement)),
+        ("Minimum comparable pairs", agreement["minimum_pairs"]),
+        ("Pairs using study-supplied Z", agreement["supplied_z_pairs"]),
+        ("Pairs using calculated Z", agreement["effect_se_pairs"]),
+        ("Supplied Z vs effect and SE disagreements", _ratio(
+            agreement["z_beta_se_discordant"], agreement["z_beta_se_compared"], "comparable Z pairs",
+        )),
+        ("Reported raw P = 0 (excluded)", agreement["reported_zero"]),
+        ("Missing original P", agreement["missing_pvalue"]),
+        ("Invalid original P", agreement["invalid_pvalue"]),
+        ("Valid P without a usable Z", agreement["missing_z_for_positive_p"]),
+    ])
+    recovery = ""
+    minimum = agreement.get("minimum_recovery_agreement_fraction")
+    if minimum is not None and agreement["pvalue_scale"] == "raw":
+        recovery = _key_value_table([("Minimum agreement for zero-P recovery", _fraction(minimum))])
+        recovery += _data_table(
+            ("Group", "Valid positive P", "Agree", "Outside tolerance or conflicting Z",
+             "No usable comparison", "Agreement among all valid positive P"),
+            [
+                (study_z_p_band_label(band), band["valid_positive_p"],
+                 band["recovery"]["within_tolerance"], band["recovery"]["outside_tolerance"],
+                 band["recovery"]["unavailable"], _fraction(band["recovery"]["agreement_fraction"]))
+                for band in agreement["bands"]
+            ],
+        )
+    return metadata + recovery + _data_table(
+        ("Group", "Pairs", "Disagreed", "Disagreement", "Median signed gap (LP)",
+         "95th percentile absolute gap (LP)", "Maximum absolute gap (LP)", "Outcome"),
+        [
+            (study_z_p_band_label(band), band["compared"], band["discordant"],
+             _fraction(band.get("discordant_fraction")), band.get("median_signed_lp_gap"),
+             band.get("p95_absolute_lp_gap"), band.get("max_absolute_lp_gap"),
+             band["status"].replace("_", " "))
+            for band in agreement["bands"]
+        ],
+    )
+
+
 def _overview_alignment(record: Mapping, manifest: Mapping, evidence: Mapping) -> list[tuple[str, str, int]]:
     dataset = manifest.get("dataset") or {}
     decisions = dataset.get("study_decisions") or {}
@@ -958,8 +1007,11 @@ def _overview_alignment(record: Mapping, manifest: Mapping, evidence: Mapping) -
         ("Palindromic disagreement action", _evidence_sources(frequency, "strand_palindromic_af_discordance_action")),
     ])
     note = '<p class="section-note">Strand and AF checks overlap within one stage; do not add their removal totals. A warning does not mean AF was changed. External EAF is a reference estimate, not a measurement from the study.</p>'
-    return [("Study-wide decisions", _key_value_table(rows), 3),
-            ("Strand and allele-frequency harmonisation", _key_value_table(strand) + note, 4)]
+    sections = [("Study-wide decisions", _key_value_table(rows), 3)]
+    if "study_z_p_agreement" in decisions:
+        sections.append((STUDY_Z_P_SECTION, _study_z_p_table(decisions["study_z_p_agreement"]), 3))
+    sections.append(("Strand and allele-frequency harmonisation", _key_value_table(strand) + note, 4))
+    return sections
 
 
 def _overview_statistics(record: Mapping, manifest: Mapping, evidence: Mapping) -> str:
@@ -995,6 +1047,15 @@ def _overview_statistics(record: Mapping, manifest: Mapping, evidence: Mapping) 
         ("P-values clipped below the limit", "variants_with_pvalues_clipped_low"),
         ("P-values clipped above the limit", "variants_with_pvalues_clipped_high"),
     ))
+    if ((pvalues.get("counts") or {}).get("zero_p_reported") or {}).get("value"):
+        rows.append(("Reported zero P action", _evidence_sources(pvalues, "zero_p_action")))
+        rows.extend((label, _evidence_count(pvalues, key)) for label, key in (
+            ("Literal zeros at the P-value step", "zero_p_reported"),
+            ("Zero P-values recovered", "zero_p_recovered"),
+            ("Recovered P-values capped", "zero_p_recovered_capped"),
+            ("Zero P-values force-capped", "zero_p_force_capped"),
+            ("Reported zero P-values rejected", "zero_p_rejected"),
+        ))
     rows.extend([
         ("Invalid effect-statistic removals before VCF", record.get("pre_vcf_invalid_effect_statistic_removals")),
         ("INFO source", source.get("info_source_detail") or _evidence_sources(info, "source")),

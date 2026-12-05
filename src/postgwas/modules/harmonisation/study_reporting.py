@@ -17,6 +17,9 @@ from postgwas.core.values import (
 )
 
 from .shared.runtime import resolve_policies
+from .study_z_p_qc import (
+    STUDY_Z_P_SECTION, study_z_p_band_label, study_z_p_test_summary,
+)
 
 
 def _text(value):
@@ -827,6 +830,48 @@ def _strand_fields(decisions, policies):
     return fields
 
 
+def _study_z_p_fields(agreement):
+    if "bands" not in agreement:
+        kind = "info" if agreement["status"] == "disabled" else "warning"
+        return [(kind, "Outcome", agreement.get("reason") or "Disabled in configuration")]
+    scale = {"raw": "raw P", "neglog10": "−log10(P)"}[agreement["pvalue_scale"]]
+    columns = f"{agreement['pvalue_column']} ({scale})"
+    if agreement["z_column"]:
+        columns += f" · {agreement['z_column']} (study-supplied)"
+    if agreement["effect_se_pairs"]:
+        columns += f" · {agreement['effect_column']} / {agreement['se_column']} (calculated Z)"
+    fields = [
+        ("info", "Input columns", columns),
+        ("info", "Test and tolerance", study_z_p_test_summary(agreement)),
+    ]
+    for band in agreement["bands"]:
+        status = band["status"]
+        kind = "success" if status == "within_tolerance" else "warning"
+        if status == "no_pairs":
+            value = "No comparable pairs"
+        else:
+            n, d = band["compared"], band["discordant"]
+            value = f"{d:,} / {n:,} disagreed ({format_percentage(d, n)})"
+            if status == "insufficient_pairs":
+                value += f" · fewer than {agreement['minimum_pairs']:,} pairs"
+        fields.append((kind, study_z_p_band_label(band), value))
+    minimum = agreement.get("minimum_recovery_agreement_fraction")
+    if minimum is not None and agreement["pvalue_scale"] == "raw":
+        overall = agreement["bands"][0]
+        recovery = overall["recovery"]
+        within = recovery["within_tolerance"]
+        positive = overall["valid_positive_p"]
+        fields.append(("info", "Zero-P recovery agreement",
+            f"{within:,} / {positive:,} positive P rows agree ({format_percentage(within, positive)})"
+            f" · minimum {minimum:.2%} · {recovery['unavailable']:,} without a comparison"))
+    if agreement["z_beta_se_discordant"]:
+        fields.append(("warning", "Supplied Z vs effect and SE", _pair(
+            agreement["z_beta_se_discordant"], agreement["z_beta_se_compared"],
+        ) + " disagreed"))
+    fields.append(("info", "Reported raw P = 0", f"{agreement['reported_zero']:,} excluded from the comparison"))
+    return fields
+
+
 def render_study_decisions(
     study_decisions, *, genome_build_info=None, build_reference_files=None,
     policies=None, resource_maps=None, only=None, include_title=True,
@@ -847,6 +892,10 @@ def render_study_decisions(
         ("analysis", "Effect type", _effect_fields(decisions, policy)),
         ("analysis", "Standard-error scale", _se_fields(decisions, policy)),
         ("analysis", "P-value type", _pvalue_fields(decisions, policy)),
+    ])
+    if "study_z_p_agreement" in decisions:
+        sections.append(("analysis", STUDY_Z_P_SECTION, _study_z_p_fields(decisions["study_z_p_agreement"])))
+    sections.extend([
         ("analysis", "BETA/Z direction for missing-SE recovery", _beta_z_fields(decisions)),
         ("genetic", "Allele frequency", _frequency_fields(decisions, policy, resource_maps or {})),
         ("genetic", "Strand consensus", _strand_fields(decisions, policy)),
@@ -866,7 +915,7 @@ class StudyDecisionReporter:
     """Publish each completed section once, using invocation-local scalar state."""
 
     sections = ("Genome build", "Effect type", "Standard-error scale", "P-value type",
-        "BETA/Z direction for missing-SE recovery", "Allele frequency", "Strand consensus",
+        STUDY_Z_P_SECTION, "BETA/Z direction for missing-SE recovery", "Allele frequency", "Strand consensus",
         "Imputation-quality score")
 
     def __init__(self, emit, render=render_study_decisions):

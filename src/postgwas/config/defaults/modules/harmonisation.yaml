@@ -868,7 +868,10 @@ common:
   - effect.type
   - pvalue.type
   - pvalue.derive_partial_missing_se
+  - pvalue.zero_action
   - pvalue.zero_missing_se
+  - validation.z_pval_tolerance_log10
+  - validation.study_z_p_recovery_agreement_fraction
   - eaf.out_of_range
   - eaf.degenerate
   - effect_from_z.beta_z_sign_mismatch
@@ -1255,6 +1258,8 @@ group_order:
       - output_column
       - clip_low
       - derive_partial_missing_se
+      - zero_action
+      - zero_reported_max_p
       - zero_missing_se
       - clip_high
       - mlogp_min
@@ -1330,6 +1335,13 @@ group_order:
       - beta_se_z_relative_tolerance
       - z_pval_concordance
       - z_pval_tolerance_log10
+      - study_z_p_enabled
+      - study_z_p_strong_lp
+      - study_z_p_strongest_lp
+      - study_z_p_extreme_lp
+      - study_z_p_minimum_pairs
+      - study_z_p_recovery_agreement_fraction
+      - study_z_p_batch_rows
       - warn_reject_fraction
       - max_reject_fraction
       - declaration_mismatch_action
@@ -3451,9 +3463,9 @@ policies:
     clip_low:
       default: 1.0e-300
       help: |-
-        What it does: Supplies an explicit positive approximation for a literal input p = 0
-          under pvalue.out_of_range = clip. It is never a lower bound for a valid positive
-          p-value.
+        What it does: Sets the configured -log10(P) ceiling for replacements of literal
+          source P = 0 and the placeholder value for force-cap. A valid positive source P
+          retains its original magnitude.
         When it applies: chromosome step 07 only to a literal zero, and chromosome step 08 as
           the approximation value only when pvalue.zero_missing_se = approximate. A positive
           raw token such as 1e-400 and an exact -log10 p such as 400 retain their source
@@ -3462,8 +3474,8 @@ policies:
           The zero approximation in p-value units. It must be above 0 and below
           pvalue.clip_high. Smaller gives a larger approximate Z, but no configured value can
           recover the unknown magnitude of a literal zero.
-        Example: A file that writes its strongest hits as p = 0 has them raised to 1e-300,
-          but step 08 does not automatically treat that floor as exact evidence. If SE and a
+        Example: With force-cap and a floor of 1e-300, a literal zero is written with LP 300.
+          Step 08 does not treat that floor as independent evidence. If SE and a
           usable Z are absent, the default pvalue.zero_missing_se = fail stops clearly;
           'approximate' explicitly derives |beta| / 37.07 and records that decision.
         Note: Float64 cannot hold a positive p-value below about 5e-324. PostGWAS preserves
@@ -3524,6 +3536,37 @@ policies:
       validator:
         allow_none: false
         kind: flag
+    zero_action:
+      default: recover
+      help: >-
+        Handles literal source raw P = 0. Recover from an independent Z or beta and SE
+        when the study passes the Z–P gate, reject the row, or force the configured
+        pvalue.clip_low as a placeholder. Only zero replacements use this ceiling.
+      origin: p_values.py:harmonise_p_values
+      recommendation: null
+      type: enum
+      validator:
+        allow_none: false
+        kind: enum
+        members:
+        - recover
+        - reject
+        - force-cap
+    zero_reported_max_p:
+      default: null
+      help: >-
+        Optional study-documented maximum raw P that may be reported as zero.
+        If set, reject an uncapped reconstruction above this value.
+      origin: p_values.py:harmonise_p_values
+      recommendation: null
+      type: float
+      validator:
+        allow_none: true
+        kind: num
+        number_kind: float
+        minimum: 0.0
+        exclusive_minimum: true
+        maximum: 1.0
     zero_missing_se:
       default: fail
       help: |-
@@ -3544,7 +3587,6 @@ policies:
             provenance columns.
           reject - remove the affected variant and write it to the rejected-variant output with
             reason zero_p_missing_se.
-        CLI override: --zero-p-se-action fail|approximate|reject.
         Example: with beta = 0.10, p = 0 and no SE or usable Z, 'approximate' at a
           pvalue.clip_low of 1e-300 derives SE from a two-sided |Z| of about 37.07. That
           SE is only a bound-based approximation; the true p-value may be much smaller.
@@ -3654,17 +3696,14 @@ policies:
           separately as 'pval_null'. Valid large -log10 values are never capped; exact raw text and
           log probability preserve them when Float64 cannot represent the converted p-value.
         Values:
-          clip - literal raw zero is approximated by pvalue.clip_low and a finite rounding excess
-            above one is set to pvalue.clip_high; both are flagged. Positive p-values below clip_low
-            are unchanged. Non-finite values, negative -log10 values, and values above
+          clip - a finite rounding excess above one is set to pvalue.clip_high and flagged.
+            Non-finite values, negative -log10 values, and values above
             pvalue.tolerance_above_one cannot be repaired and are removed.
           null - the p-value is blanked and the variant kept, impossible values included.
           reject - the variant is removed under the reject reason 'pval_out_of_range'.
           fail - the chromosome stops with an error listing the counts.
-        Example: under 'clip', raw p = 0 becomes 1e-300 while raw p = 1.02 becomes 1 and is
-          flagged. A -log10 value of -0.2 is removed rather than changed to p = 1. If SE is
-          unavailable, the original raw zero is then governed by pvalue.zero_missing_se; clipping
-          it no longer silently authorises SE reconstruction.
+        Example: under 'clip', raw p = 1.02 becomes 1 and is flagged. A -log10 value
+          of -0.2 is removed. Literal source raw zeros follow pvalue.zero_action.
         Note: p = 1 and -log10(p) = 0 are already valid and are left unchanged.
       origin: p_values.py:_harmonise_canonical_pvalues
       recommendation: null
@@ -5019,6 +5058,93 @@ policies:
         maximum: null
         minimum: 0.0
         number_kind: float
+    study_z_p_enabled:
+      default: true
+      help: >-
+        Run the study-wide Z–P diagnostic before chromosome p-value replacement. Uses the two-sided normal test and skips a configured one-sided run.
+      origin: study_z_p_qc.py:assess_study_z_p
+      recommendation: null
+      type: bool
+      validator:
+        allow_none: false
+        kind: flag
+    study_z_p_strong_lp:
+      default: 200.0
+      help: >-
+        Minimum reported LP, inclusive, for the strong positive P-value comparison.
+      origin: study_z_p_qc.py:assess_study_z_p
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        kind: num
+        number_kind: float
+        minimum: 0.0
+    study_z_p_strongest_lp:
+      default: 250.0
+      help: >-
+        Reported LP must be strictly above this value for the strongest positive P-value comparison.
+      origin: study_z_p_qc.py:assess_study_z_p
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        kind: num
+        number_kind: float
+        minimum: 0.0
+    study_z_p_extreme_lp:
+      default: 280.0
+      help: >-
+        Reported LP must be strictly above this value for the extreme positive P-value comparison.
+      origin: study_z_p_qc.py:assess_study_z_p
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        kind: num
+        number_kind: float
+        minimum: 0.0
+    study_z_p_minimum_pairs:
+      default: 10
+      help: >-
+        Minimum number of comparable pairs for a comparison band to be labelled as assessed on screen. Smaller bands are still counted.
+      origin: study_z_p_qc.py:assess_study_z_p
+      recommendation: null
+      type: int
+      validator:
+        allow_none: false
+        kind: num
+        integer: true
+        number_kind: int
+        minimum: 1
+    study_z_p_recovery_agreement_fraction:
+      default: 0.95
+      help: >-
+        Minimum fraction of valid positive source P-values within the LP tolerance for
+        zero-P recovery. Missing comparisons count in the denominator.
+      origin: study_z_p_qc.py:assess_study_z_p
+      recommendation: null
+      type: float
+      validator:
+        allow_none: false
+        kind: num
+        number_kind: float
+        minimum: 0.0
+        exclusive_minimum: true
+        maximum: 1.0
+    study_z_p_batch_rows:
+      default: 100000
+      help: >-
+        Maximum number of input rows processed together by the study-wide Z–P diagnostic.
+      origin: study_z_p_qc.py:assess_study_z_p
+      recommendation: null
+      type: int
+      validator:
+        allow_none: false
+        kind: num
+        integer: true
+        number_kind: int
+        minimum: 1
     z_pval_concordance:
       default: warn
       help: |-

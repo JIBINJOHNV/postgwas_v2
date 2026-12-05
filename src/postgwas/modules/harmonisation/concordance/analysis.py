@@ -183,15 +183,18 @@ def _attach_harmonised_p_values(
     frame: pl.DataFrame,
     p_value_type: str,
     policies,
+    zero_p_context: dict | None = None,
 ) -> pl.DataFrame:
     """Attach the exact raw-P and LP representation used by harmonisation."""
     mapping = {"pval_col": "input_p_source"}
+    if zero_p_context and "zero_p_policy" in zero_p_context:
+        mapping.update(imp_z_col="input_z_supplied", beta_or_col="input_beta", se_col="input_se")
     harmonised, _, mapping = harmonise_p_values(
         chromosome="concordance",
-        df=frame.select("input_row", "input_p_source"),
+        df=frame.select("input_row", *mapping.values()),
         sample_column_dict=mapping,
         policies=policies,
-        decision=p_value_type,
+        decision={**(zero_p_context or {}), "pvalue_type": p_value_type},
     )
     raw_column = mapping["pval_col"]
     log_column = mapping[P_VALUE_LOG_KEY]
@@ -202,7 +205,7 @@ def _attach_harmonised_p_values(
     ).with_columns(
         (-pl.col("input_ln_p") / math.log(10.0)).alias("input_lp")
     )
-    return frame.join(expected, on="input_row", how="left")
+    return frame.join(expected, on="input_row", how="left", coalesce=True)
 
 
 def prepare_input_table(
@@ -215,6 +218,7 @@ def prepare_input_table(
     eaf_is_maf: bool | None,
     settings,
     policies,
+    zero_p_context: dict | None = None,
 ) -> pl.DataFrame:
     """Normalize audit fields; indels are never reference-left-aligned."""
     for column in (
@@ -335,7 +339,7 @@ def prepare_input_table(
     # Reuse the production p-value step so clipping and raw/-log10 conversion,
     # and invalid-value handling cannot drift between harmonisation and this
     # audit. The resulting LP is also the expected GWAS-VCF value.
-    result = _attach_harmonised_p_values(result, p_value_type, policies)
+    result = _attach_harmonised_p_values(result, p_value_type, policies, zero_p_context)
 
     # If neither supplied Z nor BETA/SE can provide Z, use exact ln(p) and the
     # configured tail. ndtri_exp remains stable when raw p is below Float64.
@@ -1572,13 +1576,14 @@ def compare_input_partition(
     external_eaf_mapping=None,
     duplicate_report_frame: pl.DataFrame | None = None,
     strand_action_frame: pl.DataFrame | None = None,
+    zero_p_context: dict | None = None,
 ) -> ConcordancePartition:
     """Compare rows and collect the counts needed by direct and staged runs."""
     input_table = prepare_input_table(
         input_frame, row, effect_type=effect_type, se_scale=se_scale,
         p_value_type=p_value_type,
         eaf_is_maf=input_eaf_is_maf if input_eaf_is_maf is not None else eaf_is_maf,
-        settings=settings, policies=policies,
+        settings=settings, policies=policies, zero_p_context=zero_p_context,
     )
     vcf_table = prepare_vcf_table(vcf_frame, policies)
     if strand_action_frame is not None:
@@ -1608,7 +1613,7 @@ def compare_input_partition(
             effect_type=effect_type, se_scale=se_scale,
             p_value_type=p_value_type,
             eaf_is_maf=input_eaf_is_maf if input_eaf_is_maf is not None else eaf_is_maf,
-            settings=settings, policies=policies,
+            settings=settings, policies=policies, zero_p_context=zero_p_context,
         )
         input_unique, duplicate_input = _apply_duplicate_report(
             input_eligible, prepared_report,
@@ -1995,6 +2000,7 @@ def compare_input_to_vcf(
     external_eaf_mapping=None,
     duplicate_report_frame: pl.DataFrame | None = None,
     strand_action_frame: pl.DataFrame | None = None,
+    zero_p_context: dict | None = None,
 ) -> ConcordanceAnalysis:
     """Return the complete direct comparison, including all metrics and verdict."""
     partition = compare_input_partition(
@@ -2007,6 +2013,7 @@ def compare_input_to_vcf(
         external_eaf_mapping=external_eaf_mapping,
         duplicate_report_frame=duplicate_report_frame,
         strand_action_frame=strand_action_frame,
+        zero_p_context=zero_p_context,
     )
     return _summarise_comparison(partition, eaf_is_maf=eaf_is_maf, settings=settings)
 

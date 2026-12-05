@@ -234,8 +234,9 @@ def derive_standard_error_from_effect_and_p_value(
             "scientifically valid SE. No variants were silently discarded. Provide "
             "SE, provide Z, supply negative-log10 p-values or precision metadata, or "
             "explicitly choose approximation/rejection in the harmonisation "
-            "configuration. To override this run, use '--zero-p-se-action "
-            "approximate' or '--zero-p-se-action reject'.".format(
+            "configuration. Set pvalue.zero_missing_se to approximate or reject "
+            "in the run configuration, or use --zero-p-action reject to remove "
+            "literal-zero rows during harmonisation.".format(
                 chromosome, n_zero_missing_se
             )
         )

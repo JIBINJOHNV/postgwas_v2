@@ -932,6 +932,7 @@ def _compare_staged_partitions(
     external_eaf_mapping,
     external_eaf_build: str,
     log: PipelineLogger,
+    zero_p_context: dict[str, Any] | None = None,
 ) -> ConcordanceAnalysis:
     partitions = retained_chromosome_scope(
         _partition_values(input_path, vcf_path), policies,
@@ -1000,6 +1001,7 @@ def _compare_staged_partitions(
             external_eaf_mapping=external_eaf_mapping,
             duplicate_report_frame=duplicate_frame,
             strand_action_frame=strand_action_frame,
+            zero_p_context=zero_p_context,
         )
         partition_summaries.append(analysis.summary)
         for name in report_paths:
@@ -1866,6 +1868,7 @@ def run_concordance_validation(
             external_eaf_mapping=external_eaf_mapping,
             external_eaf_build=observed_build,
             log=log,
+            zero_p_context=decisions,
         )
         reports = {
             "summary": _write_summary(_summary_rows(analysis, {

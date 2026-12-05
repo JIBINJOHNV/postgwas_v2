@@ -442,6 +442,21 @@ These eight steps run once on the complete study.
    - raw P versus negative-log10 P (other logarithmic representations are refused); and
    - EAF-like versus MAF-like frequency distribution.
 
+   The **Study-wide Z–P agreement** card compares usable original P-values with
+   the two-sided normal probability implied by the study Z. When Z is unavailable,
+   the check can use the study effect and SE on their resolved scales. The
+   diagnostic is skipped for a configured one-sided run. It runs after declared
+   or inferred scales are resolved and before chromosome processing replaces
+   reported raw zeros. The check excludes raw zeros and counts them separately.
+   A `−log10(P)` input of zero represents `P=1` and remains eligible.
+
+   The screen shows all comparable positive P-values and three configurable
+   groups based on reported `LP = −log10(P)`. The defaults are `LP ≥ 200`,
+   `LP > 250`, and `LP > 280`. The dataset log, manifest and HTML report retain
+   denominators, disagreement rates, and the sizes of the gaps. The diagnostic
+   uses `validation.z_pval_tolerance_log10`. An empty or small group is labelled
+   explicitly. The check does not reconstruct P-values or alter input rows.
+
    Selected A is the native frequency or initially external AF merged onto GWAS
    rows in original listed GWAS-EA direction. The common screen pools usable
    counts across GWAS rows before diagnostic exclusions. Raw panel-only rows do
@@ -990,7 +1005,9 @@ calculation to any null cells still unresolved. Neither step overwrites a
 populated study or Z-derived SE. Setting the policy to `false` disables only the
 p-based fallback and leaves the remaining null cells for
 `validation.se_invalid`. Literal input `p=0` remains governed separately by
-`pvalue.zero_missing_se`.
+`pvalue.zero_missing_se` for any retained zero-P row with unresolved SE.
+Literal raw zeros are handled in the preceding P-value step according to
+`pvalue.zero_action`. [Reported zero P configuration](../../modules/harmonisation/configuration.md#reported-raw-p--0)
 
 ## Stage 4 — Handle chromosome failures and reconcile rows
 
