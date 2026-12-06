@@ -5,7 +5,7 @@ dataset with its same-build, unfiltered merged GWAS-VCF.
 
 ## Required inputs
 
-- The original version-2 harmonisation sample sheet.
+- The original harmonisation sample sheet.
 - Exact, case-sensitive dataset ID selecting one row.
 - The corresponding unfiltered merged GWAS-VCF in the inferred input build.
 - Optional harmonisation run YAML controlling tolerances and allele policy.

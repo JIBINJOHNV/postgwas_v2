@@ -4,7 +4,7 @@ Choose the entry point from the file you actually have:
 
 | Starting input | Entry point | Important boundary |
 |---|---|---|
-| Raw GWAS summary-statistics table | Standalone harmonisation with a version-2 sample sheet | Map the real study columns and provide compatible references |
+| Raw GWAS summary-statistics table | Standalone harmonisation with a sample sheet | Map the real study columns and provide compatible references |
 | PostGWAS-harmonised GWAS-VCF | A VCF-consuming direct command or the downstream pipeline | Required PostGWAS provenance, build, sample, index, and field checks must pass |
 | Prepared analysis artifacts or a gene list | The direct module that documents that input | A file prepared for one tool is not automatically suitable for another |
 
@@ -13,7 +13,7 @@ with [Quick Start](../getting-started/quick-start.md) for a connected example.
 
 ## Raw summary statistics
 
-The harmonisation sample sheet uses `config_version: 2` and one row per dataset.
+Use one row per dataset in the harmonisation sample sheet.
 Each row identifies the source file and maps its study-specific columns.
 
 ### Example summary-statistics file
@@ -43,8 +43,8 @@ The corresponding minimal sample sheet can use an analyzed sample size that is
 constant across variants:
 
 ```csv
-config_version,dataset_id,input_file,trait_type,chromosome_column,position_column,variant_id_column,effect_allele_column,other_allele_column,effect_allele_frequency_column,effect_column,effect_type,standard_error_column,p_value_column,p_value_type,control_count,imputation_info_column,delimiter
-2,height_gwas,summary/height_gwas.tsv.gz,quantitative,CHR,BP,SNP,A1,A2,EAF,BETA,beta,SE,P,raw,500000,INFO,tab
+dataset_id,input_file,trait_type,chromosome_column,position_column,variant_id_column,effect_allele_column,other_allele_column,effect_allele_frequency_column,effect_column,effect_type,standard_error_column,p_value_column,p_value_type,control_count,imputation_info_column,delimiter
+height_gwas,summary/height_gwas.tsv.gz,quantitative,CHR,BP,SNP,A1,A2,EAF,BETA,beta,SE,P,raw,500000,INFO,tab
 ```
 
 `summary/height_gwas.tsv.gz` is resolved relative to the directory containing
@@ -53,11 +53,10 @@ the sample sheet. For a per-variant sample size, replace `control_count` with
 
 ### Sample-sheet columns
 
-Use the sample-sheet column names shown below. Do not add unsupported columns.
+Use the column names below for fields that PostGWAS reads.
 
 | Sample-sheet column | Requirement | Meaning and accepted values |
 |---|---|---|
-| `config_version` | Required | Sample-sheet schema version. It must be `2`. |
 | `dataset_id` | Required | Unique study identifier, ignoring case. Start with an ASCII letter and use only ASCII letters, underscores (`_`), and hyphens (`-`). |
 | `input_file` | Required | Raw summary-statistics file. A relative path is resolved from the sample-sheet directory; the file must exist and be non-empty. |
 | `trait_type` | Optional/inferred | `quantitative`, `case_control`, or `auto`. Aliases include `continuous` and `binary`. Use an explicit type whenever it is known. |

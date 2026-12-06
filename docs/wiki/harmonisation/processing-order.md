@@ -240,7 +240,7 @@ PostGWAS performs these checks first:
 
 1. Combine packaged defaults, optional run YAML, and explicit CLI options. CLI
    options have highest priority.
-2. Read and validate the version-2 sample sheet. If `--dataset-id` is supplied,
+2. Read and validate the sample sheet. If `--dataset-id` is supplied,
    select only that dataset.
 3. Resolve the INFO source. Priority is internal INFO, then external INFO, then
    the explicit `--fixed-info` value when neither file-based source exists.

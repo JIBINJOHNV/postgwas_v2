@@ -27,7 +27,7 @@ Before running this example, replace the following paths with your real inputs:
 
 | Example path | What must be present |
 |---|---|
-| `studies.csv` | A reviewed version-2 sample sheet containing a row whose `dataset_id` is `STUDY` and whose input path points to the real study file |
+| `studies.csv` | A reviewed sample sheet containing a row whose `dataset_id` is `STUDY` and whose input path points to the real study file |
 | `reference/harmonisation/` | The configured build-check, FASTA, dbSNP, frequency, annotation, and chain resources for the input and output builds |
 | `reference/GRCh37_EUR_reference` | A compatible PLINK prefix with `.bed`, `.bim`, and `.fam` companions; the BIM identifiers must match the formatter's selected identifier convention |
 | `reference/NCBI37.3.gene.loc` | The NCBI37.3 MAGMA gene-location annotation with Entrez gene IDs |
@@ -66,7 +66,7 @@ examples/configs/harmonisation/sample_sheet_quantitative.csv
 examples/configs/harmonisation/sample_sheet_case_control.csv
 ```
 
-You can instead [generate a draft from the study headers](../harmonisation/sample-sheet.md#generate-a-draft-from-gwas-headers)
+You can instead [generate a draft from the study headers](../harmonisation/sample-sheet.md#option-2-generate-a-draft-sample-sheet-from-the-command-line)
 and review all mappings and missing fields. Successful draft generation is not
 proof of analysis readiness.
 

@@ -1168,7 +1168,7 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
         dataset["chromosome_summaries"] = {}
 
     row = HarmonisationSampleSheetRow(
-        config_version=2, dataset_id="study", input_file="/input/study.tsv",
+        dataset_id="study", input_file="/input/study.tsv",
         chromosome_column="CHR", position_column="POS", effect_allele_column="EA",
         other_allele_column="OA", effect_column="BETA", p_value_column="P",
         effect_allele_frequency_column="EAF", control_count=1000,

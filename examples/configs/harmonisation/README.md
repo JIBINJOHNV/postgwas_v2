@@ -11,14 +11,14 @@ Use a project folder that contains your GWAS files in `raw/`. Run the commands b
 ### Option A — Fill in a template manually
 
 1. Open the [quantitative template](sample_sheet_quantitative.csv) for a trait such as height, or the [case-control template](sample_sheet_case_control.csv) for a binary trait with known case and control counts. Save a copy as `studies.csv` in your project folder.
-2. Keep the template's header row and `config_version` of `2`. Replace the example `dataset_id`, `input_file`, source column names, and sample-size values. Add one row for each additional dataset. Use a different ID and input file on each row.
+2. Keep the template's header row. Replace the example `dataset_id`, `input_file`, source column names, and sample-size values. Add one row for each additional dataset. Use a different ID and input file on each row.
 3. Copy column names from the GWAS file exactly, including case and any leading `#`. For example, `BP` goes in `position_column` if your GWAS file uses `BP`. A field such as `control_count_column` takes a header like `N`, while `control_count` takes a fixed number. Leave unused optional mappings blank or enter `NA`.
 
 Here is a complete `studies.csv` for a tab-delimited quantitative GWAS with the header `CHR BP A1 A2 BETA SE P EAF N INFO`. Here `N` contains the total sample size per variant and the effect and frequency both refer to `A1`.
 
 ```csv
-config_version,dataset_id,input_file,trait_type,delimiter,chromosome_column,position_column,effect_allele_column,other_allele_column,effect_column,effect_type,standard_error_column,p_value_column,p_value_type,effect_allele_frequency_column,control_count_column,imputation_info_column
-2,height,raw/height.tsv.gz,quantitative,tab,CHR,BP,A1,A2,BETA,beta,SE,P,raw,EAF,N,INFO
+dataset_id,input_file,trait_type,delimiter,chromosome_column,position_column,effect_allele_column,other_allele_column,effect_column,effect_type,standard_error_column,p_value_column,p_value_type,effect_allele_frequency_column,control_count_column,imputation_info_column
+height,raw/height.tsv.gz,quantitative,tab,CHR,BP,A1,A2,BETA,beta,SE,P,raw,EAF,N,INFO
 ```
 
 For a case-control example with `N_CASE` and `N_CONTROL`, see the [complete case-control row and matching GWAS header](../../../docs/wiki/harmonisation/sample-sheet.md#case-control-trait-with-per-variant-case-and-control-counts).
@@ -44,7 +44,7 @@ For a case-control example with `N_CASE` and `N_CONTROL`, see the [complete case
 
 4. If a filename produces an invalid dataset ID, add that study manually with a valid ID and keep its original `input_file` path. Set `trait_type`, `effect_type`, and `p_value_type` from the study documentation when you know them. When a concept is missing or a candidate is ambiguous, confirm the meaning before filling the field. In particular, check any proposed `Weight`, MAF, or ALT-frequency mapping. Save the reviewed draft as `studies.csv` in the same folder.
 
-The generator matches headers and proposes a draft. The review checklist below is where you confirm whether those columns actually describe the required statistics. See the [generator reference](../../../docs/wiki/harmonisation/sample-sheet.md#generate-a-draft-from-gwas-headers) for supported files and external EAF or INFO options.
+The generator matches headers and proposes a draft. The review checklist below is where you confirm whether those columns actually describe the required statistics. See the [generator reference](../../../docs/wiki/harmonisation/sample-sheet.md#option-2-generate-a-draft-sample-sheet-from-the-command-line) for supported files and external EAF or INFO options.
 
 ## 2. What each sample-sheet column means
 
@@ -54,7 +54,6 @@ In these tables, **Example entry** is what you type into the sample sheet. For e
 
 | Sample-sheet column | What to enter and when | Example entry |
 | --- | --- | --- |
-| `config_version` | **Required.** Enter `2` to select the current sample-sheet format. | `2` |
 | `dataset_id` | **Required.** Enter a unique dataset label, ignoring case. Start with an ASCII letter and use only `A–Z`, `a–z`, underscores (`_`), and hyphens (`-`). This label appears in reports and is used by `--dataset-id`. | `height` |
 | `input_file` | **Required.** Enter the path to a readable, non-empty GWAS file. Resolve relative paths from the sheet’s folder. Use a distinct file for each row. | `raw/height.tsv.gz` |
 | `trait_type` | **Optional.** Enter the documented design. Use `quantitative` for a measured trait, `case_control` for a study with cases and controls, or `auto` to allow inference. | `quantitative` |

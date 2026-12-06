@@ -238,7 +238,7 @@ def test_sample_sheet_guide_lists_every_column_in_schema_order():
 
 def test_harmonisation_policy_guide_preserves_every_sample_sheet_field():
     text = HARMONISATION_POLICY_SOURCE.read_text(encoding="utf-8")
-    start = text.index("<summary>Complete version-2 sample-sheet field contract</summary>")
+    start = text.index("<summary>Complete sample-sheet field contract</summary>")
     contract = text[start : text.index("</details>", start)]
 
     for field in HarmonisationSampleSheetRow.model_fields:
@@ -418,7 +418,7 @@ def test_migration_guide_distinguishes_legacy_examples_from_current_contracts():
         "https://github.com/JIBINJOHNV/postgwas#readme",
         "`--config` for the harmonisation CSV | `--sample-sheet`",
         "`--defaults` for the harmonisation YAML | `--run-config`",
-        "`config_version` equal to `2`",
+        "Use the current sample-sheet column names.",
         "`external_eaf_file` and `external_eaf_column`",
         "explicit `{chromosome}` path template",
         "The legacy `jibinjv/postgwas:1.3` image is not the current v2 build",

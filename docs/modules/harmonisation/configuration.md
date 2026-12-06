@@ -123,7 +123,7 @@ and parsed GRCh37 and GRCh38 VCF records before adopting the new environment.
 
 ## Sample sheet
 
-The version-2 sample sheet contains dataset-specific paths, identifiers, and
+The sample sheet contains dataset-specific paths, identifiers, and
 source-column mappings. `resource_directory` and `output_directory` are run
 settings and do not belong in dataset rows.
 

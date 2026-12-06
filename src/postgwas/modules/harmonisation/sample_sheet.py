@@ -1,4 +1,4 @@
-"""Versioned, normalized sample-sheet schema for harmonisation.
+"""Normalized sample-sheet schema for harmonisation.
 
 This preflight deliberately never opens a GWAS or external data file. It only
 normalizes the sample sheet, validates row semantics, and checks file metadata.
@@ -33,7 +33,6 @@ from postgwas.modules.harmonisation.resource_paths import (
 
 
 INFERABLE_FIELDS = ("trait_type", "effect_type", "p_value_type", "delimiter")
-SAMPLE_SHEET_VERSION = 2
 
 ENUM_ALIASES = {
     "trait_type": {
@@ -162,7 +161,6 @@ class HarmonisationSampleSheetRow(BaseModel):
     # User metadata may accompany mappings without entering the analysis contract.
     model_config = ConfigDict(extra="ignore")
 
-    config_version: int
     dataset_id: str
     input_file: Path
     trait_type: Literal["auto", "quantitative", "case_control"] = "auto"
@@ -219,8 +217,6 @@ class HarmonisationSampleSheetRow(BaseModel):
     @model_validator(mode="after")
     def validate_alternatives(self, info: ValidationInfo):
         problems = []
-        if self.config_version != SAMPLE_SHEET_VERSION:
-            problems.append("config_version must be %d" % SAMPLE_SHEET_VERSION)
         draft = bool(info.context and info.context.get("allow_missing_mappings"))
         if not draft and not ((self.chromosome_column and self.position_column) or self.chromosome_position_column):
             problems.append(
@@ -328,7 +324,7 @@ class _HarmonisationSampleSheetDraftRow(HarmonisationSampleSheetRow):
 
 def _read_records(sample_sheet: Path, issues: list[dict]) -> tuple[list[str], list[tuple[int, dict[str, str]]]]:
     try:
-        with sample_sheet.open("r", encoding="utf-8", newline="") as handle:
+        with sample_sheet.open("r", encoding="utf-8-sig", newline="") as handle:
             sample = handle.read(8192)
             if not sample.strip():
                 raise ConfigurationError("Sample sheet is empty: %s" % sample_sheet)

@@ -12,7 +12,7 @@ For each configured chromosome, PRED-LD selects LD-linked reference variants,
 propagates effect direction using LD correlation, and produces imputed and
 observed records. PostGWAS combines chromosomes, reports correlations for
 duplicated imputed/observed markers, propagates sample metadata from LD-linked
-donors, writes a version-2 harmonisation sample sheet, and invokes
+donors, writes a harmonisation sample sheet, and invokes
 harmonisation on the combined table.
 
 ## When to use it

@@ -859,7 +859,6 @@ def process_pred_ld_results_all_parallel(
             + ", ".join(missing)
         )
     row = {
-        "config_version": 2,
         "dataset_id": harmonised_dataset_id,
         "input_file": str(combined_gzip),
         "chromosome_column": "chr",

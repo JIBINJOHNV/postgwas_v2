@@ -29,7 +29,6 @@ from .resource_paths import validate_external_resource_spec
 from .policies import load_policies
 from .sample_sheet import (
     HarmonisationSampleSheetRow,
-    SAMPLE_SHEET_VERSION,
     _validation_error_text,
     load_harmonisation_sample_sheet,
 )
@@ -381,7 +380,6 @@ def _row_for_file(path: Path, generator_config, policies, *, identity_path: Path
     warnings: list[str] = []
     chromosome, position, combined = _coordinates(index, aliases, path, warnings)
     row = {
-        "config_version": SAMPLE_SHEET_VERSION,
         "dataset_id": _dataset_id(path, generator_config.supported_suffixes),
         "input_file": str(input_path),
         "trait_type": generator_config.trait_type,
@@ -798,7 +796,7 @@ def build_parser() -> argparse.ArgumentParser:
              ("--module harmonisation", "--style full", "--output harmonisation.yaml")),
         ),
         description=(
-            "Generate a version-2 PostGWAS harmonisation sample-sheet draft "
+            "Generate a PostGWAS harmonisation sample-sheet draft "
             "from summary-statistics headers."
         )
     )

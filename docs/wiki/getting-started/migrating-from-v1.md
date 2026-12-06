@@ -2,7 +2,7 @@
 
 This guide translates examples in the [legacy PostGWAS README](https://github.com/JIBINJOHNV/postgwas#readme)
 to the current `postgwas_v2` repository. Here, “v1” identifies that older
-repository and its examples, not the `config_version` of a sample sheet.
+repository and its examples.
 There is no automatic migration step described here, and matching command
 names do not imply identical defaults, retained variants or analysis results.
 
@@ -67,11 +67,10 @@ sheet or prove that a study is ready. Review missing fields, mapping warnings
 and the companion rejected-files report. Never invent counts, frequencies or
 quality measurements to complete the draft.
 
-The current sheet requires `config_version` equal to `2` and rejects unknown
-fields. Names include `input_file` instead of `sumstat_file`, `dataset_id`
-instead of `gwas_outputname`, and `chromosome_column`/`position_column` instead
-of `chr_col`/`pos_col`. Regenerate from the source headers or copy a maintained
-template; simply adding a version field to the old CSV is insufficient.
+Use the current sample-sheet column names. Map `sumstat_file` to `input_file`,
+`gwas_outputname` to `dataset_id`, and `chr_col`/`pos_col` to
+`chromosome_column`/`position_column`. Regenerate the sheet from the source
+headers or copy the mappings into a maintained template.
 
 The templates are `examples/configs/harmonisation/sample_sheet_quantitative.csv`
 and `examples/configs/harmonisation/sample_sheet_case_control.csv` in the

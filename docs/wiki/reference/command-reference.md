@@ -5,7 +5,7 @@ inventory. The current public commands map to Wiki pages as follows.
 
 | Command | Purpose | Guide |
 |---|---|---|
-| `sample_sheet_generator` | Draft study metadata and column mappings from GWAS headers | [Sample-sheet preparation](../harmonisation/sample-sheet.md#generate-a-draft-from-gwas-headers) |
+| `sample_sheet_generator` | Draft study metadata and column mappings from GWAS headers | [Sample-sheet preparation](../harmonisation/sample-sheet.md#option-2-generate-a-draft-sample-sheet-from-the-command-line) |
 | `harmonisation` | Raw summary statistics to GWAS-VCF | [Run harmonisation](../harmonisation/run-harmonisation.md) |
 | `sumstat_filter` | Materialized GWAS-VCF filtering | [Filtering](../modules/filtering.md) |
 | `formatter` | Tool-specific input export | [Formatting](../modules/formatting.md) |

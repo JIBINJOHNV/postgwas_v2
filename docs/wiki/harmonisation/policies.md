@@ -66,11 +66,10 @@ the complete study and passed unchanged to every chromosome worker.
 | Delimiter | `auto`, `tab`, `comma`, `semicolon`, `space`, or `whitespace` | Automatic detection uses the configured candidate list and sample size once, then header and data readers reuse the result. |
 
 <details>
-<summary>Complete version-2 sample-sheet field contract</summary>
+<summary>Complete sample-sheet field contract</summary>
 
 | Field | Required/default | Accepted value and decision |
 |---|---|---|
-| `config_version` | Required | Exactly `2`. |
 | `dataset_id` | Required and unique | ASCII letters, underscores (`_`), and hyphens (`-`). The ID must start with a letter and is checked for uniqueness ignoring case. |
 | `input_file` | Required and unique | Existing, non-empty regular file; a relative path is resolved from the sample-sheet directory. |
 | `trait_type` | Default `auto` | `auto`, `quantitative`, `case_control`. |

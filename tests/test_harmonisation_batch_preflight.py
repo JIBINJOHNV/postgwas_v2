@@ -43,7 +43,7 @@ def successful_engine_result(**kwargs):
 def sheet(tmp_path, count=3):
     """Create independent valid studies without repository or private data."""
     baseline = {
-        'config_version': 2, 'trait_type': 'case_control',
+        'trait_type': 'case_control',
         'chromosome_column': 'CHR', 'position_column': 'POS',
         'effect_allele_column': 'EA', 'other_allele_column': 'OA',
         'effect_allele_frequency_column': 'EAF', 'effect_column': 'BETA',
@@ -73,6 +73,24 @@ def write_sheet(path, records):
     return path
 
 
+@pytest.mark.parametrize("has_legacy_column", [False, True])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_current_sheet_accepts_excel_csv_and_ignores_legacy_version(
+    tmp_path, has_legacy_column, encoding,
+):
+    records = sheet(tmp_path, count=1)
+    if has_legacy_column:
+        records = [dict(config_version="obsolete", **records[0])]
+    path = write_sheet(tmp_path / "studies.csv", records)
+    path.write_text(path.read_text(), encoding=encoding)
+
+    rows = load_harmonisation_sample_sheet(path)
+
+    assert len(rows) == 1
+    assert rows[0].dataset_id == "study-a"
+    assert "config_version" not in rows[0].model_dump()
+
+
 def config(tmp_path):
     root = tmp_path / 'references'
     root.mkdir()
@@ -93,7 +111,7 @@ def test_unknown_public_dataset_id_stops_before_checkpoints(tmp_path, hidden):
     cfg = config(tmp_path)
     records = sheet(tmp_path)
     if hidden:
-        records[0]['config_version'] = 99
+        records[0]['p_value_type'] = 'unsupported'
     path = write_sheet(tmp_path / 'studies.csv', records)
     args = [
         sys.executable, '-B', '-m', 'postgwas', 'harmonisation', '--sample-sheet', str(path),
@@ -296,7 +314,7 @@ def test_all_schema_rows_and_independent_fields_are_reported(tmp_path):
 
 def test_malformed_row_and_blank_lines_keep_actual_line_numbers(tmp_path):
     records = sheet(tmp_path)
-    records[2]['config_version'] = 99
+    records[2]['p_value_type'] = 'unsupported'
     path = write_sheet(tmp_path / 'studies.csv', records)
     lines = path.read_text().splitlines()
     path.write_text('\n'.join([lines[0], '', lines[1], 'broken,row', lines[2], lines[3]])+'\n')
@@ -309,7 +327,7 @@ def test_bad_csv_dispatches_only_valid_rows_with_failed_row_evidence(tmp_path, m
     monkeypatch.setattr(cli, 'preflight_configured_reference_scope', lambda *a, **k: None)
     cfg = config(tmp_path)
     records = sheet(tmp_path, 4)
-    records[0]['config_version'] = 99
+    records[0]['p_value_type'] = 'unsupported'
     path = write_sheet(tmp_path / 'studies.csv', records)
     events = []
     def engine(**kwargs):
@@ -465,7 +483,7 @@ def test_invalid_path_does_not_hide_later_row_errors(tmp_path):
     invalid = tmp_path / 'symlink_loop'
     invalid.symlink_to(invalid)
     records[0]['input_file'] = str(invalid)
-    records[2]['config_version'] = 99
+    records[2]['p_value_type'] = 'unsupported'
     path = write_sheet(tmp_path / 'paths.csv', records)
     issues = []
     rows = load_harmonisation_sample_sheet(path, issues=issues)
