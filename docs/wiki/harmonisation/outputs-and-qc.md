@@ -121,10 +121,10 @@ chromosome progress and final output/completeness summaries remain in place.
 Chromosome screen summaries use separate labelled sections in processing order:
 effect-scale conversion, strand/allele alignment and EAF, sample size, effect
 inputs, p-values, SE, Z, effect QC, INFO, identifiers and final completeness.
-The accounting section reports overall removals once. Strand/EAF removals are
-explicitly labelled as a combined total; additional AF removals are the drop
-after strand alignment. Reference-frequency disagreements kept by a warning
-policy are reported as retained observations, not changed frequencies.
+The accounting section reports overall removals once. The allele alignment and
+frequency QC section shows one combined removal total and lists the recorded
+reasons and actions. A reference-frequency disagreement kept under a warning
+policy is reported as an observation on a retained variant.
 
 The VCF section distinguishes variants rejected by liftover from successfully
 lifted variants excluded by the configured swap policy. These counts reuse
