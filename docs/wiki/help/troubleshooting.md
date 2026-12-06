@@ -56,7 +56,7 @@ external files, and the exact `{build}`/`{chromosome}` template spelling.
 Study EAF requires exactly one internal or external source. INFO is not mutually
 exclusive: internal INFO takes priority over external INFO, and absent INFO
 requires an explicit `--fixed-info` choice. Do not invent measured quality to
-satisfy preflight. See the [sample-sheet contract](../harmonisation/sample-sheet.md#eaf-and-info-mappings).
+satisfy preflight. See the [sample-sheet contract](../harmonisation/sample-sheet.md#which-eaf-and-info-fields-to-fill-in).
 
 ## Software is installed but reference files are missing
 

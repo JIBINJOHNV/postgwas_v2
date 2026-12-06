@@ -1,30 +1,32 @@
 # Prepare a PostGWAS sample sheet
 
-Before harmonising raw GWAS summary statistics, create a sample sheet that tells
-PostGWAS which files to read and how to interpret them. Save it as a CSV or TSV
-with a header and **one row per dataset**. Each row gives the file path, names
-the GWAS columns to use, and records details such as the trait type and sample
-size. The harmonisation command uses this information to produce the
-reference-aligned GWAS-VCFs for downstream analyses.
+A sample sheet tells PostGWAS which GWAS summary-statistics file to harmonise
+and which columns to use. It is a CSV or TSV with a header and **one row per
+dataset**. Each row records the file path, source column names, and study
+details such as trait type and sample counts.
 
-You can prepare the sheet in two ways. Fill in a template manually in Excel,
-or use the PostGWAS sample-sheet generator to draft the mappings from your GWAS
-file headers.
+Fill in a template in Excel or use the command-line generator to draft the
+sheet. In either case, check the entries against the original GWAS files and
+study documentation before running harmonisation.
 
 ## Before you start
 
 Before you fill in the sheet, gather the information for each dataset.
 
-- A unique dataset ID and the path to its GWAS summary-statistics file.
-- The source headers for chromosome and position (or one combined coordinate
-  column), the effect allele, the other allele, the P value, and an effect
-  estimate or signed Z score. Include the standard error if supplied.
-- The analysed sample size for a quantitative study, or the case and control
-  counts for a case-control study. Use per-variant counts when the study
-  reports them, or enter the documented study-wide counts.
-- One allele-frequency source and an imputation-quality source. Use the study
-  columns where available. You can supply suitable external files or, for INFO
-  only, a justified fixed value when you run harmonisation.
+- A unique dataset ID and the path to the GWAS summary-statistics file.
+- The exact headers for variant coordinates, both alleles, the P value, and
+  an effect estimate or signed Z score. If the study reports a standard
+  error, include its header.
+- The trait type and analysed sample counts. Use total N for a quantitative
+  trait and both case and control counts for a case-control trait. Map
+  per-variant count columns when available, or enter documented study-wide
+  counts when those counts apply to the dataset.
+- One allele-frequency source and a source for imputation quality (INFO).
+  Use suitable study columns or external tables. If you have no INFO
+  source, you can supply a justified constant when you run harmonisation.
+- The genome build, if known. When you use build-specific external files
+  and the study build is unknown, see
+  [how to enter a build template](#let-postgwas-select-files-for-the-detected-build).
 
 ## Create the sheet
 
@@ -37,19 +39,22 @@ and open it in Excel.
 [See which sample-sheet columns are required](#sample-sheet-column-requirements)
 before editing the template.
 
-Keep the header row, replace the example entries, and add one row for each
-additional dataset. Copy each source column name exactly,
-including any leading `#`. For example, enter `BP` in `position_column` if the
-GWAS file uses `BP` for position. Enter fixed sample counts as numbers.
-
-Choose **File → Save As**, select **CSV UTF-8 (Comma delimited)**, and save the
-completed sheet as `studies.csv`.
+1. Keep the template header and replace the example entries. Add one row per
+   dataset.
+2. Copy source column names exactly, including any leading `#`. For example,
+   enter `BP` in `position_column` if the position column in your GWAS file
+   is named `BP`. Enter fixed sample counts as numbers.
+3. Use absolute paths or paths relative to the folder where you will save
+   the sample sheet.
+4. Choose **File → Save As**, select **CSV UTF-8 (Comma delimited)**, and save
+   the sheet as `studies.csv`.
 
 ### Option 2. Generate a draft sample sheet from the command line
 
-The generator reads your GWAS summary-statistics file headers and proposes a
-sample sheet. Run this from your project directory. Replace `raw` with the
-folder containing your GWAS files.
+The generator scans the specified directory for supported GWAS files and
+suggests column mappings from their headers. Run this command from your
+project directory. Replace `raw` with the folder containing your GWAS
+files. Put the files directly in that folder.
 
 ```bash
 postgwas sample_sheet_generator \
@@ -57,28 +62,57 @@ postgwas sample_sheet_generator \
   --output studies.draft.csv
 ```
 
+#### Review the generated files
+
+Open the draft and check every row. Header matching can choose the wrong
+column, miss a required field, or select a column that contains missing
+values. Check the mappings even when the review report marks a row `ready`.
+
+| File | What to check |
+| --- | --- |
+| `studies.draft.csv` | Confirm that all intended datasets are present. Correct the mappings and complete the required study details. |
+| `studies.draft.csv.mapping_review.tsv` | Check missing fields, alternative column matches, and whether PostGWAS created a prepared input copy to handle inconsistent whitespace. |
+| `studies.draft.csv.rejected_files.tsv` | Check why any file was skipped. If the proposed dataset ID was invalid, add the study with a valid ID and the original file path. Verify its mappings before using it. |
+
+Use the [column requirements](#sample-sheet-column-requirements) and the
+[final checklist](#authoritative-input-mappings) before saving the reviewed
+draft as `studies.csv`.
+
 #### Generator CLI options
 
 | Option | When to use it | What to provide |
 | --- | --- | --- |
-| `--input-directory PATH` | Required to generate a draft | Path to the directory containing the GWAS summary-statistics files, such as `raw` or `/project/raw`. |
-| `--output PATH` | Required to generate a draft | Destination for the draft CSV, such as `studies.draft.csv`. The review and rejection reports are written next to it. |
+| `--input-directory PATH` | Required | Directory containing the GWAS files. The generator scans that directory only. |
+| `--output PATH` | Required | Filename and path for the draft CSV. The generator writes the two reports beside it. |
 | `--run-config PATH` | Optional | Path to a harmonisation module YAML or a full run YAML. Use it to customise generator settings such as recognised column names. |
-| `--external-eaf-file PATH` | Optional, paired with `--external-eaf-column` | Path or path template for a frequency table. The generator adds it to datasets where it finds no internal frequency mapping. |
+| `--external-eaf-file PATH` | Optional, paired with `--external-eaf-column` | Frequency-table path. Supports `{build}` and `{chromosome}` templates. The generator adds it to datasets where it finds no internal frequency mapping. |
 | `--external-eaf-column NAME` | Required with `--external-eaf-file` | Exact header of the frequency column in the external table, such as `EUR` in `GRCh37_fingen_freq_chr1.tsv.gz`. |
-| `--external-info-file PATH` | Optional, paired with `--external-info-column` | Path or path template for an imputation-quality table. The generator adds it to datasets where it finds no internal INFO mapping. |
+| `--external-info-file PATH` | Optional, paired with `--external-info-column` | Imputation-quality table path. Supports `{build}` and `{chromosome}` templates. The generator adds it to datasets where it finds no internal INFO mapping. |
 | `--external-info-column NAME` | Required with `--external-info-file` | Exact header of the imputation-quality column in the external table, such as `INFO` in `GRCh37_fingen_infoscore_chr1.tsv.gz`. |
 | `-h`, `--help` | To see the options in your installed version | Run `postgwas sample_sheet_generator --help`. |
 
+For either file option, the expanded template must point to an existing
+file. See [how PostGWAS expands build templates](#let-postgwas-select-files-for-the-detected-build)
+for the required folder and filename layout.
+
 #### Add external frequencies or INFO
 
-These examples use the installed GRCh37 FinnGen reference tables. The files
-use `fingen` in their names, `EUR` for the ALT-frequency column, and `INFO`
-for the imputation-quality column. Set `reference_root` to your reference
-installation and `gwas_directory` to the directory containing the summary
-statistics you want to map. Use these sources only where the build, population,
-and study provenance make them suitable. External INFO is a proxy unless it
-comes from the study's own imputation workflow.
+Supply a file-and-column pair for each external source you want the generator
+to suggest. A pair is added only when the generator finds no corresponding
+column in the GWAS file. Review each suggested source for the dataset's
+build, population, and study provenance.
+
+Choose the command that matches your files:
+
+- If you know the study build, use [one file per chromosome](#use-one-file-per-chromosome)
+  or [one combined file per source](#use-one-combined-file-per-source).
+- If the study build is unknown, use a
+  [build-specific path template](#let-postgwas-select-files-for-the-detected-build).
+
+The chromosome examples use the installed FinnGen tables. Their filenames
+contain `fingen`, with `EUR` for ALT frequency and `INFO` for imputation
+quality. Set `reference_root` to the folder containing your reference builds
+and `gwas_directory` to the folder containing the GWAS files.
 
 ```bash
 reference_root="$HOME/Documents/software_resources/resourses/postgwas/gwas2vcf"
@@ -87,9 +121,10 @@ gwas_directory=raw
 
 ##### Use one file per chromosome
 
-Use the existing tables as they are. Keep `{chromosome}` in each path.
-For chromosome 1, the templates select `GRCh37_fingen_freq_chr1.tsv.gz`
-for EAF and `GRCh37_fingen_infoscore_chr1.tsv.gz` for INFO.
+This example uses GRCh37 tables for a GRCh37 study. Keep `{chromosome}`
+in each path. For chromosome 1, PostGWAS selects
+`GRCh37_fingen_freq_chr1.tsv.gz` for EAF and
+`GRCh37_fingen_infoscore_chr1.tsv.gz` for INFO.
 
 ```bash
 postgwas sample_sheet_generator \
@@ -103,37 +138,81 @@ postgwas sample_sheet_generator \
 
 ##### Use one combined file per source
 
-If you prefer a single table per source, combine the same installed files
-into two gzip-compressed TSVs. This Bash example combines all available
-chromosome files for each source, retains one header per table, and writes
-the outputs to a new directory. PostGWAS uses the `CHROM` column to select
-the rows for each chromosome. This installed set contains data for chromosomes
-1–22 and X. The Y and MT files contain headers only.
+If your existing frequency and INFO tables each cover all chromosomes in
+the study, supply the full path to each table. Both tables must include
+a chromosome column and use the study's genome build. Replace `AF` and
+`INFO` with the exact value headers in your tables.
 
 ```bash
-set -o pipefail
-combined_dir=$(mktemp -d "$PWD/finngen-references.XXXXXX")
-
-gzip -cd "$reference_root"/GRCh37/default_af/tab_files/GRCh37_fingen_freq_chr*.tsv.gz \
-  | awk 'NR == 1 || $1 != "CHROM"' \
-  | gzip -c > "$combined_dir/GRCh37_fingen_freq_all.tsv.gz" &&
-gzip -cd "$reference_root"/GRCh37/default_infoscore/tab_files/GRCh37_fingen_infoscore_chr*.tsv.gz \
-  | awk 'NR == 1 || $1 != "CHROM"' \
-  | gzip -c > "$combined_dir/GRCh37_fingen_infoscore_all.tsv.gz" &&
 postgwas sample_sheet_generator \
   --input-directory "$gwas_directory" \
   --output studies.combined.draft.csv \
-  --external-eaf-file "$combined_dir/GRCh37_fingen_freq_all.tsv.gz" \
-  --external-eaf-column EUR \
-  --external-info-file "$combined_dir/GRCh37_fingen_infoscore_all.tsv.gz" \
+  --external-eaf-file /path/to/existing/study_af_all_chromosomes.tsv.gz \
+  --external-eaf-column AF \
+  --external-info-file /path/to/existing/study_info_all_chromosomes.tsv.gz \
   --external-info-column INFO
 ```
 
-You can use either source on its own by keeping just its file-and-column
-options. You can also use a chromosome template for one source and a
-combined file for the other. Review every row where the generator proposes
-an external source.
-[External frequency and INFO file requirements](#external-frequency-and-info-files)
+#### Let PostGWAS select files for the detected build
+
+If you do not know whether your GWAS uses GRCh37 or GRCh38, enter a path
+template with `{build}` in the external EAF or INFO option. The generator
+copies the template into the draft CSV. When you run harmonisation with
+the default build setting (`auto`), PostGWAS first infers the build from
+the GWAS summary statistics, then replaces `{build}` with `GRCh37` or
+`GRCh38` to select the matching file.
+
+**Match the expanded path exactly.** `{build}` is replaced with the literal
+label `GRCh37` or `GRCh38` wherever it appears. If the template includes it in
+both the folder and the filename, both must use the corresponding build label.
+Provide matching files for both builds to support either result. With only
+one build available, the template works when that build is detected.
+
+If the expanded path for a required source and chromosome does not point to
+an existing file, resource validation reports the missing file and stops
+harmonisation. An ambiguous build also stops the run. Confirm the study's
+build before setting it explicitly in the harmonisation YAML.
+[Genome-build settings](policies.md#complete-harmonisation-policy-registry)
+
+For one file per chromosome and build, use both placeholders. This example
+uses the installed FinnGen files. For chromosome 1, the frequency template
+expects `GRCh37/default_af/tab_files/GRCh37_fingen_freq_chr1.tsv.gz` for a
+GRCh37 study or
+`GRCh38/default_af/tab_files/GRCh38_fingen_freq_chr1.tsv.gz` for a GRCh38
+study, under `reference_root`. The INFO template follows the same build and
+chromosome naming rule.
+
+```bash
+postgwas sample_sheet_generator \
+  --input-directory "$gwas_directory" \
+  --output studies.build-aware.per-chromosome.draft.csv \
+  --external-eaf-file "${reference_root}/{build}/default_af/tab_files/{build}_fingen_freq_chr{chromosome}.tsv.gz" \
+  --external-eaf-column EUR \
+  --external-info-file "${reference_root}/{build}/default_infoscore/tab_files/{build}_fingen_infoscore_chr{chromosome}.tsv.gz" \
+  --external-info-column INFO
+```
+
+If you already have one all-chromosome table per build for each source, use
+`{build}` alone. In this example the build appears only in the folder name.
+The frequency file is named `study_af_all_chromosomes.tsv.gz` in both the
+`GRCh37` and `GRCh38` folders. Use paths and value-column names that match
+your files. The value header must be the same in both files matched by a
+template.
+
+```bash
+postgwas sample_sheet_generator \
+  --input-directory "$gwas_directory" \
+  --output studies.build-aware.combined.draft.csv \
+  --external-eaf-file '/path/to/existing/{build}/study_af_all_chromosomes.tsv.gz' \
+  --external-eaf-column AF \
+  --external-info-file '/path/to/existing/{build}/study_info_all_chromosomes.tsv.gz' \
+  --external-info-column INFO
+```
+
+You can supply either file-and-column pair on its own or use both. The
+two sources can use different layouts. See
+[External frequency and INFO files](#external-frequency-and-info-files)
+for the equivalent entries in the CSV.
 
 #### Customise header matching with a YAML file
 
@@ -157,31 +236,10 @@ postgwas sample_sheet_generator \
 If you also supply the external-file or column options on the command line,
 those values take priority over the corresponding YAML settings.
 
-#### Review the generated files
-
-**Open the draft and verify every row.** The generator suggests mappings
-from header names. It can pick the wrong column, miss a required field, or
-select a column that contains missing values. Use the original GWAS file and
-its study documentation to check the mappings, even when a row is marked
-`ready`.
-
-| File | How to use it |
-| --- | --- |
-| `studies.draft.csv` | Confirm that all intended datasets are present. Correct the mappings and fill in missing study details. |
-| `studies.draft.csv.mapping_review.tsv` | Review the flags for missing fields, alternative column matches, and any prepared copy that the generator created to fix inconsistent whitespace. |
-| `studies.draft.csv.rejected_files.tsv` | Check why each excluded file was skipped. You can add an excluded study manually after verifying its mappings. |
-
-The generator uses the filename to propose a dataset ID. If it skips a file
-because the proposed ID is invalid, add that study manually with a valid ID
-and keep the original file path. Use the
-[sample-sheet column requirements](#sample-sheet-column-requirements) to check
-which cells to complete before saving the reviewed CSV.
-
 ## Sample-sheet column requirements
 
-These tables follow the template order. The middle column shows which fields
-every dataset needs and which depend on study design or data sources. Leave
-unused fields blank or enter `NA`.
+The tables follow the template order. Enter the exact source headers in
+mapping fields. Leave optional fields you do not use blank or enter `NA`.
 
 ### Study details and variant locations
 
@@ -247,44 +305,75 @@ value when you know it. Unrecognised declarations fail validation. You can
 keep extra metadata columns, such as a study citation, alongside the fields
 PostGWAS uses.
 
-### EAF and INFO mappings
+### Which EAF and INFO fields to fill in
 
-**Effect-allele frequency (EAF).** Use the frequency of the reported effect
-allele from the analysed GWAS when available. Exactly one source is required.
-If you use an external frequency table, enter its file and column together.
-Check which allele a frequency column counts, especially when the header says
-MAF, ALT frequency, or reference frequency. A fixed INFO value cannot supply
-missing EAF.
+The second column lists the exact sample-sheet headers. The third shows
+what to enter in those cells.
 
-**Imputation quality (INFO).** Use the study's per-variant quality score
-when available. Internal INFO takes priority when both are listed. Use a
-suitable external score if the study file lacks one. Treat an external score
-as a proxy for study imputation quality. If you have neither source, see
-[When INFO is unavailable](#when-info-is-unavailable).
+| Where the value is reported | Sample-sheet columns to fill in | Example entries |
+| --- | --- | --- |
+| EAF in the GWAS file | `effect_allele_frequency_column` | `EAF` |
+| EAF in a separate table | `external_eaf_file` and `external_eaf_column` | The frequency table's path or template, and `EUR` for the installed FinnGen table |
+| INFO in the GWAS file | `imputation_info_column` | `INFO` |
+| INFO in a separate table | `external_info_file` and `external_info_column` | The INFO table's path or template, and `INFO` for the installed FinnGen table |
+
+For example, when a file labels its score column `INFO`, enter that
+text in the `imputation_info_column` cell for a GWAS column or the
+`external_info_column` cell for an external column.
+
+- **EAF:** Fill in one of the two frequency mappings. Prefer the frequency
+  of the reported effect allele from the analysed GWAS. Check which allele
+  the frequency refers to, especially if the header says MAF, REF, or ALT.
+- **INFO:** Prefer the per-variant score from the analysed GWAS. Use a
+  suitable external table if the study lacks a score. If both are listed,
+  PostGWAS uses the study column. Treat a score from another study as a proxy
+  for imputation quality. If neither is available,
+  see [When INFO is unavailable](#when-info-is-unavailable).
+
+See [External frequency and INFO files](#external-frequency-and-info-files)
+for path examples and the folder and filename requirements when using
+`{build}` or `{chromosome}`.
 
 ### External frequency and INFO files
 
-On the dataset's row, fill in both the file path and the exact header of the
-value column. For these installed GRCh37 FinnGen tables, put the path to your
-resource directory before the example path shown below.
+On the dataset's row, choose the example that matches your file layout and
+build. Replace the example paths with your own paths. Keep the placeholders
+your layout uses.
 
-| Source | File field | Example path under the resource directory | Value column |
-| --- | --- | --- | --- |
-| EAF | `external_eaf_file` | `GRCh37/default_af/tab_files/GRCh37_fingen_freq_chr{chromosome}.tsv.gz` | `external_eaf_column=EUR` |
-| INFO | `external_info_file` | `GRCh37/default_infoscore/tab_files/GRCh37_fingen_infoscore_chr{chromosome}.tsv.gz` | `external_info_column=INFO` |
+| What you have | `external_eaf_file` | `external_info_file` |
+| --- | --- | --- |
+| One file covering all chromosomes, known study build | `/references/GRCh37/study_af_all_chromosomes.tsv.gz` | `/references/GRCh37/study_info_all_chromosomes.tsv.gz` |
+| One file covering all chromosomes per build, unknown study build | `/references/{build}/study_af_all_chromosomes.tsv.gz` | `/references/{build}/study_info_all_chromosomes.tsv.gz` |
+| Separate chromosome files, known study build | `/references/GRCh37/study_af_chr{chromosome}.tsv.gz` | `/references/GRCh37/study_info_chr{chromosome}.tsv.gz` |
+| Separate chromosome files per build, unknown study build | `/references/{build}/study_af_chr{chromosome}.tsv.gz` | `/references/{build}/study_info_chr{chromosome}.tsv.gz` |
 
-Use a full path to one combined table or a path template with `{chromosome}`.
-A template can also include `{build}` when the resource naming scheme uses
-the build in its directory or filename. The external coordinates must match
-the study build. If you enter a relative path in the sheet, PostGWAS resolves
-it from the sheet's directory.
-[See both command-line examples](#add-external-frequencies-or-info)
+Enter the exact value header in `external_eaf_column` and
+`external_info_column`, for example `AF` and `INFO`. The installed FinnGen
+frequency files use `EUR`. A combined table still needs a chromosome column
+so PostGWAS can select the relevant rows. If one table contains both values,
+enter the same path or template in both file fields and give each value
+header separately. You can also use a combined file for one source and
+chromosome files for the other.
+
+Enter `{build}` and `{chromosome}` literally in the CSV. PostGWAS expands
+them to the detected input build (`GRCh37` or `GRCh38`) and the chromosome
+being processed. In the build-template examples above, the build folders
+must therefore be named `GRCh37` and `GRCh38` if you provide both builds.
+The filenames inside those folders must match the rest of the template,
+including the chromosome label where applicable. If you provide only one
+build, those files must match the build PostGWAS detects. A missing file at
+the expanded path causes a resource-validation error. Relative paths are
+resolved from the sample sheet's directory.
+
+[External-file CLI examples](#add-external-frequencies-or-info) ·
+[Build-aware CLI examples](#let-postgwas-select-files-for-the-detected-build)
 
 Check the source's build, population, and allele coding. By default,
-PostGWAS uses `CHROM`, `POS`, `REF`, and `ALT` to match variants, and reads
-the value from the column you named in the sheet. For other structural
-headers, configure `external_eaf_mapping` or `external_info_mapping` in
-the run YAML. [External-source configuration](../../modules/harmonisation/configuration.md#sample-sheet)
+PostGWAS matches variants using `CHROM`, `POS`, `REF`, and `ALT`, and
+interprets the external frequency as the frequency of `ALT`. The column
+you enter in the sheet identifies the value to read. If your external file
+uses different coordinate or allele headers, set `external_eaf_mapping`
+or `external_info_mapping` in the run YAML. [External-source configuration](../../modules/harmonisation/configuration.md#sample-sheet)
 · [External EAF checks](../../modules/harmonisation/eaf_replacement.md)
 
 ### When INFO is unavailable
@@ -309,8 +398,9 @@ postgwas harmonisation \
   --fixed-info 0.90
 ```
 
-PostGWAS records the value as user-assigned. Treat it as a constant for
-analysis, since upstream QC alone does not establish a per-variant score.
+PostGWAS records this as a user-assigned constant. The value applies only
+when the dataset has neither study INFO nor external INFO. A fixed INFO
+value cannot supply missing allele frequencies.
 
 ### A case-control file containing only precomputed Neff
 
@@ -360,16 +450,17 @@ If your source reports raw odds ratios, map that column and use
 Before saving `studies.csv`, verify these details against the source files and
 study documentation:
 
-- **Files and headers:** Each dataset is listed once, all paths are correct,
-  and each mapped name matches the header exactly. Rename reserved GWAS
-  headers that start with `__` or are named `_pval_safe`, then update the
-  mappings.
-- **Alleles and scales:** The effect estimate, signed Z, and study EAF refer
-  to the mapped effect allele. The declared effect, P-value, and SE scales
-  match the values in the file.
-- **Sample size and quality:** The sample counts have the intended meaning.
-  Check which EAF and INFO sources each dataset uses, including any external
-  files or fixed INFO value.
+- **Files and headers.** Check that each dataset appears once, all paths
+  are correct, and each mapping matches the source header exactly. Rename
+  reserved GWAS headers that start with `__` or are named `_pval_safe`, then
+  update the mappings.
+- **Alleles and scales.** Check that the effect estimate, signed Z, and
+  study EAF refer to the mapped effect allele. Confirm the scales of the
+  effect estimate, P value, and SE against the study documentation.
+- **Sample counts and reference files.** Confirm that N or the case and
+  control counts represent the analysed samples. Check which EAF and INFO
+  source each dataset uses. When using external files, verify the headers,
+  build, and chromosome coverage. Record the basis for any fixed INFO value.
 
 ## Run harmonisation
 
