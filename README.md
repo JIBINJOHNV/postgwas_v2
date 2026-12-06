@@ -1,14 +1,44 @@
 # PostGWAS
 
+[![Validate installation](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/installation.yml/badge.svg)](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/installation.yml)
+[![Validate user documentation](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/wiki-docs.yml/badge.svg)](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/wiki-docs.yml)
+
 PostGWAS is a command-line toolkit for preparing and analysing GWAS summary statistics. Harmonisation standardises variant coordinates, alleles and statistics, checks them against references, and converts between genome builds. In the resulting GWAS-VCFs, the alternative allele (`ALT`) is the effect allele. The reported frequency and effect size refer to `ALT`, and the signed Z score follows the same direction. PostGWAS writes indexed GRCh37 and GRCh38 GWAS-VCFs with QC reports and records of variant exclusions. [How harmonisation processes your data](docs/wiki/harmonisation/processing-order.md)
 
 [Downstream analyses](#downstream-analyses) include variant filtering, fine-mapping, gene and gene-set tests, cell-type analyses, gene prioritisation, SNP heritability, polygenicity and plotting. Gene lists can also be analysed with standalone pathway enrichment.
 
-[Installation](#installation) · [Analysis Modules](#analysis-modules) · [Quick Start](#quick-start) · [Full User Guide](#full-user-guide)
+## Contents
 
-## Workflow at a glance
+- [Workflow at a Glance](#workflow-at-a-glance)
+- [Requirements](#requirements)
+- [Installation](#installation)
+  - [Install locally with Mamba](#install-locally-with-mamba)
+  - [Verify the local installation](#verify-the-local-installation)
+  - [Build and run with Docker](#build-and-run-with-docker)
+  - [Before your first analysis](#before-your-first-analysis)
+- [Analysis Modules](#analysis-modules)
+  - [Harmonisation](#harmonisation)
+  - [Downstream analyses](#downstream-analyses)
+- [Quick Start](#quick-start)
+  - [Start from raw GWAS summary statistics](#start-from-raw-gwas-summary-statistics)
+  - [Start from harmonised GWAS summary statistics](#start-from-harmonised-gwas-summary-statistics)
+  - [Inspect a workflow or export its YAML](#inspect-a-workflow-or-export-its-yaml)
+- [Documentation](#documentation)
+- [Citing PostGWAS](#citing-postgwas)
+- [License](#license)
+
+## Workflow at a Glance
 
 [![PostGWAS workflow at a glance](docs/assets/postgwas-workflow-at-a-glance.png)](#analysis-modules)
+
+A clickable version of this diagram, with each box linked to the relevant guide, is available at [`docs/assets/postgwas-workflow.html`](docs/assets/postgwas-workflow.html) (open the file in a browser after cloning).
+
+## Requirements
+
+- **Local install:** an Apple-silicon Mac (with Command Line Tools and Rosetta 2) or a glibc-based x86-64 Linux system, plus [Miniforge with Mamba](https://github.com/conda-forge/miniforge).
+- **Container install:** [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) (macOS, Intel or Apple silicon) or [Docker Engine](https://docs.docker.com/engine/install/) (Linux). This is the supported route for Intel Macs.
+- **Reference data:** build-, population- and method-matched resources for each analysis you plan to run, prepared separately from the software. See [Resource setup](docs/wiki/getting-started/resource-setup.md).
+- **Storage and compute:** a writable output location with room for results, intermediates and logs, and thread/memory settings matched to the host or container.
 
 ## Installation
 
@@ -201,10 +231,18 @@ postgwas config export --pipeline finemap --style full --output finemap.yaml
 postgwas config validate --config finemap.yaml
 ```
 
-## Full User Guide
+## Documentation
 
-[Documentation index](docs/wiki/home.md) · [Configuration](docs/wiki/core/configuration.md) · [Command reference](docs/wiki/reference/command-reference.md) · [Troubleshooting](docs/wiki/help/troubleshooting.md) · [Migrating from the previous version](docs/wiki/getting-started/migrating-from-v1.md)
+- [Documentation index](docs/wiki/home.md) — the complete user guide, organised by topic
+- [Configuration](docs/wiki/core/configuration.md) — how settings resolve across packaged defaults, run YAML and CLI options
+- [FAQ](docs/wiki/help/faq.md)
+
+All guides remain available as ordinary repository Markdown under [`docs/wiki/`](docs/wiki/), without a separate GitHub Wiki deployment.
+
+## Citing PostGWAS
 
 Cite the methods, software, and data used in your analysis. [Methods and software references](docs/wiki/reference/scientific-references.md)
 
-The repository currently has no published project licence. Third-party tools and datasets have their own terms.
+## License
+
+PostGWAS is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) — free for academic, research and other noncommercial use; commercial use requires a separate agreement with the author. Third-party tools and datasets have their own terms.
