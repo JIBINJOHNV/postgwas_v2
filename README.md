@@ -125,28 +125,49 @@ installation to a first analysis using your own data.
 
 ### Harmonisation
 
-Run standalone `postgwas harmonisation` to prepare raw GWAS summary statistics for analysis. Begin with the sample sheet and harmonisation references, then check the output VCFs and QC. [Harmonisation guide](docs/wiki/harmonisation/overview.md) · [Validation and policy reference](docs/wiki/harmonisation/policies.md)
+If you have raw GWAS summary statistics, **harmonise them before running
+downstream analyses**. PostGWAS aligns variants to the reference genome and uses
+the **alternate allele (`ALT`) as the effect allele** in the output GWAS-VCF.
+Both the effect size and the reported effect-allele frequency refer to `ALT`.
+
+1. **Prepare the sample sheet.** Create a CSV with one row per study dataset.
+   Include the summary-statistics file path, column mappings, and study
+   metadata, including total sample size for quantitative traits or case and
+   control counts for case-control traits.
+   [Prepare and verify the sample sheet](docs/wiki/harmonisation/sample-sheet.md)
+2. **Prepare the harmonisation references.** Set up the reference files and
+   indexes required by the module.
+   [Set up the harmonisation references](docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree)
+3. **Run harmonisation.** Provide the reviewed sample sheet and reference
+   directory, then check the QC reports and variant exclusions before
+   proceeding. [Run the harmonisation module](docs/wiki/harmonisation/overview.md#direct-mode)
+   · [Review the outputs and QC](docs/wiki/harmonisation/outputs-and-qc.md#what-to-review-before-downstream-use)
+
+[Harmonisation guide](docs/wiki/harmonisation/overview.md) ·
+[Validation and policy reference](docs/wiki/harmonisation/policies.md)
 
 ### Downstream analyses
 
-Choose an analysis below to open its guide for inputs, commands, and outputs.
+Click an analysis or tool to open its guide for input requirements, commands, and examples.
 
-| What you want to do | Module guides |
+| Module | What it does |
 | --- | --- |
-| Impute summary statistics | [Summary-statistics imputation](docs/wiki/modules/imputation.md) |
-| Assess data quality or filter variants | [Quality control](docs/wiki/modules/qc-summary.md) · [Variant filtering](docs/wiki/modules/filtering.md) |
-| Plot associations across the genome | [Manhattan plots](docs/wiki/modules/manhattan.md) |
-| Prepare input files for specific tools | [Tool-specific input preparation](docs/wiki/modules/formatting.md) |
-| Annotate LD blocks | [LD-block annotation](docs/wiki/modules/ld-annotation.md) |
-| Estimate heritability or model polygenicity | [LDSC heritability](docs/wiki/modules/ldsc.md) · [MiXeR](docs/wiki/modules/mixer.md) |
-| Clump loci or run conditional and joint analyses | [LD clumping](docs/wiki/modules/ld-clumping.md) · [GCTA-COJO](docs/modules/gcta_cojo/README.md) |
-| Fine-map association signals | [Fine-mapping with SuSiE-RSS or FINEMAP](docs/wiki/modules/fine-mapping.md) |
-| Test genes and gene sets | [MAGMA](docs/wiki/modules/magma.md) · [GCTA gene analysis](docs/wiki/modules/gcta-gene.md) |
-| Analyse gene properties | [MAGMAcovar](docs/wiki/modules/magmacovar.md) |
-| Analyse cell types | [Single-cell analyses](docs/wiki/modules/single-cell.md) |
-| Prioritise candidate genes | [PoPS](docs/wiki/modules/pops.md) · [K-POPS](docs/modules/kpops.md) |
-| Combine evidence to prioritise genes | [CALDERA](docs/modules/caldera.md) · [FLAMES](docs/wiki/modules/flames.md) |
-| Test a gene list for pathway enrichment | [Pathway enrichment](docs/wiki/modules/pathway-enrichment.md) |
+| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses **PRED-LD** and a compatible linkage disequilibrium (LD) reference to infer missing GWAS summary statistics, then re-harmonises the imputed results. |
+| [Quality-control summary](docs/wiki/modules/qc-summary.md) | Reports GWAS-VCF quality metrics and how many variants pass each configured rule and the combined criteria. |
+| [Variant filtering](docs/wiki/modules/filtering.md) | Applies the selected variant-level rules, such as minor allele frequency and imputation quality, and writes a new indexed GWAS-VCF containing the passing variants. |
+| [Manhattan plot visualization](docs/wiki/modules/manhattan.md) | Plots GWAS association strength across chromosomes and saves the figure as PNG or PDF. |
+| [Tool-specific input preparation](docs/wiki/modules/formatting.md) | Exports harmonised summary statistics in formats used by **MAGMA, GCTA gene analysis, SuSiE, FINEMAP, PRED-LD, LDSC,** and **MiXeR**. |
+| [LD-block annotation](docs/wiki/modules/ld-annotation.md) | Uses **bcftools** and population-specific LD-block intervals to label each GWAS-VCF variant that falls within a block with that block’s identifier. |
+| [SNP heritability](docs/wiki/modules/ldsc.md) and [polygenic architecture](docs/wiki/modules/mixer.md) | **LDSC** estimates the proportion of trait variance explained by SNPs. **Univariate MiXeR** models the polygenicity and discoverability of a trait’s genetic associations. |
+| [Locus discovery](docs/wiki/modules/ld-clumping.md) and [conditional association analysis](docs/modules/gcta_cojo/README.md) | Three methods identify signals and loci. **Region** selects the most significant variant in each annotated population-specific LD block. **Standard** uses two LD r² clumping passes and merges nearby LD boundaries into risk loci. **COJO selection** uses **GCTA-COJO** to select signals stepwise and then groups nearby selected signals into loci. GCTA-COJO also estimates conditional and joint SNP effects. |
+| [Fine-mapping](docs/wiki/modules/fine-mapping.md) | Uses **SuSiE-RSS** or **FINEMAP** to estimate variant posterior inclusion probabilities and identify credible sets within associated loci. |
+| [Gene-based association testing](docs/wiki/modules/magma.md#positional-gene-association) | Combines evidence from variants assigned to a gene to test whether the gene is associated with the trait. Uses **MAGMA**, [**GCTA fastBAT** in gene-based mode](docs/wiki/modules/gcta-gene.md#gene-based-fastbat), or [**GCTA mBAT-combo**](docs/wiki/modules/gcta-gene.md#gene-based-mbat-combo). |
+| [Gene-set and pathway association testing](docs/wiki/modules/magma.md#positional-gene-and-gene-set-association) | **MAGMA** uses gene-level association results to test whether genes in a set are more strongly associated than other genes. [**GCTA fastBAT**](docs/wiki/modules/gcta-gene.md#pathway-fastbat-from-a-gmt) tests SNP sets defined by pathways. [**GSA-MiXeR**](docs/wiki/modules/mixer.md#gsa-gene-set-analysis-1) estimates heritability enrichment for gene sets. Native GCTA also supports [**mBAT-combo** for pathway SNP sets](https://github.com/JianYang-Lab/GCTA/blob/master/main/option.cpp#L978-L989) via `--mBAT-set-list`. PostGWAS currently exposes mBAT-combo for gene-based testing. |
+| [Gene property analysis](docs/wiki/modules/magmacovar.md) | Runs **MAGMA gene-property analysis** (`postgwas magmacovar`) to test whether continuous properties such as tissue expression are associated with gene-level GWAS signals, accounting for gene–gene correlation. |
+| [Cell-type analysis](docs/wiki/modules/single-cell.md) | **MAGMA cell typing** tests whether genes with higher expression in a cell type show stronger GWAS association. **scDRS** scores individual cells for trait relevance. **LDSC-SEG** tests SNP heritability enrichment in annotations derived from specifically expressed genes. |
+| [Genome-wide candidate gene prioritisation](docs/wiki/modules/pops.md) | Ranks genes using patterns in genome-wide association results. **PoPS** learns which gene features predict stronger association. [**K-POPS**](docs/modules/kpops.md) models similarities between genes with kernel ridge regression. |
+| [Effector gene prioritisation within loci](docs/modules/caldera.md) | **CALDERA** combines evidence from fine-mapped credible sets with PoPS scores, distance, and coding evidence. [**FLAMES**](docs/wiki/modules/flames.md) integrates fine-mapping, variant-to-gene annotations, MAGMA gene and tissue evidence, and PoPS scores. |
+| [Gene-list pathway enrichment](docs/wiki/modules/pathway-enrichment.md) | Uses a list of human gene symbols for enrichment with **Enrichr, g:Profiler, DAVID, ToppGene, STRING,** and **DSigDB** (via **WebGestaltR**, with a GMT file). Also queries **OmniPath, BioGRID, STRING,** and **DGIdb** for interaction evidence. |
 
 ## Quick Start
 
