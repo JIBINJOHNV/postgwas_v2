@@ -10,6 +10,21 @@ harmonised VCF again, for example with a different P-value or frequency cutoff.
 See [QC during harmonisation](../harmonisation/outputs-and-qc.md) for the
 assessment performed there.
 
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Read the report](#read-the-report)
+- [QC options](#qc-options)
+- [Pipeline options](#pipeline-options)
+- [Command examples](#command-examples)
+  - [Show help and save a configuration](#show-help-and-save-a-configuration)
+  - [Test every QC policy option](#test-every-qc-policy-option)
+- [Outputs](#outputs)
+  - [Scientific reports](#scientific-reports)
+  - [Run records](#run-records)
+- [If the step fails](#if-the-step-fails)
+- [How QC calculates the counts](#how-qc-calculates-the-counts)
+
 ## Input requirements
 
 Start with a non-empty, indexed PostGWAS-harmonised VCF containing exactly one
@@ -53,6 +68,17 @@ failed before drawing conclusions about quality. For example, an MHC exclusion
 reflects the scope of your analysis. For imputation quality, read the score
 provenance to see whether the value was measured in the study, taken from a
 reference, or assigned as a fixed value.
+
+Each report also profiles the effective sample size (Neff) for all input
+variants and, separately, for the variants passing QC rules: how many values
+are usable, their minimum, maximum, mean, and standard deviation, and two
+diagnostics. The low-Neff diagnostic counts values below the threshold set by
+`--sample-size-reference-quantile` and `--sample-size-minimum-fraction` (see
+[QC options](#qc-options)); see [How QC calculates the counts](#how-qc-calculates-the-counts) for how that threshold is derived from your input. A
+separate, YAML-only upper-tail diagnostic counts values above a high multiple
+of the standard deviation (`rules.sample_size_outlier_standard_deviations`, 5
+by default), which can flag an implausibly high reported sample size. Neither
+diagnostic removes variants from the passing subset.
 
 ## QC options
 
