@@ -123,7 +123,7 @@ output, append `--write-soft-filter-vcf`.
 Command-line option names are not always identical to the configuration keys
 they set: `--minimum-maf` sets `maf_min`, `--minimum-info` sets `info_min`, and
 `--maximum-info` sets `info_max`. The common QC-policy options use the same
-public names in `sumstat_filter` and the report-only `qc` command, including
+public names in `sumstat_filter` and the report-only `qc_summary` pipeline step, including
 `--missing-pvalue-action`, `--missing-af-action`, and
 `--missing-info-action`. Use `postgwas sumstat_filter --help` for the current
 option names and `postgwas config export --module filtering` for the current

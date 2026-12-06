@@ -396,3 +396,12 @@ def test_fenced_and_inline_commands_have_distinct_completeness_scope(validator, 
     monkeypatch.setitem(globals_, "_published_sources", lambda manifest: ())
     assert validator["documented_commands"](include_inline=False) == ((readme, "postgwas magma --help"),)
     assert len(validator["documented_commands"]()) == 2
+
+
+def test_qc_is_available_only_as_a_pipeline_target():
+    from postgwas.pipeline.registry import REGISTRY
+
+    commands = REGISTRY.commands()
+    assert "qc" not in commands
+    assert "qc_summary" not in commands
+    assert REGISTRY.require_pipeline_enabled("qc_summary").runner

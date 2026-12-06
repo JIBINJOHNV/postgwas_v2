@@ -20,8 +20,8 @@ do not meet the [study-VCF provenance boundary](input-output-contracts.md#postgw
 
 ## Downstream standalone commands
 
-Every analysis module has a standalone command: `sumstat_filter`, `formatter`,
-`imputation`, `annot_ldblock`, `ld_clump`, `manhattan`, `qc`, `heritability`,
+Downstream modules with standalone commands include `sumstat_filter`, `formatter`,
+`imputation`, `annot_ldblock`, `ld_clump`, `manhattan`, `heritability`,
 `finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `magmacovar`, `single_cell`,
 `pops`, `kpops`, `caldera`, `flames`, `mixer`, and `pathway_enrichment`. Their
 exact installed names are shown by `postgwas --help`.

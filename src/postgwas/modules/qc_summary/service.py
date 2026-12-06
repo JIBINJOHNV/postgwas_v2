@@ -84,7 +84,7 @@ GLOBAL_CLI_OVERRIDES = {
 
 
 def resolve_qc_summary_configuration(args: argparse.Namespace):
-    """Resolve direct or pipeline CLI values through the canonical QC schema."""
+    """Resolve pipeline CLI values through the canonical QC schema."""
     module_overrides = {
         key: value
         for key, value in explicit_overrides(args, MODULE_CLI_OVERRIDES).items()
@@ -150,7 +150,7 @@ def run_qc_assessment(
     rule_contract: dict[str, Any] | None = None,
     metrics_completed: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Run the shared two-pass assessment used by direct and harmonisation."""
+    """Run the shared two-pass assessment used by pipelines and harmonisation."""
     return run_vcf_qc_assessment(
         vcf_path=vcf_path,
         output_directory=output_directory,
@@ -278,7 +278,7 @@ def _fallback_log(
     )
 
 
-def run_qc_summary_direct(
+def run_qc_summary_pipeline(
     args: argparse.Namespace,
     ctx: dict[str, Any] | None = None,
     *,
@@ -770,5 +770,5 @@ def run_qc_summary_direct(
 __all__ = [
     "resolve_qc_summary_configuration",
     "run_qc_assessment",
-    "run_qc_summary_direct",
+    "run_qc_summary_pipeline",
 ]

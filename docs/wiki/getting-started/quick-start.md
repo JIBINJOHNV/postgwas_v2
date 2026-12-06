@@ -143,13 +143,14 @@ add headers manually to bypass that boundary. See [input and output contracts](.
 ## 4. Review QC without changing the VCF
 
 ```console
-postgwas qc \
+postgwas pipeline \
+  --modules qc_summary \
   --vcf results/harmonisation/STUDY/harmonisation/STUDY_GRCh37_merged.vcf.gz \
   --dataset-id STUDY \
   --output-directory results/qc
 ```
 
-Open `results/qc/reports/STUDY_GRCh37_qc_report.html` and review
+Open `results/qc/01_qc_summary/reports/STUDY_GRCh37_qc_report.html` and review
 the assessed input, rule counts, missing values, and frequency/INFO provenance.
 QC reports which records satisfy the configured rules but **does not filter the
 input VCF**. This example therefore passes the same VCF to MAGMA below.

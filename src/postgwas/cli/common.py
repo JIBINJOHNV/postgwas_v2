@@ -1,4 +1,5 @@
 import argparse
+from typing import get_args
 from rich_argparse import RichHelpFormatter
 from rich_argparse import RawTextRichHelpFormatter
 
@@ -31,8 +32,8 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Minimum -log10(P) accepted by the QC policy. For P <= 5e-8, "
-            "use 7.30103",
+            "Set a P-value cutoff and count variants with P values above it. "
+            "Enter -log10(P). For example, 6 allows P values up to 0.000001",
             defaults.minimum_neglog10_p,
         ),
     )
@@ -43,7 +44,7 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Minimum minor-allele frequency accepted by the QC policy",
+            "Count variants with a study minor allele frequency below this minimum",
             defaults.maf_min,
         ),
     )
@@ -53,7 +54,8 @@ def add_variant_qc_policy_arguments(
         metavar="TAG",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Reference-population allele-frequency INFO tag",
+            "Choose the VCF INFO field that supplies the reference allele "
+            "frequency for comparison with your study",
             reference_af_column,
         ),
     )
@@ -64,8 +66,8 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Maximum accepted absolute difference between study and reference "
-            "allele frequencies",
+            "Count variants whose study and reference allele frequencies "
+            "differ by more than this amount",
             maximum_af_difference,
         ),
     )
@@ -76,7 +78,7 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Minimum INFO or MaCH Rsq score accepted by the QC policy",
+            "Count variants with an imputation quality score below this minimum",
             defaults.info_min,
         ),
     )
@@ -87,7 +89,7 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Maximum INFO or MaCH Rsq score accepted by the QC policy",
+            "Count variants with an imputation quality score above this maximum",
             defaults.info_max,
         ),
     )
@@ -95,26 +97,29 @@ def add_variant_qc_policy_arguments(
         (
             "--missing-pvalue-action",
             "missing_pvalue_action",
-            "Action when the association P value is missing",
+            "With a P-value cutoff set, count variants with missing P values "
+            "and choose whether they pass or fail that check",
             defaults.missing_pvalue_action,
         ),
         (
             "--missing-af-action",
             "missing_af_action",
-            "Action when a required allele frequency is missing",
+            "Count missing allele frequencies and choose whether affected "
+            "variants pass or fail the MAF or reference comparison check",
             defaults.missing_af_action,
         ),
         (
             "--missing-info-action",
             "missing_info_action",
-            "Action when imputation quality is missing",
+            "Count missing imputation quality scores and choose whether "
+            "affected variants pass or fail the score check",
             defaults.missing_info_action,
         ),
     ):
         group.add_argument(
             option,
             dest=destination,
-            choices=("keep", "remove"),
+            choices=get_args(type(defaults).model_fields[destination].annotation),
             metavar="ACTION",
             default=argparse.SUPPRESS,
             help=help_with_default(label, value),
@@ -125,7 +130,8 @@ def add_variant_qc_policy_arguments(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Allow indels and other non-SNP variants to pass this policy",
+            "Let indels and other non-SNP variants pass if they meet the "
+            "other rules",
             (
                 "indels are included"
                 if defaults.include_indels
@@ -138,7 +144,8 @@ def add_variant_qc_policy_arguments(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Fail frequency-ambiguous A/T and C/G SNPs",
+            "Count A/T and C/G SNPs that fail because their study allele "
+            "frequency falls within the bounds below",
             (
                 "palindromic variants are removed"
                 if defaults.remove_palindromic
@@ -152,8 +159,7 @@ def add_variant_qc_policy_arguments(
         default=argparse.SUPPRESS,
         metavar="VALUE",
         help=help_with_default(
-            "Lower allele-frequency ambiguity bound used with "
-            "--remove-palindromic",
+            "Set the inclusive lower frequency bound for --remove-palindromic",
             defaults.palindromic_lower,
         ),
     )
@@ -163,8 +169,7 @@ def add_variant_qc_policy_arguments(
         default=argparse.SUPPRESS,
         metavar="VALUE",
         help=help_with_default(
-            "Upper allele-frequency ambiguity bound used with "
-            "--remove-palindromic",
+            "Set the inclusive upper frequency bound for --remove-palindromic",
             defaults.palindromic_upper,
         ),
     )
@@ -173,7 +178,8 @@ def add_variant_qc_policy_arguments(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Fail variants in the configured build-specific MHC region",
+            "Count variants that fail because they fall in the MHC region "
+            "for your VCF's genome build",
             (
                 "MHC variants are removed"
                 if defaults.remove_mhc
@@ -187,6 +193,15 @@ def add_variant_qc_policy_arguments(
 # ==================================================================
 # ARGUMENT PARSER BUILDER (BASE + DIRECT ONLY)
 # ==================================================================
+QC_SUMMARY_HELP_DESCRIPTION = (
+    "Check a harmonised GWAS-VCF against your QC rules. The report shows how "
+    "many variants fail each rule and how many pass all active rules. A variant "
+    "can fail several rules, but it counts only once in the overall excluded "
+    "total. QC leaves the input VCF unchanged. Use postgwas sumstat_filter to "
+    "write a filtered VCF."
+)
+
+
 def sumstat_summary_arg_parser() -> argparse.ArgumentParser:
     from postgwas.config import load_configuration
     from postgwas.core.ui import help_with_default
@@ -203,13 +218,15 @@ def sumstat_summary_arg_parser() -> argparse.ArgumentParser:
         maximum_af_difference=defaults.rules.maximum_af_difference,
         group_title="GWAS-VCF QC policy",
     )
+    group.description = QC_SUMMARY_HELP_DESCRIPTION
     group.add_argument(
         "--sample-size-reference-quantile",
         type=float,
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Raw usable-Neff quantile used as the low-Neff reference",
+            "Choose the percentile of effective sample sizes in your input "
+            "that QC uses as its benchmark",
             defaults.rules.sample_size_reference_quantile,
         ),
     )
@@ -219,7 +236,8 @@ def sumstat_summary_arg_parser() -> argparse.ArgumentParser:
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Fraction of the raw Neff reference used as the low-Neff threshold",
+            "Count variants with an effective sample size below this fraction "
+            "of the benchmark. These variants can still pass QC",
             defaults.rules.sample_size_minimum_fraction_of_reference,
         ),
     )

@@ -1525,11 +1525,11 @@ def run_manhattan_runner(args, ctx):
 
 
 def run_qc_summary_runner(args, ctx):
-    from postgwas.modules.qc_summary.service import run_qc_summary_direct
+    from postgwas.modules.qc_summary.service import run_qc_summary_pipeline
 
     root = setup_subdir(args, "qc_summary")
     try:
-        outputs = run_qc_summary_direct(args)
+        outputs = run_qc_summary_pipeline(args)
         ctx["qc_summary"] = outputs
         return outputs
     finally:

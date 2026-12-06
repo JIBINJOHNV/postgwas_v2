@@ -20,8 +20,8 @@ GitHub Wiki deployment.
 Pipeline entry requires an indexed, single-sample PostGWAS-harmonised VCF with
 provenance, not an arbitrary VCF. Direct commands accept their documented file
 types; some can use compatible inputs prepared outside PostGWAS. Harmonisation
-and pathway enrichment are standalone-only; the direct QC command is
-`postgwas qc`, while its pipeline target is `qc_summary`.
+and pathway enrichment are standalone-only. Use the pipeline target
+`qc_summary` to reassess an existing harmonised VCF.
 
 ## How analysis branches connect
 

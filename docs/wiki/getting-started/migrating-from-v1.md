@@ -45,8 +45,8 @@ postgwas pipeline --modules magma --help
 ```
 
 Do not mechanically replace underscores in every old option. Inputs and
-prerequisites depend on the selected method. For example, direct QC is `qc`,
-whereas its pipeline target is `qc_summary`. Harmonisation and pathway
+prerequisites depend on the selected method. To reassess a harmonised VCF,
+use `postgwas pipeline --modules qc_summary`. Harmonisation and pathway
 enrichment are standalone-only. Read [Pipeline Workflow](../core/pipeline-workflow.md)
 and the [direct-mode guide](../core/running-modules-independently.md) before
 reusing an old multi-module command.

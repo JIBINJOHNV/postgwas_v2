@@ -452,8 +452,8 @@ also states whether the assessed score is study measured or an external proxy.
 This assessment is owned by the QC module and uses the schema-validated
 `modules.qc_summary` rules, VCF fields, build-specific MHC interval, table
 settings, and output layout. Harmonisation invokes that service internally and
-includes the resolved QC configuration in its provenance, so `postgwas qc` and
-harmonisation do not maintain separate summary policies.
+includes the resolved QC configuration in its provenance. The `qc_summary`
+pipeline target uses the same assessment implementation.
 
 Harmonisation applies this assessment to its input-build merged VCF. The QC
 service infers the coordinate build from that VCF's exact

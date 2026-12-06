@@ -25,7 +25,6 @@ inventory. The current public commands map to Wiki pages as follows.
 | `flames` | Validated FLAMES effector-gene prioritization | [FLAMES](../modules/flames.md) |
 | `mixer` | MiXeR/GSA-MiXeR | [MiXeR](../modules/mixer.md) |
 | `manhattan` | Association plots | [Manhattan Plots](../modules/manhattan.md) |
-| `qc` | Compact GWAS-VCF QC | [QC Summary](../modules/qc-summary.md) |
 | `pathway_enrichment` | Multi-provider gene-list enrichment | [Pathway Enrichment](../modules/pathway-enrichment.md) |
 | `pipeline` | Dependency planning and execution | [Pipeline Workflow](../core/pipeline-workflow.md) |
 | `config` | Validate/show/export configuration | [Configuration](../core/configuration.md) |
@@ -48,7 +47,7 @@ column identifies the section below `modules` and the value supplied to
 | `ld_clump` | `ld_clump` | `ld_clumping` |
 | `finemap` | `finemap` | `fine_mapping` |
 | `heritability` | `heritability` | `ldsc` |
-| `qc` | `qc_summary` | `qc_summary` |
+| Pipeline only | `qc_summary` | `qc_summary` |
 | `pathway_enrichment` | Standalone only | `enrichment` |
 
 For any command:

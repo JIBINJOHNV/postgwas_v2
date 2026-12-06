@@ -608,15 +608,12 @@ MODULES = (
     ModuleSpec(
         "qc_summary",
         "Assess the summary-statistics GWAS-VCF and generate QC reports.",
-        cli_entrypoint="postgwas.modules.qc_summary.cli:main",
-        command_name="qc",
         parser_factories=COMMON + (
             "postgwas.cli.common:sumstat_summary_arg_parser",
         ),
         required_options=PIPELINE_REQUIRED_OPTIONS,
         preflight="postgwas.pipeline.preflight:preflight_qc_summary",
         runner="postgwas.pipeline.runners:run_qc_summary_runner",
-        direct_checkpoint="native",
     ),
     ModuleSpec(
         "mixer",

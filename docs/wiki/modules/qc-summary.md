@@ -14,8 +14,8 @@ passing subset. It measures P-value, allele-frequency, imputation quality score,
 variant-type, palindromic-SNP, MHC, sample-size, and study/reference frequency
 evidence without silently discarding or rewriting variants.
 
-Harmonisation calls the same QC-owned assessment internally, so direct and
-integrated reports use one scientific policy and one implementation. Reported
+Harmonisation calls the same QC-owned assessment internally, so pipeline and
+harmonisation reports use one scientific policy and one implementation. Reported
 rule counts may overlap; the final accounting separately records unique failures
 and records matching multiple rules. Each rule also reports its input-wide
 percentage, variants excluded only by that rule, and variants that also match
@@ -79,19 +79,17 @@ build, or liftover history. The harmonisation output-build header is still
 checked internally, and QC stops before analysis if it conflicts with the
 assessed VCF's `##genome_build` declaration.
 
-## Direct mode
+## Run QC in a pipeline
 
-The standalone command is `postgwas qc`; the pipeline target is `qc_summary`.
-Inspect the current direct options with:
+Inspect the current options with:
 
 ```console
-postgwas qc --help
+postgwas pipeline --modules qc_summary --help
 ```
 
-### Report the configured QC policy
-
 ```console
-postgwas qc \
+postgwas pipeline \
+  --modules qc_summary \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --dataset-id STUDY \
   --output-directory results
@@ -108,7 +106,8 @@ postgwas config export \
   --style full \
   --output qc_summary.yaml
 
-postgwas qc \
+postgwas pipeline \
+  --modules qc_summary \
   --run-config qc_summary.yaml \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --reference-af-column EUR \
@@ -128,40 +127,24 @@ postgwas qc \
 Explicit CLI values override the corresponding resolved YAML value. Omitted
 CLI options do not replace YAML settings.
 
-The commonly adjusted scientific policy is available directly in both `qc`
-and `sumstat_filter`: P-value, MAF, INFO, missing-value actions, reference-AF
+The `qc_summary` pipeline step and `sumstat_filter` share options for P-value, MAF, INFO, missing-value actions, reference-AF
 concordance, indel handling, palindromic handling, and MHC handling use the same
 public option names. QC also exposes its descriptive low-Neff reference
 quantile and minimum fraction. `--include-indels`, `--remove-palindromic`, and
-`--remove-mhc` are positive presence flags. Their packaged YAML defaults are
-SNP-only assessment with no palindromic or MHC removal, so omitting a flag
-leaves that behavior unchanged; supplying it opts into the named behavior. To
-disable a behavior that was enabled in YAML, edit the run configuration rather
-than passing a negative CLI flag. VCF field mappings, MHC coordinates, output paths, executable commands,
-and other advanced settings remain YAML-only to keep the direct interface
+`--remove-mhc` are positive presence flags. With the packaged QC YAML, the
+virtual subset is SNP-only and excludes records in the build-specific MHC
+region. Palindromic SNPs can pass the default policy. Omitting a flag uses the
+resolved YAML value, and supplying it enables the named behavior. To disable
+the MHC exclusion, set `modules.qc_summary.rules.remove_mhc: false` in the run
+configuration. VCF field mappings, MHC coordinates, output paths, executable commands,
+and other advanced settings remain YAML-only to keep the CLI
 focused. QC has no `--genome-build` or `--bcftools` option: it infers the build
 from the VCF header and resolves bcftools from `resources.executables.bcftools`.
 When QC and filtering are selected in the same pipeline, an explicit shared
 CLI policy option applies to both modules; use their separate YAML sections
 when the two modules should use different values.
 
-## Pipeline mode
-
-Use the pipeline target `qc_summary`, not the direct command name `qc`.
-The entry VCF must be indexed, single-sample and PostGWAS-harmonised:
-
-```console
-postgwas pipeline \
-  --modules qc_summary \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --reference-af-column EUR \
-  --minimum-maf 0.01 \
-  --minimum-info 0.7 \
-  --maximum-info 1.05 \
-  --dataset-id STUDY \
-  --output-directory results/qc_pipeline
-```
-
+The entry VCF must be indexed, single-sample and PostGWAS-harmonised.
 QC writes reports for the VCF reaching its planned step. It does not create a
 passing VCF or replace the VCF supplied to another pipeline analysis. Use
 [Filtering](filtering.md#pipeline-mode) when physical variant removal is needed.
@@ -242,7 +225,7 @@ respectively. Linear interpolation matches the pandas default used by LDSC.
 10. Publish all five scientific reports as one rollback-safe artifact set, then
    write completion provenance, log records, and the aligned terminal summary.
 
-Like the MAGMA module, a fresh direct QC run shows six durable stages that name
+Like the MAGMA module, a fresh QC pipeline step shows six durable stages that name
 the real work: input GWAS-VCF validation; QC-rule resolution and validation;
 conversion of the required VCF fields to a temporary TSV; rule evaluation and
 metric calculation; report generation and validation; and rollback-safe report
@@ -316,7 +299,7 @@ distribution diagnostic; it does not produce a warning or filter a variant.
 
 ## Outputs
 
-With the packaged output layout, the requested output directory contains:
+With the packaged output layout, the numbered QC step directory contains:
 
 | Output pattern | Description | Important content | Interpretation |
 |---|---|---|---|
