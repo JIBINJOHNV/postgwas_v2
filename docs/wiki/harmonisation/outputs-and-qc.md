@@ -6,6 +6,18 @@ output-layout patterns; a changed canonical YAML changes the resolved paths.
 This layout applies to new runs; PostGWAS does not relocate results created by
 older versions.
 
+## Outputs at a glance
+
+| Output | What to look for |
+| --- | --- |
+| [Primary VCFs and indexes](#primary-vcfs) | The GRCh37 and GRCh38 GWAS-VCFs and their indexes. Use the build that matches your downstream references. |
+| [Dataset HTML and screen reports](#html-reports) | Input checks, study-wide decisions, chromosome coverage, and findings for one dataset. The saved screen report preserves the terminal transcript. |
+| [Run-level CSV and HTML](#run-level-dataset-summary) | One row per selected dataset under `<output>/run_metadata/`, including datasets that failed or were never started. |
+| [Rejections and duplicates](#rejections-and-duplicate-evidence) | Excluded rows, rejected counts by processing step, and the classification of duplicate groups. |
+| [VCF QC assessment](#qc-summaries) | Measured values, rule flags, and counts for the input-build VCF. Flagged variants remain in the delivered VCF. |
+| [Optional concordance](#optional-concordance-validation) | Direct comparison of the original summary statistics with the final input-build VCF when `--validate` is used. |
+| [Logs and provenance](#logs-and-provenance) | Resolved configuration, commands, manifest, chromosome logs, and adapter input evidence. |
+
 ## Input completeness and numeric conversion
 
 Direct harmonisation uses a compact **File validation** section. It reports
@@ -41,8 +53,9 @@ identified separately rather than reported as zero scalar conversion failures.
 Nonzero percentages below 0.01% display as `<0.01%`.
 
 Successful conversion does not establish valid scientific ranges or statistical
-consistency. The detailed field-completeness TSV retains technical lifecycle
-information and adds per-column numeric conversion evidence as JSON.
+consistency. The `qc_summary/<dataset>_field_completeness.tsv` table retains
+field-processing evidence and records per-column numeric conversion counts as
+JSON.
 
 ## Study-wide decisions and inference notices
 
@@ -462,7 +475,8 @@ MHC interval; QC does not carry a separate configured target-build value.
 Every merged VCF declares its coordinate system explicitly as
 `##genome_build=<build>`. Source-build annotated and raw GWAS-to-VCF outputs use
 the detected input build; successfully lifted outputs use the target build. A
-not-lifted VCF uses the input build because those records never entered the
+not-lifted VCF, `<dataset>_notlifted_<target-build>_merged.vcf.gz` when written,
+uses the input build because those records never entered the
 target coordinate system. PostGWAS adds this line while the existing
 chromosome-concatenation stream is written, using uncompressed BCF between
 bcftools commands, so no second full-file pass is required. This follows the
@@ -650,8 +664,30 @@ report shows retained and removed unmatched counts separately.
 
 ## What to review before downstream use
 
-Confirm final status, inferred input build, complete chromosome set, primary
-VCF/index integrity, rejected fractions and reasons, liftover loss, QC reports and
-variant counts, effective-N distribution, study/reference AF concordance,
-and any concordance-validation failures. Keep the raw VCF, reports, manifest,
-resolved YAML, and logs together.
+- **Run completion and coverage.** Check the dataset status, the evidence for an
+  inferred input build, and the expected and completed chromosomes. A partial
+  run's counts describe the chromosomes represented in each report.
+- **VCFs and indexes.** Keep each final VCF with its matching index. Check the
+  declared genome build against downstream references.
+- **Exclusions and liftover.** Review the counts and reasons for rejected rows.
+  Check failed liftover separately from successful liftover followed by exclusion
+  under the configured swap policy.
+- **VCF QC.** Review the number of variants passing all active rules, the
+  rule-specific flags, and the effective sample size distribution. Reference AF
+  disagreement can reflect population differences, an allele-orientation problem,
+  or a problem with the study input. Consult the comparable-record counts before
+  interpreting the disagreement rate.
+- **Concordance.** If you ran `--validate`, check the value mismatches and review
+  input-only and VCF-only counts alongside the allele-aware matched comparisons.
+
+Keep the final VCFs and indexes with the reports, manifest, resolved YAML, and
+logs. Move the output tree together to preserve relative report links. On
+successful runs, `--keep_gwas2vcf_intermediate` preserves the raw adapter VCF
+for troubleshooting.
+
+## Related pages
+
+- [Run harmonisation](run-harmonisation.md)
+- [Prepare the sample sheet](sample-sheet.md)
+- [Follow the processing order](processing-order.md)
+- [Review configuration and policies](policies.md)
