@@ -89,7 +89,7 @@ usable results.
 The input-row count, final source-build VCF count, lifted-build VCF count and
 QC-passed count describe different stages. Earlier validation can reject rows;
 liftover can fail or exclude successfully lifted records under the configured
-swap policy; later QC describes a virtual subset without rewriting the VCF.
+swap policy; the QC assessment reports which variants pass or are flagged by its rules.
 Use the stage-specific accounting in the report instead of expecting both builds
 to contain all original rows. Individual QC rule counts can overlap.
 

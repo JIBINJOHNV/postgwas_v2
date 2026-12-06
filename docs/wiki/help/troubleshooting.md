@@ -73,9 +73,9 @@ post-liftover exclusion, explicit filtering, or downstream reference matching.
 Inspect the harmonisation `rejected/` records, reason matrix and HTML report;
 then inspect the selected downstream module's exclusions. The packaged
 liftover policy excludes successfully lifted REF/ALT-swapped records separately
-from failed lifts. Post-merge QC and the `qc_summary` pipeline step report rule failures but
-do not themselves remove variants; INFO/MAF filtering requires the filtering
-step. A variant may fail more than one QC rule, so do not sum overlapping counts.
+from failed lifts. The harmonisation assessment and the `qc_summary` pipeline
+step report flagged variants and leave the assessed VCF unchanged. Use the
+filtering step to remove variants under INFO or MAF rules. A variant may fail more than one QC rule, so do not sum overlapping counts.
 
 Common causes of actual losses include build mismatch, coordinate parsing,
 unresolvable allele orientation, incompatible frequency references,

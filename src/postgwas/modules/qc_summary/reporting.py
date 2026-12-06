@@ -602,7 +602,7 @@ def _render_qc_summary_lines(
         lines.extend(_field("info", "Purpose", rule["purpose"], 12))
         lines.extend(_field(
             "loss" if rule["failed_raw"] else "success",
-            "Would be excluded",
+            "Flagged by this rule",
             "%s (%s of input)"
             % (
                 format_metric_count(rule["failed_raw"]),
@@ -619,9 +619,9 @@ def _render_qc_summary_lines(
             format_metric_count(rule["overlap_raw"]), 12,
         ))
         for detail in rule["details"]:
-            decision = "excluded from the virtual subset"
+            decision = "flagged by QC rules"
             if detail["decision"] == "retain_by_configured_policy":
-                decision = "retained by configured policy"
+                decision = "not flagged under this rule"
             lines.extend(_field(
                 (
                     "loss"
@@ -658,7 +658,7 @@ def _render_qc_summary_lines(
     lines.extend([
         "",
         screen_line(
-            "success", "%d. Final virtual QC assessment"
+            "success", "%d. QC assessment results"
             % (validation_section_number + 3), indent=6,
         ),
         screen_field(
@@ -667,8 +667,8 @@ def _render_qc_summary_lines(
         ),
         screen_field(
             "decision", "Combined decision",
-            "all %s active conditions are applied together to every raw record; "
-            "a variant is retained only if it passes every condition"
+            "All %s active conditions are applied to every assessed variant. "
+            "A variant passes QC when it meets every condition."
             % format_metric_count(assessment["active_rule_count"]),
             indent=8, label_width=_qc_label_width(8),
         ),
@@ -683,7 +683,7 @@ def _render_qc_summary_lines(
         8,
     ))
     lines.extend(_field(
-        "loss", "Excluded by combined virtual policy",
+        "loss", "Variants flagged by QC rules",
         format_metric_count(assessment["excluded_total"]),
         8,
     ))
@@ -699,7 +699,7 @@ def _render_qc_summary_lines(
     ))
     lines.extend(_field(
         "success", "Count reconciliation",
-        "%s input = %s virtual QC-passed + %s excluded" % (
+        "%s input = %s passing QC rules + %s flagged by QC rules" % (
             format_metric_count(raw["num_records"]),
             format_metric_count(passed["num_records"]),
             format_metric_count(assessment["excluded_total"]),
@@ -708,7 +708,7 @@ def _render_qc_summary_lines(
     ))
     lines.extend([
         "",
-        screen_line("genetic", "Final virtual subset metrics", indent=10),
+        screen_line("genetic", "Metrics for variants passing QC rules", indent=10),
     ])
     for kind, label, value in qc_passed_metric_fields(assessment):
         lines.extend(_field(kind, label, value, 12))
@@ -848,7 +848,7 @@ def qc_rules_applied_screen_lines(
     *,
     label_width: int | None = None,
 ) -> list[str]:
-    """Render the virtual-subset plan with the shared action-plan formatter."""
+    """Render the QC assessment plan with the shared action-plan formatter."""
     _summary_card_options(label_width)
     decision_plan = list(rule_contract.get("decision_plan") or ())
     if not decision_plan:
@@ -876,8 +876,8 @@ def qc_rules_applied_screen_lines(
         footer=(
             (
                 "info",
-                "EXCLUDE affects only the reported virtual QC-passed subset; "
-                "the input VCF remains unchanged",
+                "EXCLUDE flags variants in the QC report. "
+                "Flagged variants remain in the VCF.",
             ),
             (
                 "info",
@@ -1012,8 +1012,8 @@ def qc_final_screen_lines(
         ),
         screen_field(
             "info", "Assessment method",
-            "Every active QC rule is evaluated independently; a variant enters "
-            "the virtual QC-passed subset only when no active rule excludes it",
+            "Every active QC rule is evaluated independently. A variant passes QC "
+            "when no active rule flags it.",
             indent=8, label_width=resolved_label_width,
         ),
     ]
@@ -1021,7 +1021,7 @@ def qc_final_screen_lines(
         assessment, label_width=label_width,
     ))
 
-    lines.extend(screen_section_lines("count", "Exact virtual-subset accounting"))
+    lines.extend(screen_section_lines("count", "QC variant counts"))
     lines.extend((
         screen_field(
             "analysis", "Variants failing two or more QC rules",
@@ -1030,13 +1030,13 @@ def qc_final_screen_lines(
         ),
         screen_field(
             "loss" if excluded_total else "success",
-            "Excluded by combined QC policy", format_metric_count(excluded_total),
+            "Variants flagged by QC rules", format_metric_count(excluded_total),
             indent=8, label_width=resolved_label_width,
         ),
         screen_field(
             "success" if assessment.get("accounting_balanced") else "error",
-            "Virtual-subset count check",
-            "%s passed + %s excluded %s %s input"
+            "QC count reconciliation",
+            "%s passed + %s flagged %s %s input"
             % (
                 format_metric_count(passed_total),
                 format_metric_count(excluded_total),
@@ -1068,18 +1068,18 @@ def qc_final_screen_lines(
         if retained_fraction is None
         else "%.2f%%" % (100.0 * float(retained_fraction))
     )
-    lines.extend(screen_section_lines("count", "Final virtual QC outcome"))
+    lines.extend(screen_section_lines("count", "QC assessment results"))
     lines.extend((
         screen_field(
             "count", "Input GWAS-VCF", format_metric_count(raw_total),
             indent=8, label_width=resolved_label_width,
         ),
         screen_field(
-            "count", "Virtual QC-passed subset", format_metric_count(passed_total),
+            "count", "Variants passing QC rules", format_metric_count(passed_total),
             indent=8, label_width=resolved_label_width,
         ),
         screen_field(
-            "success", "Variants retained", retained_percent,
+            "success", "Percentage passing QC rules", retained_percent,
             indent=8, label_width=resolved_label_width,
         ),
         screen_field(
@@ -1328,22 +1328,97 @@ def _html_key_values(
 
 
 _QC_HTML_STYLES = """
-:root{--ink:#172033;--muted:#64748b;--line:#dbe3ee;--canvas:#f4f7fb;--panel:#fff;--brand:#155e75;--brand2:#0891b2;--ok:#166534;--warn:#9a3412;--bad:#991b1b}*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.page-header{padding:38px max(24px,calc((100vw - 1160px)/2));color:#fff;background:linear-gradient(135deg,#164e63,#0e7490)}.eyebrow{margin:0 0 5px;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.86}.page-header h1{margin:0;font-size:clamp(28px,4vw,44px);line-height:1.1}.page-header p{max-width:900px;margin:12px 0 0;color:#cffafe}.container{max-width:1160px;margin:0 auto;padding:26px 24px 58px}.notice,section{background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 7px 24px rgba(15,23,42,.05)}.notice{margin-bottom:20px;padding:14px 16px;border-left:4px solid var(--brand2)}.notice.warning,section.warning{border-left:4px solid var(--warn);background:#fff7ed}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 22px}.metric{padding:15px;border:1px solid var(--line);border-radius:11px;background:#fff}.metric-label{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}.metric-value{margin-top:4px;font-size:22px;font-weight:780;overflow-wrap:anywhere}.badge,.category{display:inline-flex;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:800}.badge.ok{color:var(--ok);background:#dcfce7}.badge.fail{color:var(--bad);background:#fee2e2}.category{color:#075985;background:#e0f2fe}section{margin:18px 0;padding:22px}section h2{margin:0 0 5px;font-size:22px}.section-note{margin:0 0 16px;color:var(--muted)}.findings{margin:10px 0 0;padding-left:22px}.findings li{margin:8px 0}.rule-list{display:grid;gap:14px}.rule-card{border:1px solid var(--line);border-radius:11px;padding:18px;background:#fff}.rule-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.rule-head h3{margin:5px 0 0;font-size:19px}.rule-impact{text-align:right;white-space:nowrap}.rule-impact strong{display:block;font-size:21px}.rule-impact span{color:var(--muted);font-size:13px}.rule-purpose{margin:12px 0;color:#334155}.rule-meta{display:grid;grid-template-columns:minmax(150px,1fr) minmax(180px,2fr);gap:5px 16px;margin:12px 0}.rule-meta dt{font-weight:750;color:#475569}.rule-meta dd{margin:0}.impact-bar{height:8px;margin:12px 0;background:#e2e8f0;border-radius:999px;overflow:hidden}.impact-bar span{display:block;height:100%;width:var(--impact);background:linear-gradient(90deg,#0891b2,#155e75)}details{margin-top:12px}summary{cursor:pointer;font-weight:750;color:#075985}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}thead th{background:#ecfeff;color:#334155;font-size:12px;text-transform:uppercase;letter-spacing:.04em}.key-value th{width:300px;background:#f8fafc;color:#475569}.path{overflow-wrap:anywhere;word-break:break-word;color:#075985}.muted{color:var(--muted)}.footer{max-width:1160px;margin:0 auto;padding:0 24px 34px;color:var(--muted);font-size:13px}@media(max-width:700px){.container{padding:16px 10px 40px}section{padding:14px}.rule-head{display:block}.rule-impact{text-align:left;margin-top:8px}.rule-meta{grid-template-columns:1fr}.rule-meta dd{margin-bottom:7px}.key-value th{width:42%}th,td{padding:8px}.page-header{padding:28px 18px}}@media print{body{background:#fff}.page-header{background:#fff;color:var(--ink);padding:0}.page-header p{color:var(--muted)}.container{max-width:none;padding:0}.notice,section,.rule-card{box-shadow:none;break-inside:avoid}.table-wrap{overflow:visible}details{display:block}details>*{display:block}a{color:inherit;text-decoration:none}}
+:root{
+  --ink:#172b3a;--muted:#536777;--line:#d8e2e8;--panel:#fff;
+  --canvas:#f3f6f8;--brand:#165c64;--ok:#166534;--error:#991b1b;
+}
+*{box-sizing:border-box}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.65 system-ui,sans-serif}
+a{color:#165b8c;text-underline-offset:3px}
+a:focus-visible,summary:focus-visible{outline:3px solid #126f86;outline-offset:3px}
+.page-header{
+  padding:32px max(24px,calc((100vw - 1280px)/2));color:#fff;
+  background:#173e4c;border-bottom:5px solid #6fc6bd;
+}
+.page-header h1{margin:0;font-size:clamp(24px,3.4vw,40px);line-height:1.2}
+.page-header .lede{margin:12px 0 0;color:#e0edf0;overflow-wrap:anywhere}
+.container{max-width:1280px;margin:auto;padding:24px 24px 48px}
+.section-nav{
+  padding:14px 20px;background:#edf5f5;border:1px solid #c7dfdf;border-radius:8px;
+}
+.section-nav ul{display:flex;flex-wrap:wrap;gap:6px 24px;margin:0;padding:0;list-style:none}
+.report-section{
+  margin:20px 0;padding:20px;background:var(--panel);
+  border:1px solid var(--line);border-radius:9px;
+}
+.report-section>h2{
+  margin:0 0 14px;padding-bottom:10px;border-bottom:2px solid #a6cfce;
+  font-size:clamp(20px,2.5vw,24px);line-height:1.3;
+}
+.section-note,.muted{color:var(--muted)}
+.section-note{margin:0 0 12px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0}
+.metric{padding:14px;border:1px solid var(--line);border-top:3px solid var(--brand);border-radius:7px;background:#fbfdfd}
+.metric-label{font-size:13px;font-weight:700;color:var(--muted)}
+.metric-value{font-size:24px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.notice{padding:10px 14px;background:#eef5f9;border-left:4px solid #317798;border-radius:5px}
+.badge,.category{display:inline-block;padding:3px 8px;border-radius:5px;font-size:12px;font-weight:700}
+.badge.ok{color:var(--ok);background:#e2f4e8}
+.badge.fail{color:var(--error);background:#fee2e2}
+.category{color:var(--brand);background:#e8f4f3}
+.findings{margin:14px 0 0;padding-left:22px}.findings li+li{margin-top:6px}
+.rule-list{display:grid;gap:12px}
+.rule-card{border:1px solid var(--line);border-left:3px solid #5a9f9e;border-radius:8px;padding:16px}
+.rule-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 18px;flex-wrap:wrap}
+.rule-head h3{margin:4px 0 0;font-size:18px}
+.rule-impact strong{font-size:20px;font-variant-numeric:tabular-nums}
+.rule-impact span{display:block;color:var(--muted);font-size:13px}
+.rule-purpose{margin:8px 0}
+.rule-meta{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,3fr);gap:4px 12px;margin:10px 0}
+.rule-meta dt{font-weight:650;color:var(--muted)}.rule-meta dd{margin:0;overflow-wrap:anywhere}
+.impact-bar{height:6px;margin:10px 0;background:#e6edf0;border-radius:8px;overflow:hidden}
+.impact-bar span{display:block;height:100%;width:var(--impact);background:#5a9f9e}
+details{margin:12px 0;border:1px solid var(--line);border-radius:7px;background:#fbfcfd}
+summary{cursor:pointer;padding:8px 12px;font-weight:650}
+details[open]>summary{border-bottom:1px solid var(--line)}
+details>.table-wrap,details>.section-note{margin:10px}
+.table-wrap{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:7px;margin:10px 0}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+thead th{background:#edf3f6;font-size:13px}
+tbody tr:last-child>*{border-bottom:0}
+.key-value th{width:34%;background:#f8fafb;color:#445c6c;font-weight:650}
+.path{overflow-wrap:anywhere}
+@media(max-width:700px){
+  .page-header{padding:24px 16px}.container{padding:14px 10px 32px}
+  .report-section{padding:14px}.rule-card{padding:12px}
+  .rule-meta{grid-template-columns:minmax(105px,1fr) minmax(0,2fr)}
+  .key-value th{width:42%}th,td{padding:7px 8px}
+}
+@media print{
+  body,.page-header{background:#fff;color:var(--ink)}
+  .page-header{padding:0;border:0}.page-header .lede{color:var(--muted)}
+  .container{max-width:none;padding:0}.section-nav{display:none}
+  .table-wrap{overflow:visible}.rule-card{break-inside:avoid}
+  details::details-content{display:block;content-visibility:visible}
+  thead{display:table-header-group}
+}
 """
 
 
 def _decision_label(value: Any) -> str:
     return {
-        "exclude_from_virtual_subset": "Exclude from virtual subset",
-        "retain_by_configured_policy": "Retain by configured policy",
+        "exclude_from_virtual_subset": "Flag under QC rules",
+        "retain_by_configured_policy": "Passes this check",
         "inactive": "Inactive",
     }.get(str(value), str(value).replace("_", " ").capitalize())
 
 
 def _missing_policy_label(value: Any) -> str:
     return {
-        "remove": "Exclude when missing",
-        "keep": "Retain when missing",
+        "remove": "Fails this check if missing",
+        "keep": "Passes this check if missing",
     }.get(str(value), _decision_label(value))
 
 
@@ -1375,24 +1450,28 @@ def _html_rule_cards(assessment: Mapping[str, Any]) -> str:
             '</div></div><p class="rule-purpose">%s</p>'
             '<div class="impact-bar" aria-hidden="true"><span style="--impact:%.6g%%">'
             '</span></div><dl class="rule-meta"><dt>Condition</dt><dd>%s</dd>'
-            '<dt>Decision</dt><dd>%s</dd><dt>Total matched</dt><dd>%s</dd>'
-            '<dt>Unique to this rule</dt><dd>%s</dd>'
-            '<dt>Also matched another rule</dt><dd>%s</dd></dl>'
-            '<details open><summary>Detailed trigger counts</summary>%s</details></article>'
+            '<dt>Decision</dt><dd>%s</dd><dt>Failed this check</dt><dd>%s</dd>'
+            '<dt>Failed only this check</dt><dd>%s</dd>'
+            '<dt>Also failed another check</dt><dd>%s</dd></dl>'
+            '<details><summary>Counts by reason</summary>%s</details></article>'
             % (
                 escape(str(rule.get("category") or "Unclassified")),
                 _html_cell(rule.get("number")),
                 escape(str(rule.get("label") or "Unnamed rule")),
                 escape(format_metric_count(rule.get("failed_raw"))),
                 escape(_html_percent(rule.get("failed_raw"), raw_total)),
-                escape(str(rule.get("purpose") or "")),
+                escape(str(rule.get("purpose") or "").replace(
+                    "Restricts the virtual subset to ", "Allows only ",
+                )),
                 width,
-                escape(str(rule.get("criterion") or "")),
+                escape(str(rule.get("criterion") or "").replace(
+                    "exclude from the virtual subset", "fail this check",
+                ).replace("retain in the virtual subset", "pass this check")),
                 escape(_decision_label(rule.get("decision"))),
                 escape(format_metric_count(rule.get("failed_raw"))),
                 escape(format_metric_count(rule.get("unique_only_raw"))),
                 escape(format_metric_count(rule.get("overlap_raw"))),
-                _html_table(("Trigger", "Decision", "Input matches"), detail_rows),
+                _html_table(("Reason", "Result", "Variants"), detail_rows),
             )
         )
     return '<div class="rule-list">%s</div>' % "".join(cards)
@@ -1401,24 +1480,12 @@ def _html_rule_cards(assessment: Mapping[str, Any]) -> str:
 def _html_key_findings(assessment: Mapping[str, Any]) -> str:
     raw = assessment["raw"]
     rules = list(assessment.get("rules") or ())
-    findings = [
-        "%s of %s input variants (%s) would remain in the virtual QC-passed "
-        "subset; %s (%s) would be excluded by at least one active condition."
-        % (
-            format_metric_count(assessment["qc_passed"].get("num_records")),
-            format_metric_count(raw.get("num_records")),
-            _html_percent(
-                assessment["qc_passed"].get("num_records"), raw.get("num_records"),
-            ),
-            format_metric_count(assessment.get("excluded_total")),
-            _html_percent(assessment.get("excluded_total"), raw.get("num_records")),
-        ),
-    ]
+    findings = []
     if rules:
         largest = max(rules, key=lambda rule: int(rule.get("failed_raw") or 0))
         findings.append(
-            "The largest individual rule-match count is %s: %s variants (%s of "
-            "input). Rule counts overlap, so this is not an independent removal count."
+            "%s had the most failures among the individual rules (%s variants, "
+            "%s of input)."
             % (
                 largest.get("label"),
                 format_metric_count(largest.get("failed_raw")),
@@ -1480,18 +1547,20 @@ def _html_provenance(assessment: Mapping[str, Any]) -> str:
     )
 
 
+def _html_disclosure(title: str, content: str) -> str:
+    return "<details><summary>%s</summary>%s</details>" % (escape(title), content)
+
+
 def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
     """Render a self-contained report from the reconciled assessment evidence."""
     raw = assessment["raw"]
     passed = assessment["qc_passed"]
-    retained = 100.0 * float(assessment.get("retained_fraction") or 0.0)
+    retained = format_metric_percent(passed.get("num_records"), raw.get("num_records"))
     cards = (
         ("Input variants", format_metric_count(raw.get("num_records"))),
-        ("Virtual QC-passed", format_metric_count(passed.get("num_records"))),
-        ("Excluded by ≥1 rule", format_metric_count(assessment.get("excluded_total"))),
-        ("Retained", "%.2f%%" % retained),
-        ("Active rules", format_metric_count(assessment.get("active_rule_count"))),
-        ("Matched multiple rules", format_metric_count(assessment.get("overlap_variants"))),
+        ("Variants passing QC rules", format_metric_count(passed.get("num_records"))),
+        ("Flagged by ≥1 rule", format_metric_count(assessment.get("excluded_total"))),
+        ("Percentage passing QC rules", retained),
     )
     metric_cards = '<div class="metrics">%s</div>' % "".join(
         '<div class="metric"><div class="metric-label">%s</div>'
@@ -1520,12 +1589,13 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
     )
     accounting_rows = (
         ("Input variants", raw.get("num_records")),
-        ("Virtual QC-passed variants", passed.get("num_records")),
-        ("Variants excluded by ≥1 rule", assessment.get("excluded_total")),
+        ("Variants passing QC rules", passed.get("num_records")),
+        ("Variants flagged by ≥1 rule", assessment.get("excluded_total")),
         ("Variants unique to one rule", assessment.get("unique_rule_only_total")),
         ("Variants matching multiple rules", assessment.get("overlap_variants")),
-        ("Retained percentage", "%.2f%%" % retained),
-        ("Accounting reconciled", assessment.get("accounting_balanced")),
+        ("Percentage passing QC rules", retained),
+        ("Active rules", assessment.get("active_rule_count")),
+        ("Counts add up", assessment.get("accounting_balanced")),
     )
     metric_rows = [
         (label, raw.get(key), passed.get(key))
@@ -1603,38 +1673,63 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
     )
     status_class = "ok" if assessment.get("accounting_balanced") else "fail"
     status = "RECONCILED" if assessment.get("accounting_balanced") else "FAILED"
-    provenance_status = (assessment.get("vcf_provenance") or {}).get("status")
-    provenance_class = "" if provenance_status == "available" else " warning"
-    sections = "".join((
-        (
-            '<section class="%s"><h2>Validated input summary-statistics '
-            'GWAS-VCF</h2><p class="section-note">The build and configured '
-            'INFO/FORMAT declarations were validated before extraction, '
-            'declared contigs were counted from the header, and the total '
-            'variant count was measured during the single extraction used by '
-            'this assessment.</p>%s<h3>Scientific field provenance</h3>%s'
-            '</section>'
-        )
+    reconciliation = (
+        '<div class="notice"><strong>Input total:</strong> '
+        '<span class="badge %s">%s</span> %s input = %s passing QC rules + %s flagged by QC rules.</div>'
         % (
-            provenance_class.strip(),
-            _html_key_values(input_validation_rows),
-            _html_provenance(assessment),
+            status_class, status, _html_cell(raw.get("num_records")),
+            _html_cell(passed.get("num_records")), _html_cell(assessment.get("excluded_total")),
+        )
+    )
+    sections = (
+        (
+            "overview", "Results at a glance",
+            '<p class="section-note">QC reports which variants pass your checks. '
+            'It leaves the input VCF unchanged.</p>'
+            + metric_cards + reconciliation + _html_key_findings(assessment)
+            + _html_disclosure("How the counts add up", _html_key_values(accounting_rows)),
         ),
-        '<section><h2>What these results mean</h2><p class="section-note">A deterministic interpretation of the reconciled counts; no additional filtering was performed.</p>%s</section>'
-        % _html_key_findings(assessment),
-        '<section><h2>Active QC rules</h2><p class="section-note">Each card separates the scientific purpose, configured decision, total matches, variants unique to that rule, and overlap with other rules. “Excluded” means excluded only from the report’s virtual subset.</p>%s</section>'
-        % _html_rule_cards(assessment),
-        '<section><h2>Inactive QC rules</h2><p class="section-note">These configurable conditions do not contribute to the combined virtual-subset decision.</p>%s</section>'
-        % _html_table(("Rule", "Category", "Why inactive"), inactive_rows),
-        '<section><h2>Exact QC accounting</h2><p class="section-note">Rule matches may overlap. Only the combined mask defines the unique excluded and virtual QC-passed totals.</p>%s</section>'
-        % _html_key_values(accounting_rows),
-        '<section><h2>Input versus virtual QC-passed metrics</h2><p class="section-note">Both columns come from the same two-pass streaming assessment; the VCF is not reread to build this report.</p>%s</section>'
-        % _html_table(("Metric", "Input GWAS-VCF", "Virtual QC-passed subset"), metric_rows),
-        '<section><h2>Resolved scientific policy</h2>%s</section>' % _html_key_values(policy_rows),
-        '<section><h2>Resolved VCF fields</h2>%s</section>' % _html_key_values(field_rows),
-        '<section><h2>Execution provenance</h2>%s</section>' % _html_key_values(execution_rows),
-        '<section><h2>Outputs</h2>%s</section>' % _html_key_values(output_rows, path_labels=tuple(label for label, _ in output_rows)),
-    ))
+        (
+            "rules", "QC results by rule",
+            '<p class="section-note">Each rule is evaluated independently. '
+            'The same variant can appear in several rule counts.</p>'
+            + _html_rule_cards(assessment)
+            + _html_disclosure(
+                "Inactive QC rules",
+                _html_table(("Rule", "Category", "Why inactive"), inactive_rows),
+            ),
+        ),
+        (
+            "comparison", "Metrics for all variants and variants passing QC rules",
+            _html_table(("Metric", "Input GWAS-VCF", "Variants passing QC rules"), metric_rows),
+        ),
+        (
+            "input", "Input VCF and validation",
+            _html_key_values(input_validation_rows)
+            + _html_disclosure("Scientific field provenance", _html_provenance(assessment)),
+        ),
+        (
+            "settings", "Settings and run details",
+            _html_disclosure("Resolved scientific policy", _html_key_values(policy_rows))
+            + _html_disclosure("Resolved VCF fields", _html_key_values(field_rows))
+            + _html_disclosure("Execution provenance", _html_key_values(execution_rows)),
+        ),
+        (
+            "outputs", "Outputs",
+            _html_key_values(output_rows, path_labels=tuple(label for label, _ in output_rows)),
+        ),
+    )
+    navigation = "".join(
+        '<li><a href="#%s">%s</a></li>' % (section_id, escape(title))
+        for section_id, title, _ in sections
+    )
+    content = "".join(
+        '<section class="report-section" id="%s"><h2>%s</h2>%s</section>'
+        % (section_id, escape(title), body)
+        for section_id, title, body in sections
+    )
+    dataset = escape(str(assessment.get("dataset_id") or "Dataset"))
+    build = escape(str(assessment.get("genome_build") or "Unknown build"))
     return """<!doctype html>
 <html lang="en">
 <head>
@@ -1644,29 +1739,17 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
 <style>%s</style>
 </head>
 <body>
-<header class="page-header"><p class="eyebrow">PostGWAS</p><h1>GWAS-VCF quality-control report</h1><p>%s · %s · input evidence, virtual-subset decisions, rule overlap, and scientific provenance.</p></header>
+<header class="page-header">
+  <h1>GWAS-VCF quality-control report</h1>
+  <p class="lede">%s · %s</p>
+</header>
 <main class="container">
-<div class="notice"><strong>Report-only assessment:</strong> the input GWAS-VCF is unchanged. “QC-passed” describes a virtual subset; no filtered VCF was created.</div>
-%s
-<div class="notice"><strong>Count reconciliation:</strong> <span class="badge %s">%s</span> %s input = %s virtual QC-passed + %s excluded.</div>
+<nav class="section-nav" aria-label="Report sections"><ul>%s</ul></nav>
 %s
 </main>
-<footer class="footer">PostGWAS QC report · consult the linked CSV, TSV, JSON, and canonical log for complete machine-readable evidence.</footer>
 </body>
 </html>
-""" % (
-        escape(str(assessment.get("dataset_id") or "dataset")),
-        _QC_HTML_STYLES,
-        escape(str(assessment.get("dataset_id") or "dataset")),
-        escape(str(assessment.get("genome_build") or "unknown build")),
-        metric_cards,
-        status_class,
-        status,
-        _html_cell(raw.get("num_records")),
-        _html_cell(passed.get("num_records")),
-        _html_cell(assessment.get("excluded_total")),
-        sections,
-    )
+""" % (dataset, _QC_HTML_STYLES, dataset, build, navigation, content)
 
 
 __all__ = [

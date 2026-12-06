@@ -58,6 +58,14 @@ def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_in
         supported_genome_builds=tuple(config["target_builds"]), threads=1,
     )
     assert assessment["raw"]["af_difference_above_cutoff"] == assessment["excluded_total"] == 1
+    html = Path(assessment["reports"]["html"]).read_text(encoding="utf-8")
+    assert "2 input = 1 passing QC rules + 1 flagged by QC rules" in html
+    assert "It leaves the input VCF unchanged." in html
+    assert '<details><summary>Counts by reason</summary>' in html
+    assert "virtual" not in html.casefold()
+    for section_id in ("overview", "rules", "comparison", "input", "settings", "outputs"):
+        assert f'href="#{section_id}"' in html
+        assert html.count(f'id="{section_id}"') == 1
     if fail_index:
         original = vcf_finalisation.run_checked_command
 

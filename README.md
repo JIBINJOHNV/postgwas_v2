@@ -133,7 +133,7 @@ Click an analysis or tool to open its guide for input requirements, commands, an
 | Module | What it does |
 | --- | --- |
 | [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses **PRED-LD** and a compatible linkage disequilibrium (LD) reference to infer missing GWAS summary statistics, then re-harmonises the imputed results. |
-| [Quality-control summary](docs/wiki/modules/qc-summary.md) | Reports GWAS-VCF quality metrics and how many variants pass each configured rule and the combined criteria. |
+| [Quality-control summary](docs/wiki/modules/qc-summary.md) | Check an indexed, harmonised GWAS-VCF in the pipeline. See how many variants fail each rule and how many pass all rules. |
 | [Variant filtering](docs/wiki/modules/filtering.md) | Applies the selected variant-level rules, such as minor allele frequency and imputation quality, and writes a new indexed GWAS-VCF containing the passing variants. |
 | [Manhattan plot visualization](docs/wiki/modules/manhattan.md) | Plots GWAS association strength across chromosomes and saves the figure as PNG or PDF. |
 | [Tool-specific input preparation](docs/wiki/modules/formatting.md) | Exports harmonised summary statistics in formats used by **MAGMA, GCTA gene analysis, SuSiE, FINEMAP, PRED-LD, LDSC,** and **MiXeR**. |

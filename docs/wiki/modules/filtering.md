@@ -123,7 +123,7 @@ output, append `--write-soft-filter-vcf`.
 Command-line option names are not always identical to the configuration keys
 they set: `--minimum-maf` sets `maf_min`, `--minimum-info` sets `info_min`, and
 `--maximum-info` sets `info_max`. The common QC-policy options use the same
-public names in `sumstat_filter` and the report-only `qc_summary` pipeline step, including
+public names in `sumstat_filter` and the `qc_summary` pipeline step, including
 `--missing-pvalue-action`, `--missing-af-action`, and
 `--missing-info-action`. Use `postgwas sumstat_filter --help` for the current
 option names and `postgwas config export --module filtering` for the current
@@ -139,8 +139,9 @@ for MaCH Rsq).
 Filtering and QC summary consume the same validated scientific-policy contract
 and have parity regression coverage when the same values are selected. Their
 packaged upper-INFO defaults differ: filtering keeps `info_max: null`, whereas
-the report-only QC virtual subset uses `info_max: 1.05`. Palindromic and MHC
-removal are opt-in in both modules; neither is enabled by the packaged defaults.
+the QC assessment uses `info_max: 1.05`. Both leave the palindromic rule
+off by default. The QC assessment flags MHC variants by default, while filtering
+leaves its MHC rule off.
 
 ## Pipeline mode
 

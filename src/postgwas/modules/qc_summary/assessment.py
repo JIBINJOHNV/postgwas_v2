@@ -2,7 +2,7 @@
 
 The VCF is extracted once with ``bcftools query``. Polars evaluates every
 configured QC rule independently against the raw records, combines all active
-failure masks, and calculates the final virtual QC-passed metrics in two
+failure masks, and calculates the metrics for variants passing QC rules in two
 streaming aggregation passes over the extracted temporary table.
 """
 
@@ -509,9 +509,9 @@ def _safe(mask: pl.Expr) -> pl.Expr:
 
 def _missing_outcome(policy_value: str) -> str:
     return (
-        "exclude from the virtual subset"
+        "are flagged by this rule"
         if policy_value == "remove"
-        else "retain in the virtual subset"
+        else "are allowed by this rule"
     )
 
 
@@ -648,7 +648,7 @@ def build_qc_rules(
             "label": "Association significance",
             "category": "Analysis scope",
             "purpose": (
-                "Restricts the virtual subset to associations meeting the "
+                "Flags associations that fall short of the "
                 "configured significance threshold."
             ),
             "criterion": "%s ≥ %.6g; missing values %s"
@@ -826,8 +826,8 @@ def build_qc_rules(
             "label": "Variant-type scope",
             "category": "Analysis scope",
             "purpose": (
-                "Restricts the virtual subset to single-nucleotide variants; "
-                "matching non-SNP records are not inherently defective."
+                "Flags variants other than SNPs for this analysis. "
+                "This rule defines the scope of the analysis."
             ),
             "criterion": "single-nucleotide variants only",
             **rule_display_groups["variant_type"],
@@ -1430,8 +1430,8 @@ def assess_variant_table(
     return {
         "definition": (
             "all active configured QC conditions are applied together to every "
-            "input GWAS-VCF record; a variant belongs to the virtual QC-passed "
-            "subset only when it passes every condition. The input VCF is "
+            "input GWAS-VCF record. A variant passes QC only when it passes "
+            "every condition. The input VCF is "
             "unchanged and no filtered VCF is created"
         ),
         "raw": raw,
