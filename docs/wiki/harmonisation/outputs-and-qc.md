@@ -41,8 +41,9 @@ identified separately rather than reported as zero scalar conversion failures.
 Nonzero percentages below 0.01% display as `<0.01%`.
 
 Successful conversion does not establish valid scientific ranges or statistical
-consistency. The detailed field-completeness TSV retains technical lifecycle
-information and adds per-column numeric conversion evidence as JSON.
+consistency. The detailed table at
+`qc_summary/<dataset>_field_completeness.tsv` retains field-processing
+evidence and includes per-column numeric conversion counts as JSON.
 
 ## Study-wide decisions and inference notices
 
@@ -108,9 +109,9 @@ chromosome progress and final output/completeness summaries remain in place.
 Chromosome screen summaries use separate labelled sections in processing order:
 effect-scale conversion, strand/allele alignment and EAF, sample size, effect
 inputs, p-values, SE, Z, effect QC, INFO, identifiers and final completeness.
-The accounting section reports overall removals once. Strand/EAF removals are
-explicitly labelled as a combined total; additional AF removals are the drop
-after strand alignment. Reference-frequency disagreements kept by a warning
+The accounting section reports overall removals once. The allele alignment
+and frequency QC section reports one combined removal total with individual
+reasons and actions. Reference-frequency disagreements kept by a warning
 policy are reported as retained observations, not changed frequencies.
 
 The VCF section distinguishes variants rejected by liftover from successfully
@@ -452,8 +453,9 @@ also states whether the assessed score is study measured or an external proxy.
 This assessment is owned by the QC module and uses the schema-validated
 `modules.qc_summary` rules, VCF fields, build-specific MHC interval, table
 settings, and output layout. Harmonisation invokes that service internally and
-includes the resolved QC configuration in its provenance, so `postgwas qc` and
-harmonisation do not maintain separate summary policies.
+includes the resolved QC configuration in its provenance. Both the
+`qc_summary` pipeline target and harmonisation use the same assessment
+implementation.
 
 Harmonisation applies this assessment to its input-build merged VCF. The QC
 service infers the coordinate build from that VCF's exact
@@ -463,7 +465,8 @@ MHC interval; QC does not carry a separate configured target-build value.
 Every merged VCF declares its coordinate system explicitly as
 `##genome_build=<build>`. Source-build annotated and raw GWAS-to-VCF outputs use
 the detected input build; successfully lifted outputs use the target build. A
-not-lifted VCF uses the input build because those records never entered the
+merged not-lifted VCF (`<dataset>_notlifted_<target-build>_merged.vcf.gz`
+when written) uses the input build because those records never entered the
 target coordinate system. PostGWAS adds this line while the existing
 chromosome-concatenation stream is written, using uncompressed BCF between
 bcftools commands, so no second full-file pass is required. This follows the
@@ -654,5 +657,6 @@ report shows retained and removed unmatched counts separately.
 Confirm final status, inferred input build, complete chromosome set, primary
 VCF/index integrity, rejected fractions and reasons, liftover loss, raw and
 virtual QC counts, effective-N distribution, study/reference AF concordance,
-and any concordance-validation failures. Keep the raw VCF, reports, manifest,
-resolved YAML, and logs together.
+and any concordance-validation failures. Keep both final VCFs and their indexes
+with the reports, manifest, resolved YAML, and logs. Use `--keep_gwas2vcf_intermediate` to retain the raw
+GWAS-to-VCF intermediate after a successful run.
