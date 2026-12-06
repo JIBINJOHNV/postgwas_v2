@@ -774,6 +774,15 @@ See [Authoritative input mappings](sample-sheet.md#authoritative-input-mappings)
    retained as provenance when B supplies working EAF. The output continues to
    follow the [GWAS-SSF EAF definition](https://www.ebi.ac.uk/gwas/docs/summary-statistics-format).
 
+   When initially supplied EAF comes from a separate source, Step 8 can scan the
+   orientation reference in batches. It checks frequency range across the
+   configured chromosome scope and retains every reference allele at study
+   positions for orientation. The external EAF source still supplies its own
+   raw frequency screen. A reused orientation and EAF source retains full-table
+   preparation, as do strict reference duplicate policies. Reports give the
+   actual read method and the scope of its duplicate counts. The file audit
+   includes scan measurements when the reader records them.
+
    A palindromic frequency from an independent external EAF file cannot orient
    the study beta. After automatic consensus/internal study EAF or an explicit
    reference-aligned declaration has selected the study direction, PostGWAS

@@ -1041,10 +1041,13 @@ def harmonise_strand_orientation(
             screen_frequency=not (dataset_frequency_accepted or source_frequency_approved),
         )
     if ctx is not None and reference_duplicate_stats["reference_duplicate_groups"]:
+        read = (prepared or {}).get("reference_read") or {}
+        scope = ("at study positions" if read.get("method") == "sequential" else "in the loaded reference")
         ctx.info(
-            "Strand reference duplicate groups: %s exact and %s non-identical; "
+            "Strand reference duplicate groups %s: %s exact and %s non-identical; "
             "%s groups discarded by the configured shared reference policy."
             % (
+                scope,
                 reference_duplicate_stats["reference_exact_duplicate_groups"],
                 reference_duplicate_stats[
                     "reference_non_identical_duplicate_groups"

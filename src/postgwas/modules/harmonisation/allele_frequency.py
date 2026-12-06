@@ -439,11 +439,7 @@ def validate_study_allele_frequency(
                 emit.warn(warning)
             read = metadata["reference_read"]
             reference_reads.append(read)
-            record_file_validation(
-                read["path"], "orientation AF table",
-                checks=("study allele orientation candidate preparation",),
-                metrics=read,
-            )
+            _record_orientation_reference_read(read)
             diagnostic_stats = metadata["diagnostic_statistics"]
             diagnostic_non_biallelic += diagnostic_stats["excluded_non_biallelic_rows"]
             diagnostic_excluded += diagnostic_stats.get("excluded_orientation_rows",
@@ -1036,6 +1032,14 @@ def _validate_initial_external_pairs(paired_paths, raw_screens, bindings, source
     return evidence
 
 
+def _record_orientation_reference_read(read):
+    record_file_validation(
+        read["path"], "orientation AF table",
+        checks=("study allele orientation candidate preparation",),
+        metrics=read,
+    )
+
+
 def _prepare_frequency_chromosome(
     chromosome, path, row_count, sample_columns, keys, projection, prepared,
     resources, replacement, external_eaf_colmap, default_eaf_colmap, source_binding,
@@ -1049,29 +1053,40 @@ def _prepare_frequency_chromosome(
     original_partition = prepared_work_fingerprint(path, error_type=StudyAlleleFrequencyError)
     partition_schema = pl.scan_parquet(path).schema
     partition_projection = projection + [name for name in STUDY_SNP_METADATA_COLUMNS if name in partition_schema]
+    source = replacement.get("resolved_files", {}).get(chromosome)
+    frequency_column = replacement.get("column")
+    if source is None or optional_text(frequency_column) is None:
+        source_kind = "external" if initial_external else "replacement"
+        raise StudyAlleleFrequencyError(f"{label} lacks the resolved {source_kind} file or column.")
+    declared_source = replacement.get("declared_files", {}).get(chromosome) or source
     if initial_external:
+        same_source = same_frequency_reference_source(
+            declared_source, frequency_column, external_eaf_colmap,
+            resources["default_eaf_file"], resources["default_eaf_reference_column"], default_eaf_colmap,
+        )
         frame = pl.read_parquet(original_partition["path"], columns=partition_projection)
         if any(name in partition_schema for name in (PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN)):
             raise StudyAlleleFrequencyError("Initial external AF input contains reserved preparation columns.")
         _, packed, prepared = prepare_study_reference_matches(frame, sample_columns, None,
             resources["default_eaf_file"],
             resources["default_eaf_reference_column"],
-            default_eaf_colmap, pol, warn=emit.warn, diagnostic_require_biallelic=False)
+            default_eaf_colmap, pol, warn=emit.warn, diagnostic_require_biallelic=False,
+            target_study_positions=not same_source)
         frame = frame.join(packed, on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
         if prepared["contract"]["reference"] != source_binding["reference_identity"]:
             raise StudyAlleleFrequencyError(label + " default reference changed during preparation; rerun dataset preparation.")
     if not prepared:
         raise StudyAlleleFrequencyError((label + " lacks prepared original orientation for chromosome %s.") % chromosome)
     reference = prepared["contract"]
-    source = replacement.get("resolved_files", {}).get(chromosome)
-    if source is None or optional_text(replacement.get("column")) is None:
-        raise StudyAlleleFrequencyError(label + (" lacks the resolved external file or column." if initial_external else " lacks the resolved replacement file or column."))
-    same_source = same_frequency_reference_source(source, replacement["column"], external_eaf_colmap,
-        reference["reference"]["path"], reference["population"], reference["mapping"])
+    if not initial_external:
+        same_source = same_frequency_reference_source(
+            source, frequency_column, external_eaf_colmap,
+            reference["reference"]["path"], reference["population"], reference["mapping"],
+        )
     staged = resources.get("user_eaf_file") or (None if same_source else source)
     binding = {"partition": original_partition,
         "partition_path": str(Path(path).expanduser().absolute()), "source": (source_binding["identity"] if initial_external else _replacement_file_identity(source)),
-        "source_path": str(Path(replacement.get("declared_files", {}).get(chromosome, source)).expanduser().absolute()),
+        "source_path": str(Path(declared_source).expanduser().absolute()),
         "staged": (staged_binding
             or _replacement_file_identity(staged, label=label + " input")) if staged else None,
         "staged_path": str(Path(staged).expanduser().absolute()) if staged else None,
@@ -1113,7 +1128,7 @@ def _prepare_frequency_chromosome(
             label="external AF assignment keys" if initial_external else "replacement assignment keys",
             study_columns_canonical=True)
         assignments, assignment, statistics = merge_external_allele_frequencies(
-            candidates, staged, replacement["column"], external_eaf_colmap, keys,
+            candidates, staged, frequency_column, external_eaf_colmap, keys,
             chromosome=chromosome, policies=pol, logger=logger, min_match_fraction=0.0,
             study_columns_canonical=True, declared_alt_frequency=not initial_external,
             retain_biallelic_eligibility=True, _prepare_only=True,
@@ -1365,7 +1380,9 @@ def _prepare_selected_allele_frequency(
                     bindings[chromosome] = binding
                     if initial_external:
                         raw_screens[chromosome] = raw_screen
-                        decisions.setdefault("eaf_prepared_references", {})[chromosome] = binding["prepared_reference"]
+                        prepared = binding["prepared_reference"]
+                        decisions.setdefault("eaf_prepared_references", {})[chromosome] = prepared
+                        _record_orientation_reference_read(prepared["reference_read"])
                     if same_source:
                         reused.append(chromosome)
                     effective_screens[chromosome] = effective_screen
