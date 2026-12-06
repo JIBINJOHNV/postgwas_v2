@@ -67,6 +67,7 @@ from postgwas.core.ui import (
     screen_field,
     screen_line,
 )
+from postgwas.modules.harmonisation.scheduling import WorkerResourcesExhausted
 from postgwas.modules.harmonisation.vcf_processing import MissingExecutableError, require_binaries
 from postgwas.modules.harmonisation.shared.variant_columns import (
     allowed_coordinate_chromosomes,
@@ -2205,12 +2206,13 @@ def _run_validated_rows(
                 )
                 failures.append(row.dataset_id)
                 break
-            except MemoryError as exc:
-                message = "Dataset %s stopped after memory exhaustion: %s" % (row.dataset_id, exc)
+            except (MemoryError, WorkerResourcesExhausted) as exc:
+                label = "Memory exhaustion" if isinstance(exc, MemoryError) else "Worker resource failure"
+                message = "Dataset %s stopped after %s: %s" % (row.dataset_id, label.lower(), exc)
                 record_dataset(row, "FAILED", active_manifest_path, failure=message, failure_stage=active_stage)
                 _append_run_log(dataset_log, "ERROR", message)
                 _append_run_log(top_log, "ERROR", message)
-                print(screen_field("error", "Memory exhaustion", message, indent=4))
+                print(screen_field("error", label, message, indent=4))
                 failures.append(row.dataset_id)
                 break
             except Exception as exc:

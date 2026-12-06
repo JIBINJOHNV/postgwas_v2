@@ -31,6 +31,7 @@ from typing import Any, Dict, Mapping, Sequence
 
 from .policies import default_policies
 from .pvalue_stage_counts import count_merged_vcf
+from .scheduling import is_worker_resource_failure
 from .shared.csq_contigs import resolve_csq_prefixes, csq_prefix_arguments, csq_target_contig
 from postgwas.core.paths import configured_output_path, resolve_executable
 from postgwas.core.processes import run_checked_command
@@ -243,6 +244,8 @@ def get_vcf_variant_count(vcf_path: str, bcftools: str, logger=None):
             error_type=RuntimeError,
         )
     except RuntimeError as exc:
+        if is_worker_resource_failure(exc):
+            raise
         _emit(
             "The VCF variant count is unavailable: %s" % exc,
             logger=logger, level="warn",

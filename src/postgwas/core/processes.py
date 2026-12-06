@@ -373,10 +373,11 @@ def run_checked_command(
             except OSError:
                 diagnostic = ""
         stderr = diagnostic.strip().splitlines()
+        tail = "\n".join(stderr[-20:])
         raise error_type(
             "%s failed with exit status %d: %s"
-            % (purpose, result.returncode, "\n".join(stderr[-20:]))
-        )
+            % (purpose, result.returncode, tail)
+        ) from subprocess.CalledProcessError(result.returncode, command, stderr=tail)
     if result.stdout and logger is not None:
         logger.info("%s stdout: %s" % (purpose, result.stdout.strip()))
     if result.stderr and result.stderr.strip() and logger is not None:

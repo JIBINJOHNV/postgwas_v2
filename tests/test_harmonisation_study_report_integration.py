@@ -127,9 +127,48 @@ def test_large_chromosomes_share_one_memory_admission_slot():
     assert queue.admit() is None
 
 
-def test_orientation_workers_drain_before_retrying_only_unfinished_jobs(monkeypatch):
+@pytest.mark.parametrize("workers", [4, 7])
+def test_chromosome_queue_overlaps_large_jobs_only_after_regular_work_finishes(workers):
+    from postgwas.modules.harmonisation.scheduling import chromosome_resource_queue, large_chromosome_jobs
+
+    policies = default_policies()
+    workloads = {str(chrom): 23 - chrom for chrom in range(1, 23)}
+    costs = dict.fromkeys(workloads, 1.0)
+    protected = large_chromosome_jobs(workloads, policies)
+    assert protected == {"1", "2", "3", "4"}
+    overrides = policies.with_overrides({"execution.protected_large_chromosomes": ["chrX"]})
+    assert large_chromosome_jobs({**workloads, "X": 1}, overrides) == {*protected, "X"}
+    queue = chromosome_resource_queue(costs, workers, workers, protected, workloads=workloads)
+    assert queue.admit() == "1"
+    companions = []
+    for _ in range(18):
+        key = queue.admit()
+        assert key not in protected and key is not None
+        companions.append(key)
+        if len(companions) < 18:
+            queue.complete(key)
+    assert queue.admit() is None
+    queue.complete(companions[-1])
+    assert queue.admit() == "2"
+    assert queue.admit() == "3"
+    assert queue.admit() == "4"
+
+
+def test_protected_tail_overlaps_only_if_memory_allows():
+    from postgwas.modules.harmonisation.scheduling import chromosome_resource_queue
+
+    queue = chromosome_resource_queue({"1": 3.0, "2": 3.0}, 5, 4, {"1", "2"})
+    assert queue.admit() == "1"
+    assert queue.admit() is None
+    queue.complete("1")
+    assert queue.admit() == "2"
+
+
+@pytest.mark.parametrize("failure_kind", ["memory", "worker"])
+def test_orientation_workers_drain_before_retrying_only_unfinished_jobs(monkeypatch, failure_kind):
     from concurrent.futures import Future
     from contextlib import contextmanager
+    from errno import EAGAIN
     from postgwas.modules.harmonisation import allele_frequency as af
 
     events = []
@@ -139,11 +178,12 @@ def test_orientation_workers_drain_before_retrying_only_unfinished_jobs(monkeypa
         events.append(("start", workers, threads))
 
         class Executor:
-            def submit(self, _worker, name):
+            def submit(self, _resource_wrapper, _worker, name):
                 events.append(("submit", name))
                 future = Future()
                 if name == "chr2" and workers == 2:
-                    future.set_exception(MemoryError("test allocation failure"))
+                    failure = MemoryError("test allocation failure") if failure_kind == "memory" else OSError(EAGAIN, "worker unavailable")
+                    future.set_exception(failure)
                 else:
                     future.set_result(name)
                 return future

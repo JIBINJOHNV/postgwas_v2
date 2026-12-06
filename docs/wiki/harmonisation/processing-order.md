@@ -595,9 +595,9 @@ and the standard
    `--threads` budget reserves one thread for coordination when possible.
    Adaptive workers use one to five threads by default. Memory estimates use
    existing row counts, Parquet metadata and reference sizes with configured
-   safety margins. Only one large chromosome runs at a time. Smaller jobs may
-   run alongside it while their combined estimates fit the worker memory budget.
-   When a job finishes, the next eligible chromosome can take its slot.
+   safety margins. Chromosomes 1–4 share one slot while smaller chromosomes
+   remain. After the smaller chromosomes finish, the scheduler can run the
+   remaining protected jobs together within the CPU and memory budgets.
    An estimate exceeding the worker budget fails before any chromosome starts.
    `execution.scheduling_mode: fixed` retains fixed per-chromosome reservations.
    Estimates are logged and need calibration; they are not measured peak RAM.

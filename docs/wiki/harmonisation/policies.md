@@ -779,8 +779,8 @@ documentation rather than generated policy descriptions.
 | `execution.scheduling_mode` | `adaptive` | `adaptive`, `fixed` | Selects adaptive admission of large and small chromosome workloads or fixed reservations. Applies: after partitioning and reference staging, including retry rounds. |
 | `execution.min_threads_per_chromosome` | `1` | Integer ≥ `1` | Sets the target minimum CPU allocation per adaptive worker, clipped to the total CPU budget. Applies: adaptive scheduling; the existing threads_per_chromosome remains the maximum. |
 | `execution.chromosome_coordinator_threads` | `1` | Integer ≥ `0` | CPU threads reserved for coordination during adaptive chromosome processing, with at least one thread left for work. |
-| `execution.protected_large_chromosomes` | `[1, 2, 3, 4]` | possibly empty unique list of text values | Chromosomes that must share a single large-job slot even when a partition has few rows. |
-| `execution.large_chromosome_fraction` | `0.25` | Number ≥ `0` and ≤ `1` | Fraction of jobs with the highest estimated memory that share the single large-job slot, rounded up. |
+| `execution.protected_large_chromosomes` | `[1, 2, 3, 4]` | possibly empty unique list of text values | Chromosomes that share one slot while other jobs remain. |
+| `execution.large_chromosome_fraction` | `0.0` | Number ≥ `0` and ≤ `1` | Fraction of jobs with the highest estimated memory that share one slot while other jobs remain, rounded up. |
 | `execution.worker_memory_floor_gb` | `1.0` | Number > `0` | Adds a base memory allowance for each adaptive worker, in GiB. Applies: before multiplying the full estimate by memory_safety_factor. |
 | `execution.memory_headroom_fraction` | `0.1` | Number ≥ `0` and ≤ `0.9` | Keeps part of the resolved memory budget outside worker reservations. Applies: adaptive planning uses the larger of this fraction and current parent RSS. |
 | `execution.memory_safety_factor` | `1.5` | Number ≥ `1` | Multiplies the complete adaptive worker memory estimate to allow estimation error. Applies: base allowance plus working data, references and configured sort buffers. |

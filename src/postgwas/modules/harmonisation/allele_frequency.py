@@ -57,7 +57,6 @@ defaults"; ``eaf.degenerate`` defaults to ``reject`` as documented there.
 import math
 import os
 from concurrent.futures import FIRST_COMPLETED, wait
-from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict
@@ -67,15 +66,16 @@ from typing import Any, Dict, Optional, Tuple
 
 import polars as pl
 import psutil
-from pyarrow import ArrowMemoryError
 
 from postgwas.core.dataframes import LEFT_JOIN_ORDER, NULL_EQUAL_JOIN
 from postgwas.core.paths import configured_output_path
 from postgwas.core.polars_runtime import bounded_polars_executor
 from postgwas.core.errors import MissingRequiredArgumentsError
 from postgwas.core.execution.runtime import safe_thread_count
-from postgwas.core.execution.scheduling import ResourceQueue
-from .scheduling import chromosome_cpu_budget, large_chromosome_jobs
+from .scheduling import (
+    chromosome_cpu_budget, chromosome_resource_queue, is_worker_resource_failure,
+    large_chromosome_jobs, run_resource_checked_job,
+)
 from postgwas.core.required_arguments import RequiredArgument, require_resolved_arguments
 from postgwas.core.completion import configuration_digest
 from postgwas.core.checkpointing import software_identity
@@ -225,29 +225,32 @@ def _prepare_orientation_reference(frame, sample_columns, column, path, populati
 
 def _run_orientation_reference_jobs(
     jobs, workers, policies, emit, progress, *, notify_retry=None,
-    reservations=None, available_memory=None, exclusive=(),
+    reservations=None, available_memory=None, exclusive=(), workloads=None,
 ):
     """Stop submissions on failure and drain workers before a lower-cap retry."""
     pending = list(jobs)
     completed = {}
     retries = 0
     while pending:
-        queue = ResourceQueue(
+        workers = min(workers, len(pending))
+        queue = chromosome_resource_queue(
             {key: reservations[key] if reservations is not None else 1.0 for key in pending},
             available_memory if available_memory is not None else workers,
-            workers, mix_sizes=reservations is not None, exclusive=exclusive,
+            workers, exclusive, workloads=workloads, mix_sizes=reservations is not None,
         )
         active = {}
         failure = resource_failure = None
-        with bounded_polars_executor(min(workers, len(pending)), 1) as executor:
+        with bounded_polars_executor(workers, 1) as executor:
             while True:
                 while len(active) < workers and failure is None and resource_failure is None:
                     name = queue.admit()
                     if name is None:
                         break
                     try:
-                        active[executor.submit(_prepare_orientation_reference, *jobs[name])] = name
-                    except BrokenProcessPool as exc:
+                        active[executor.submit(run_resource_checked_job, _prepare_orientation_reference, *jobs[name])] = name
+                    except Exception as exc:
+                        if not is_worker_resource_failure(exc):
+                            raise
                         resource_failure = exc
                 if not active:
                     break
@@ -257,10 +260,11 @@ def _run_orientation_reference_jobs(
                     queue.complete(name)
                     try:
                         completed[name] = future.result()
-                    except (MemoryError, ArrowMemoryError, BrokenProcessPool) as exc:
-                        resource_failure = exc
                     except Exception as exc:
-                        failure = exc
+                        if is_worker_resource_failure(exc):
+                            resource_failure = exc
+                        else:
+                            failure = exc
                     else:
                         progress(f"Orientation AF preparation: {len(completed)}/{len(jobs)} reference jobs complete "
                                   f"({name[0]}).")
@@ -418,6 +422,7 @@ def validate_study_allele_frequency(
                     _run_orientation_reference_jobs(
                         jobs, workers, pol, emit, emit.info, notify_retry=notify_retry,
                         reservations=reservations, available_memory=available_memory, exclusive=exclusive,
+                        workloads=workloads,
                     )
                     if cpu_budget is not None else
                     {key: _prepare_orientation_reference(*job) for key, job in jobs.items()}

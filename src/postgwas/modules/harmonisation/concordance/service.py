@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 from concurrent.futures import FIRST_COMPLETED, wait
-from concurrent.futures.process import BrokenProcessPool
 from copy import copy
 from functools import partial
 import gzip
@@ -30,10 +29,12 @@ from postgwas.core.io.delimiters import (
 from postgwas.core.paths import configured_output_matches, configured_output_path
 from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.core.processes import run_checked_command
-from postgwas.core.execution.scheduling import ResourceQueue
 from postgwas.core.polars_runtime import bounded_polars_executor
 from postgwas.core.ui.screen import screen_field, screen_line
-from postgwas.modules.harmonisation.scheduling import chromosome_cpu_budget, large_chromosome_jobs
+from postgwas.modules.harmonisation.scheduling import (
+    chromosome_cpu_budget, chromosome_resource_queue, is_worker_resource_failure,
+    large_chromosome_jobs, run_resource_checked_job,
+)
 from postgwas.core.vcf import (
     extract_vcf_table,
     read_vcf_header,
@@ -1064,15 +1065,6 @@ def _concordance_worker_budget(partitions, paths, threads, memory_gb, policies, 
     return workers, worker_threads, available, reservations
 
 
-def _is_partition_resource_failure(error):
-    """Recognise allocator failures even when staging wrapped the exception."""
-    while error is not None:
-        if isinstance(error, (MemoryError, pa.ArrowMemoryError, BrokenProcessPool)):
-            return True
-        error = error.__cause__
-    return False
-
-
 def _parallel_partitions(partitions, compare, workspace, workers, threads, memory, policies, log, reservations):
     """Drain each pool before retrying unfinished partitions at lower concurrency."""
     remaining = list(partitions)
@@ -1086,9 +1078,9 @@ def _parallel_partitions(partitions, compare, workspace, workers, threads, memor
             f"estimated worker headroom {memory / workers:.2f} GiB per slot."
         )
         by_key = {str(key): key for key in remaining}
-        queue = ResourceQueue(
+        queue = chromosome_resource_queue(
             {key: reservations[chromosome] for key, chromosome in by_key.items()},
-            memory, workers, exclusive={str(key) for key in exclusive},
+            memory, workers, {str(key) for key in exclusive},
         )
         exhausted = None
         errors = []
@@ -1103,8 +1095,10 @@ def _parallel_partitions(partitions, compare, workspace, workers, threads, memor
                     return None
                 chromosome = by_key[key]
                 try:
-                    active[executor.submit(_partition_worker, chromosome, compare, workspace)] = chromosome
-                except BrokenProcessPool as exc:
+                    active[executor.submit(run_resource_checked_job, _partition_worker, chromosome, compare, workspace)] = chromosome
+                except Exception as exc:
+                    if not is_worker_resource_failure(exc):
+                        raise
                     deadline = time.monotonic() + policies.get("execution.memory_drain_timeout_seconds")
                     return exc
                 return None
@@ -1117,10 +1111,8 @@ def _parallel_partitions(partitions, compare, workspace, workers, threads, memor
                 timeout = None if deadline is None else max(0, deadline - time.monotonic())
                 done, _ = wait(active, timeout=timeout, return_when=FIRST_COMPLETED)
                 if not done:
-                    errors.append(ConcordanceValidationError(
-                        "Concordance workers exceeded the drain deadline. Recovery was disabled."
-                    ))
-                    log.error("Concordance drain deadline exceeded. Waiting for old workers to exit safely.")
+                    log.warning("Still waiting for submitted concordance jobs. Recovery will begin "
+                                "after the current pool exits.")
                     deadline = None
                     continue
                 for future in done:
@@ -1129,7 +1121,7 @@ def _parallel_partitions(partitions, compare, workspace, workers, threads, memor
                     try:
                         summary, paths, schemas, messages = future.result()
                     except Exception as exc:
-                        if _is_partition_resource_failure(exc):
+                        if is_worker_resource_failure(exc):
                             if exhausted is None:
                                 exhausted = exc
                                 deadline = time.monotonic() + policies.get("execution.memory_drain_timeout_seconds")

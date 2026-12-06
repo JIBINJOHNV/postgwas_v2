@@ -2,6 +2,7 @@
 
 from concurrent.futures import Future
 from contextlib import contextmanager
+from errno import EAGAIN
 from types import SimpleNamespace
 
 import polars as pl
@@ -24,7 +25,8 @@ def test_concordance_uses_cpu_and_memory_limits(tmp_path):
 
 
 @pytest.mark.parametrize("fail_at_one", [False, True])
-def test_recovery_drains_and_reuses_successful_partitions(tmp_path, monkeypatch, fail_at_one):
+@pytest.mark.parametrize("failure", [MemoryError("exhausted"), OSError(EAGAIN, "worker unavailable")])
+def test_recovery_drains_and_reuses_successful_partitions(tmp_path, monkeypatch, fail_at_one, failure):
     pools = []
     submitted = []
     active = False
@@ -37,11 +39,11 @@ def test_recovery_drains_and_reuses_successful_partitions(tmp_path, monkeypatch,
         pools.append(workers)
 
         class Pool:
-            def submit(self, fn, chromosome, *_args):
+            def submit(self, _resource_wrapper, _worker, chromosome, *_args):
                 submitted.append((workers, chromosome))
                 future = Future()
                 if chromosome == "1" and (workers > 1 or fail_at_one):
-                    future.set_exception(MemoryError("exhausted"))
+                    future.set_exception(failure)
                 else:
                     future.set_result(({"partition": chromosome}, {}, {}, []))
                 return future
@@ -54,16 +56,17 @@ def test_recovery_drains_and_reuses_successful_partitions(tmp_path, monkeypatch,
     messages = []
     log = SimpleNamespace(info=messages.append, warning=messages.append)
     monkeypatch.setattr(service, "bounded_polars_executor", executor)
-    partitions = list("123456")
+    partitions = list("12345678")
     args = (partitions, None, tmp_path, 4, 2, 8, default_policies(), log, dict.fromkeys(partitions, 1.0))
     if fail_at_one:
         with pytest.raises(service.ConcordanceValidationError, match="No further lower-concurrency"):
             service._parallel_partitions(*args)
     else:
         result = service._parallel_partitions(*args)
-        assert set(result) == set("123456")
+        assert set(result) == set(partitions)
     assert pools == [4, 2, 1]
-    assert submitted[:3] == [(4, "1"), (4, "6"), (4, "5")]
+    assert submitted[0] == (4, "1")
+    assert all(chromosome in "5678" for _, chromosome in submitted[1:4])
     submitted_chromosomes = [chromosome for _, chromosome in submitted]
     assert submitted_chromosomes.count("2") == (0 if fail_at_one else 1)
     assert submitted_chromosomes.count("5") == submitted_chromosomes.count("6") == 1

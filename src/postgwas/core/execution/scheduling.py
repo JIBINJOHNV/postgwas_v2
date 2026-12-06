@@ -17,6 +17,7 @@ class ResourceQueue:
     def __init__(
         self, costs: Mapping[Hashable, float], budget: float, workers: int, *,
         mix_sizes: bool = True, exclusive: Iterable[Hashable] = (),
+        allow_exclusive_tail: bool = False,
     ):
         if not math.isfinite(budget) or budget <= 0 or workers < 1:
             raise ValueError("Scheduling requires positive memory and worker budgets.")
@@ -31,6 +32,7 @@ class ResourceQueue:
                     "memory estimates before starting analysis." % (name, cost, budget)
                 )
         self.exclusive = frozenset(exclusive)
+        self.allow_exclusive_tail = allow_exclusive_tail
         self.budget = budget
         self.workers = workers
         self.pending = (
@@ -49,8 +51,15 @@ class ResourceQueue:
         """Reserve one fitting job; None means wait for a running job."""
         if len(self.active) >= self.workers:
             return None
-        order = self.pending if self.prefer_large else reversed(self.pending)
+        order = self.pending if self.prefer_large else list(reversed(self.pending))
         exclusive_active = not self.exclusive.isdisjoint(self.active)
+        if self.allow_exclusive_tail:
+            exclusive_active = exclusive_active and (
+                not self.exclusive.issuperset(self.pending)
+                or not self.exclusive.issuperset(self.active)
+            )
+            order = [*(name for name in self.pending if name in self.exclusive),
+                     *(name for name in order if name not in self.exclusive)]
         for name in order:
             if exclusive_active and name in self.exclusive:
                 continue

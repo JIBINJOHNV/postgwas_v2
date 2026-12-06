@@ -6303,7 +6303,7 @@ policies:
       validator: {kind: num, minimum: 0, integer: true}
     protected_large_chromosomes:
       default: ["1", "2", "3", "4"]
-      help: Chromosomes that must share a single large-job slot even when a partition has few rows.
+      help: Chromosomes that share one slot while other jobs remain. This group always includes chromosomes 1 through 4.
       origin: scheduling.py:large_chromosome_jobs
       recommendation: null
       type: list
@@ -6313,8 +6313,8 @@ policies:
         unique: true
         item: {kind: text}
     large_chromosome_fraction:
-      default: 0.25
-      help: Fraction of jobs with the highest estimated memory that share the single large-job slot, rounded up.
+      default: 0.0
+      help: Fraction of jobs with the highest estimated memory that share one slot while other jobs remain, rounded up.
       origin: scheduling.py:large_chromosome_jobs
       recommendation: null
       type: float
@@ -6494,7 +6494,7 @@ policies:
         number_kind: float
     memory_drain_timeout_seconds:
       default: 1800.0
-      help: Time allowed to drain submitted chromosomes after memory exhaustion before disabling recovery.
+      help: Wait before reporting that submitted chromosome jobs are still draining after a resource failure.
       origin: service.py:_run_one_round
       recommendation: null
       type: float

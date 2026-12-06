@@ -946,13 +946,13 @@ up to seven one-thread chromosome workers, subject to memory. Each chromosome
 worker runs its own GWAS-to-VCF process.
 
 Orientation reference preparation, chromosome processing, and concordance
-admit only one large job at a time. The large group combines the configured
-`protected_large_chromosomes` (default 1–4) with the highest estimated
-workloads in `large_chromosome_fraction` (default 25%, rounded up).
-Smaller jobs can share the available memory with the large job. Only admitted
-jobs are submitted. When one finishes, its reservation is released and another
-fitting job starts. Recovery drains the active pool before retrying at a lower
-worker cap. The same large-job restriction applies to retries.
+admit one protected chromosome at a time while other chromosomes remain.
+Chromosomes 1–4 are protected. Use `protected_large_chromosomes` to add named
+chromosomes and `large_chromosome_fraction` to include a fraction of the
+highest estimated workloads (default zero). Once other jobs finish, the
+remaining protected chromosomes can run together within the CPU and memory
+budgets. Recovery drains the active pool before retrying unfinished jobs at a
+lower worker cap.
 
 Set `modules.harmonisation.policies.execution.scheduling_mode: fixed` in a run
 configuration to use the previous fixed 20 GiB reservation and 5-thread allocation.
@@ -968,9 +968,9 @@ unusually wide tables or highly duplicated panels can exceed these estimates.
 Implementation references: [Python futures](https://docs.python.org/3/library/concurrent.futures.html)
 and [Arrow Parquet metadata](https://arrow.apache.org/docs/python/generated/pyarrow.parquet.RowGroupMetaData.html).
 
-### Recovery after chromosome memory exhaustion
+### Recovery after chromosome worker resource failures
 
-When a worker reports memory exhaustion, PostGWAS stops submitting chromosomes
+When a worker reports a resource failure, PostGWAS stops submitting chromosomes
 and collects the results of the jobs already submitted. The old pool exits
 before a new one starts. A new round uses half the previous worker cap, rounded
 down to at least one, and keeps that lower cap for the rest of the dataset.
@@ -978,11 +978,10 @@ Chromosomes that completed are retained and undergo the standard merge
 validation. Only work that failed or did not start remains pending.
 
 Recovery uses the configured chromosome retry limit and requires retry cleanup
-to be enabled. A failure at one worker, exhausted retries, or a drain that
-exceeds the configured deadline ends recovery. After a drain deadline the
-scheduler still waits for the old pool to exit safely. It does not launch
-another pool. An unexplained broken pool is recorded as a worker failure.
-The dataset retry loop does not restart an exhausted run at its original cap.
+to be enabled. A failure at one worker or exhausted retries ends recovery.
+The drain interval controls when PostGWAS reports a slow drain. Recovery still
+waits for the old pool to exit. The dataset retry loop stops once worker
+recovery has been exhausted.
 
 ## Runtime prerequisites
 
@@ -2099,10 +2098,9 @@ library call that omits the memory budget keeps sequential comparison.
 On an allocator failure or a lost process pool, concordance stops submitting
 work and drains the old pool. A fresh pool retries only unfinished partitions
 at half the previous worker cap. The same total memory budget gives the
-remaining workers more headroom. The existing chromosome retry limit and drain
-deadline apply. If the drain deadline expires, recovery is disabled and the
-scheduler waits for the old pool to exit. The run cannot obtain additional RAM
-from the operating system or a job scheduler.
+remaining workers more headroom. The existing chromosome retry limit applies.
+The scheduler reports a slow drain and continues waiting for the old pool to
+exit before retrying. The total memory allocation remains fixed.
 `concordance_validation.staging_batch_rows` bounds the rows held during source-ID
 assignment, and `staging_compression` controls the temporary Parquet compression.
 Duplicate decisions and a single all-chromosome external EAF file use the same

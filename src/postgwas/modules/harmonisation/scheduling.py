@@ -8,7 +8,11 @@ estimate. These estimates must be calibrated against representative runs.
 
 from __future__ import annotations
 
+import errno
 import math
+import signal
+import subprocess
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
 
 import psutil
@@ -18,9 +22,52 @@ from postgwas.core.execution.scheduling import ResourceQueue
 from postgwas.core.paths import configured_output_path
 
 
+class WorkerResourcesExhausted(RuntimeError):
+    """The chromosome pools have exhausted their lower-concurrency recovery."""
+
+
+class WorkerResourceFailure(RuntimeError):
+    """A resource failure classified before it crossed a process boundary."""
+
+
+def is_worker_resource_failure(error):
+    """Recognize resource-related process exit, timeout, and allocation errors."""
+    while error is not None:
+        if isinstance(error, (MemoryError, BrokenProcessPool, WorkerResourceFailure,
+                              TimeoutError, subprocess.TimeoutExpired)):
+            return True
+        if isinstance(error, OSError) and error.errno in {
+            errno.EAGAIN, errno.ENOMEM, errno.ENOBUFS, errno.EMFILE, errno.ENFILE,
+        }:
+            return True
+        if isinstance(error, subprocess.CalledProcessError):
+            if error.returncode in {-signal.SIGKILL, -signal.SIGXCPU, 128 + signal.SIGKILL, 128 + signal.SIGXCPU}:
+                return True
+            diagnostics = error.stderr or ""
+            if isinstance(diagnostics, bytes):
+                diagnostics = diagnostics.decode(errors="replace")
+            diagnostics = diagnostics.lower()
+            if any(message in diagnostics for message in ("cannot allocate memory", "std::bad_alloc", "memoryerror")):
+                return True
+        error = error.__cause__
+    return False
+
+
+def run_resource_checked_job(function, *args):
+    """Preserve resource classification when the executor serializes an exception."""
+    try:
+        return function(*args)
+    except Exception as exc:
+        if not isinstance(exc, MemoryError) and is_worker_resource_failure(exc):
+            raise WorkerResourceFailure(str(exc)) from exc
+        raise
+
+
 def large_chromosome_jobs(costs, policies, *, chromosome_groups=None):
     """Protect configured chromosomes and the highest estimated workloads."""
-    protected = {str(chromosome) for chromosome in policies.get("execution.protected_large_chromosomes")}
+    protected = {"1", "2", "3", "4"}
+    protected.update(chromosome.strip().lower().removeprefix("chr")
+                     for chromosome in policies.get("execution.protected_large_chromosomes"))
     groups = chromosome_groups if chromosome_groups is not None else {
         key: (key,) for key in costs
     }
@@ -28,8 +75,19 @@ def large_chromosome_jobs(costs, policies, *, chromosome_groups=None):
     count = math.ceil(len(ranked) * policies.get("execution.large_chromosome_fraction"))
     return set(ranked[:count]) | {
         key for key, chromosomes in groups.items()
-        if any(str(chromosome) in protected for chromosome in chromosomes)
+        if any(str(chromosome).strip().lower().removeprefix("chr") in protected
+               for chromosome in chromosomes)
     }
+
+
+def chromosome_resource_queue(costs, memory, workers, exclusive, *, workloads=None, mix_sizes=True):
+    """Keep one large job active while regular work remains, then use free capacity."""
+    workload = workloads if workloads is not None else costs
+    order = sorted(costs, key=lambda key: (-workload[key], str(key)))
+    return ResourceQueue(
+        {key: costs[key] for key in order}, memory, workers,
+        exclusive=exclusive, mix_sizes=mix_sizes, allow_exclusive_tail=True,
+    )
 
 
 def chromosome_cpu_budget(cpu, policies):
