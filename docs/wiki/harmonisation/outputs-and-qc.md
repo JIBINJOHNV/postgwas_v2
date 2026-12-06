@@ -182,14 +182,19 @@ records `not_applied` because consequence annotation has not been run on it.
 ## Run-level dataset summary
 
 For a valid sample sheet,
-`<output>/run_metadata/harmonisation_run_summary.csv` contains exactly one row
+`<output>/run_metadata/harmonisation_run_report.csv` contains exactly one row
 for every selected dataset, in sample-sheet order. The
 file is initialized before the first dataset starts and is atomically updated
 after each dataset, so preflight-failed, failed, interrupted, partial, running,
 and not-yet-run datasets remain visible rather than disappearing from the run
 report.
 
-Columns are grouped from left to right in pipeline order: dataset identity and
+The paired `harmonisation_run_report.html` presents the same evidence in a
+browser. The CSV uses `Report /` columns for overview metrics and `Audit /`
+columns for the detailed sections. The HTML exposes all original CSV summary
+fields under **Run summary fields**.
+
+The original columns are grouped from left to right in pipeline order: dataset identity and
 status, initial input validation, build inference, study-wide decisions,
 chromosome harmonisation, population-frequency comparison, final VCF/QC, and
 output provenance. Each row includes:
@@ -253,55 +258,26 @@ expandable evidence for the underlying counts and settings. A processing status
 of `OK` means the required operation completed; it does not mean every variant
 passed every QC rule or that all warnings can be ignored.
 
-The dataset report has eight numbered sections:
+The standalone report follows the combined HTML report's section order:
+**Dataset outcome and outputs**, **Study preparation**, **Genome build and
+strand**, **Effect size**, **Standard error**, **P-value**, **INFO score**,
+**Allele frequency**, and **VCF quality control**. Each table describes the
+selected dataset. When recorded, the outcome includes build-specific VCF and
+index links and the findings that need attention. QC pass counts apply to the
+build that was assessed.
 
-| Section | What it explains |
-|---|---|
-| 1. Results at a glance | Processing outcome, main variant counts, and findings requiring attention. |
-| 2. Inputs and initial checks | Study identity, exact input column mappings, selected internal/external/fixed sources, and initial configuration/resource evidence. |
-| 3. Whole-study preparation | All eight dataset steps, including input cleaning, build and strand decisions, statistic-type interpretation, and chromosome preparation. |
-| 4. Chromosome harmonisation | All sixteen chromosome steps in execution order, with a compact chromosome overview and expandable evidence for each chromosome. |
-| 5. Chromosome completion and variant accounting | Completed/failed chromosomes, attempts, rejected and unprocessed rows, reconciliation, and rejection evidence. |
-| 6. Merging and final dataset QC | All five post-merge steps, build-specific VCF outputs, population-frequency comparison, cleanup, virtual QC rules, and final validation. |
-| 7. Input–VCF concordance | Optional matching and statistical agreement, separated into SNP, indel, and other-variant results when recorded. |
-| 8. Final interpretation and downloads | Follow-up actions, output files, effective configuration, resource paths, timing, and reproducibility evidence. |
+Dataset-specific detail sits beside the relevant section. Expand **Study and
+run** for timings and chromosome coverage, **Study-wide decisions** for the
+recorded interpretation, and **Strand and allele-frequency harmonisation** for
+orientation checks and disagreements. The P-value section includes stage counts
+and zero-P recovery. VCF QC includes output counts by build, reference-population
+similarity, rule-specific QC, and input–VCF concordance. Further detail covers
+export, liftover, and sample-size handling.
 
-Each step explains its purpose, inputs, recorded policy, action and outcome.
-The opening **Results at a glance** includes prominent cards for the inferred
-genome build, detected effect type, detected P-value type, and **Most similar
-reference population**, alongside variant-count cards. Detection is reported separately
-from the settings actually used in subsection 1.3; a supplied declaration is
-not relabelled as a detected result. Unavailable detection remains unrecorded.
-The end-to-end summary then provides ten linked subsections:
-
-1. **Study and run:** input identity, declared trait and recorded interpretation,
-   version, completion time, duration, chromosome coverage and resource checks.
-2. **Input validation:** rows read, each read-stage removal category, retained
-   SNPs and retained indels/other variants, with labelled denominators.
-3. **Study-wide decisions:** genome build and supporting testable markers,
-   inferred versus declared effect/P-value types, SE scale, frequency
-   interpretation and the transformations recorded for export.
-4. **Strand and allele frequency:** reference panel/population, consensus,
-   orientation counts, unmatched and ambiguous variants, study versus external
-   EAF, frequency comparisons, and retained versus rejected disagreements.
-5. **Sample size and statistics:** count sources and formula, missingness actions,
-   recorded sample-size ranges, supplied versus reconstructed BETA/SE/Z,
-   p-value clipping, consistency checks, and INFO provenance/corrections.
-6. **Export and liftover:** pre-VCF accounting and rejection reasons, adapter and
-   normalized counts, source/target builds, liftover failures, successful lifts
-   excluded by policy, and merge outcomes.
-7. **Reference-frequency QC:** agreement threshold, comparable/missing variants,
-   and a table for every recorded reference population showing correlation,
-   mean absolute AF difference, comparable variants and missing reference AF.
-   Correlations use their recorded eligible comparison set; missingness uses
-   all raw merged-VCF records. The selected-reference AF agreement check has
-   its own denominator.
-8. **Final VCF QC:** assessed build, all-record and SNP-specific pass/fail counts,
-   each active rule, and missingness/low-Neff diagnostics.
-9. **Input–VCF concordance:** matching and statistical agreement where recorded;
-   not-requested, failed, and missing evidence are not presented as passing.
-10. **Final takeaway:** unresolved decisions, cautions and links to outputs and
-    supporting evidence. Successful processing is not blanket scientific approval.
+Open **Detailed evidence by processing step** for input mappings, the full
+chromosome steps, scheduling and retries, row accounting, merge details,
+configuration, and provenance. This evidence also contains the SNP, indel,
+and other-variant concordance breakdown when available.
 
 These summaries reuse saved manifest, chromosome-stage and QC metrics. They do
 not scan raw summary statistics or VCFs again, rerun scientific tests, or alter

@@ -327,7 +327,7 @@ deleting the harmonized VCFs.
 ## Stage 7 — multi-dataset summary and final states
 
 After every dataset, PostGWAS atomically updates
-`run_metadata/harmonisation_run_summary.csv` in analysis order. A dataset ends
+`run_metadata/harmonisation_run_report.csv` in analysis order. A dataset ends
 as `OK`, `PARTIAL`, or `FAILED`; an interrupted dataset not reached remains
 `NOT_RUN`. `OK` requires all expected chromosomes, required merges, indexes,
 VCFs, rejection provenance and final validations to succeed. The run summary
@@ -435,7 +435,7 @@ canonical YAML and copied into the resolved run configuration and VCF header.
 | `vcf_processing.provenance.output_fields` | AF `FORMAT/AF`; INFO `FORMAT/SI`; effect `FORMAT/ES`; SE `FORMAT/SE`; Z `FORMAT/EZ`; P `FORMAT/LP`; N `FORMAT/NEF` | Must define exactly these seven semantic outputs with valid qualified fields. The complete unique `postgwas_*` header-name map is mandatory. |
 | `vcf_processing.concordance_fields` | CHROM, POS, ID, REF, ALT, ES, SE, EZ, AF and LP bcftools queries | Must define every listed field as a non-empty query. |
 | `vcf_processing.table_*` | tab delimiter; null inputs `['', '.']`; empty null output; `.tsv` temporary suffix; `1048576`-byte buffer | Delimiter is one character, null tokens are unique, suffix is non-empty and buffer is positive. |
-| `runtime.*` | dataset metadata under `{dataset_id}/run_metadata`; run CSV and combined HTML under `run_metadata/harmonisation_run_summary.csv` and `run_metadata/harmonisation_run_report.html`; resolved config, sample row, command and supplied-config snapshots | Every path is non-empty, relative, and cannot traverse above the output root. |
+| `runtime.*` | dataset metadata under `{dataset_id}/run_metadata`; run CSV and combined HTML under `run_metadata/harmonisation_run_report.csv` and `run_metadata/harmonisation_run_report.html`; resolved config, sample row, command and supplied-config snapshots | Every path is non-empty, relative, and cannot traverse above the output root. |
 | `output_layout.*` | Exact dataset, chromosome, rejection, QC, concordance, log, HTML-report and VCF patterns in the canonical YAML | The schema requires the complete output-name contract; values cannot be empty and specialized chromosome artifacts must retain their required placeholders/extensions. |
 
 </details>

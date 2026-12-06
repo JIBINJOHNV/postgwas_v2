@@ -48,6 +48,7 @@ from postgwas.modules.harmonisation.html_report import (
     write_dataset_report as write_dataset_html_report,
     write_run_report as write_run_html_report,
 )
+from postgwas.modules.harmonisation.run_report_evidence import summary_field_text
 from postgwas.core.pipeline_logging import write_log_record as _append_run_log
 from postgwas.modules.harmonisation.service import (
     ConfigError,
@@ -304,8 +305,8 @@ def _html_report_context(
 ) -> dict[str, Any]:
     """Reuse resolved inputs for presentation, including before analysis starts.
 
-    This context belongs to the HTML view only. It does not modify the engine
-    manifest, resolved policies, input mappings or the run-summary CSV schema.
+    The reports use this context without changing the engine manifest,
+    resolved policies or input mappings.
     """
     harmonisation = config.modules.harmonisation
     return {
@@ -1285,20 +1286,20 @@ def _run_summary_record(
 def _write_run_summary(
     path: Path,
     records: list[dict[str, Any]],
+    evidence: dict[str, dict[str, str]],
 ) -> None:
-    """Atomically write the required one-row-per-dataset run summary."""
+    """Write one row per dataset with the same evidence as the HTML report."""
+    fields = (*_RUN_SUMMARY_FIELDS, *dict.fromkeys(
+        field for details in evidence.values() for field in details
+    ))
     stream = io.StringIO(newline="")
-    writer = csv.DictWriter(stream, fieldnames=_RUN_SUMMARY_FIELDS)
+    writer = csv.DictWriter(stream, fieldnames=fields)
     writer.writeheader()
     for record in records:
+        summary = {field: summary_field_text(record.get(field)) for field in _RUN_SUMMARY_FIELDS}
         writer.writerow({
-            field: (
-                "true" if record.get(field) is True
-                else "false" if record.get(field) is False
-                else "" if record.get(field) is None
-                else record.get(field)
-            )
-            for field in _RUN_SUMMARY_FIELDS
+            **evidence.get(record["dataset_id"], {}),
+            **summary,
         })
     try:
         _write_text(path, stream.getvalue())
@@ -1316,8 +1317,9 @@ def _write_html_reports(
     manifests: dict[str, dict[str, Any]],
     dataset_paths: dict[str, Path],
     changed_dataset: str | None = None,
+    csv_path: Path | None = None,
 ) -> None:
-    """Write HTML views of existing records without rereading scientific data."""
+    """Write the run report pair and dataset HTML from the same saved evidence."""
     dataset_ids = (
         [changed_dataset]
         if changed_dataset is not None
@@ -1336,17 +1338,22 @@ def _write_html_reports(
                 "Cannot write the required dataset harmonisation HTML report "
                 "%s: %s" % (path, exc)
             ) from exc
+    csv_evidence = {} if csv_path is not None else None
     try:
         write_run_html_report(
             run_path,
             list(records.values()),
             manifests,
+            summary_fields=_RUN_SUMMARY_FIELDS,
+            csv_evidence=csv_evidence,
         )
     except (OSError, TypeError, ValueError) as exc:
         raise HtmlReportError(
             "Cannot write the required combined harmonisation HTML report %s: %s"
             % (run_path, exc)
         ) from exc
+    if csv_path is not None and csv_evidence is not None:
+        _write_run_summary(csv_path, list(records.values()), csv_evidence)
 
 
 def _run_summary_block(
@@ -1450,10 +1457,10 @@ def _write_preflight_failure_run_summary(
                 "Cannot write the required harmonisation screen report %s: %s"
                 % (report_paths[row.dataset_id], exc)
             ) from exc
-    _write_run_summary(path, records)
     record_map = {record["dataset_id"]: record for record in records}
     _write_html_reports(
         run_path=run_html_path,
+        csv_path=path,
         records=record_map,
         manifests={
             row.dataset_id: {
@@ -1793,9 +1800,9 @@ def _run_validated_rows(
     order.update({key: value["row"] for key, value in preflight_failures.items() if value.get("row") is not None})
     run_summary_records = dict(sorted(run_summary_records.items(), key=lambda item: order.get(item[0], len(order))))
     screen_router.select(None)
-    _write_run_summary(run_summary_path, list(run_summary_records.values()))
     _write_html_reports(
         run_path=run_html_report_path,
+        csv_path=run_summary_path,
         records=run_summary_records,
         manifests=run_summary_manifests,
         dataset_paths=html_report_paths,
@@ -1850,9 +1857,9 @@ def _run_validated_rows(
             **manifest_document,
             "report_context": report_context,
         }
-        _write_run_summary(run_summary_path, list(run_summary_records.values()))
         _write_html_reports(
             run_path=run_html_report_path,
+            csv_path=run_summary_path,
             records=run_summary_records,
             manifests=run_summary_manifests,
             dataset_paths=html_report_paths,
@@ -1868,9 +1875,9 @@ def _run_validated_rows(
         gc.collect()
         screen_router.select(row.dataset_id)
         run_summary_records[row.dataset_id]["status"] = "RUNNING"
-        _write_run_summary(run_summary_path, list(run_summary_records.values()))
         _write_html_reports(
             run_path=run_html_report_path,
+            csv_path=run_summary_path,
             records=run_summary_records,
             manifests=run_summary_manifests,
             dataset_paths=html_report_paths,

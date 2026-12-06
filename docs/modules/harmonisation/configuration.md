@@ -1146,8 +1146,11 @@ Clipping provenance and the configured clipped-SE validation remain in force.
 
 Every run writes `run_metadata/postgwas.log` and `resolved_config.yaml` at the
 output root. It also writes the configured `runtime.run_summary_file` (packaged
-default `harmonisation_run_summary.csv`) with one row per selected dataset.
-Its columns follow pipeline order. This run-level CSV records final status,
+default `harmonisation_run_report.csv`) alongside `harmonisation_run_report.html`.
+The CSV has one row per selected dataset. Its original summary columns follow
+pipeline order, followed by `Report /` columns for the HTML overview metrics and
+`Audit /` columns for detailed sections. The HTML includes the original CSV
+fields under **Run summary fields**. This run-level summary records final status,
 failure reason, recorded failure stage and dataset log path;
 input-QC-ready SNP and indel/other counts and `excluded_chromosome_variants`;
 resolved and detected build/effect/P

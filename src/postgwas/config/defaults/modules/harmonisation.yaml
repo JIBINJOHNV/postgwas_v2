@@ -696,7 +696,7 @@ module:
     metadata_directory: '{dataset_id}/run_metadata'
     top_metadata_directory: run_metadata
     resolved_config_file: resolved_config.yaml
-    run_summary_file: harmonisation_run_summary.csv
+    run_summary_file: harmonisation_run_report.csv
     preflight_report_file: harmonisation_preflight.csv
     run_html_report: harmonisation_run_report.html
     sample_sheet_row_file: sample_sheet_row.json

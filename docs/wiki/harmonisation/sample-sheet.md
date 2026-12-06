@@ -141,7 +141,7 @@ Pass an edited YAML file with `--run-config harmonisation.yaml` when you need ov
 
 ## 4. Check the result and fix problems
 
-Open `results/harmonisation/run_metadata/harmonisation_run_report.html` or `harmonisation_run_summary.csv` in the same folder. Check that the dataset you want has status `OK` before choosing a build-specific VCF. See [Outputs and QC](outputs-and-qc.md) for how to interpret that VCF and the reports.
+Open `results/harmonisation/run_metadata/harmonisation_run_report.html` or `harmonisation_run_report.csv` in the same folder. Check that the dataset you want has status `OK` before choosing a build-specific VCF. See [Outputs and QC](outputs-and-qc.md) for how to interpret that VCF and the reports.
 
 | What you see | What to check |
 | --- | --- |

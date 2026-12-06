@@ -27,6 +27,7 @@ from postgwas.modules.harmonisation.qc_reporting import (
 from postgwas.modules.harmonisation.report_steps import (
     chromosome_steps, dataset_steps, post_merge_steps, summarise_chromosome_evidence,
 )
+from postgwas.modules.harmonisation.run_report_evidence import run_report_evidence, summary_field_text
 from postgwas.modules.harmonisation.strand import RESOLVED_STRAND_ACTIONS
 from postgwas.modules.harmonisation.study_z_p_qc import (
     STUDY_Z_P_SECTION, study_z_p_band_label, study_z_p_test_summary,
@@ -380,12 +381,12 @@ def _vcf_section(record: Mapping[str, Any], manifest: Mapping[str, Any]) -> str:
         ("QC definition", assessment.get("definition")),
     )
     return _section(
-        "VCF content and virtual QC",
+        "VCF content and QC",
         _key_value_table(
             rows,
             percent_labels={"SNP pass percentage", "SNP fail percentage"},
         ),
-        subtitle="Virtual QC only: the merged VCF remains unfiltered; no filtered VCF is created. Rule failures can overlap and must not be added together. Counts refer only to the build shown here.",
+        subtitle="The merged VCF retains all its records. QC counts show how many meet the rules for the build shown here. A record can fail more than one rule.",
     )
 
 
@@ -742,7 +743,7 @@ def _qc_rules_section(manifest: Mapping[str, Any]) -> str:
         + _mapping_details("Inactive rules", {"Rules": assessment.get("inactive_rules") or []})
         + _mapping_details("Full recorded raw and QC-passed statistics", {
             "Raw merged VCF": assessment.get("raw") or {},
-            "Virtual QC-passed subset": assessment.get("qc_passed") or {},
+            "Records passing QC": assessment.get("qc_passed") or {},
         }), subtitle="Failures can overlap. Rule-specific percentages use all raw VCF records, not the QC-passed subset. Missing-value actions are shown in each recorded criterion.")
 
 
@@ -1190,7 +1191,7 @@ def _overview_final_qc(record: Mapping, manifest: Mapping) -> list[tuple[str, st
     ])
     rules = [(rule.get("label"), _ratio(rule.get("failed_raw"), record.get("final_vcf_variants"), "assessed VCF records"), rule.get("criterion")) for rule in detail.get("rules") or []]
     qc += _data_table(("Active rule", "Failing records", "Criterion"), rules) if rules else '<p class="section-note">Individual QC-rule outcomes not recorded.</p>'
-    qc += '<p class="important-note"><strong>Virtual QC leaves the merged VCF unfiltered.</strong> It assesses a subset; it does not create a QC-filtered VCF. Failures of different rules may overlap. Low-Neff and upper-tail findings are diagnostics unless an active rule explicitly excludes them. No target-build QC pass is implied by a source-build assessment.</p>'
+    qc += '<p class="important-note"><strong>The merged VCF retains all its records.</strong> QC counts apply to the assessed build. A record can fail more than one rule. Low-Neff and upper-tail findings are diagnostics unless an active rule excludes them.</p>'
     return [("Reference-frequency QC", frequencies, 6), ("Final VCF QC", qc, 6)]
 
 
@@ -1212,8 +1213,8 @@ def _results_overview(record: Mapping, manifest: Mapping, report_path: str | Pat
         ("Input variants", record.get("input_variants"), "number"),
         ("Pre-VCF rejected", record.get("rejected_variants"), "number"),
         ("VCF — " + _text(manifest.get("qc_genome_build") or record.get("genome_build")), record.get("final_vcf_variants"), "number"),
-        ("Virtual QC passed", record.get("qc_passed_variants"), "number"),
-        ("Virtual QC failed", (manifest.get("qc_assessment") or {}).get("excluded"), "number"),
+        ("Variants passing QC", record.get("qc_passed_variants"), "number"),
+        ("Variants failing QC", (manifest.get("qc_assessment") or {}).get("excluded"), "number"),
     ))
     cards += _metric_cards((
         ("Inferred genome build", record.get("genome_build_detected"), "text"),
@@ -1237,6 +1238,7 @@ def _dataset_article(
     *,
     heading_level: int,
     include_report_link: bool,
+    include_overview: bool = True,
     report_path: str | Path | None = None,
 ) -> str:
     dataset_id = record.get("dataset_id") or manifest.get("sample_id") or "Dataset"
@@ -1246,7 +1248,7 @@ def _dataset_article(
         report_link = '<a class="button" href="%s">Open dataset-only report</a>' % escape(
             _href(record.get("html_report"), report_path) or "#", quote=True,
         )
-    contents = [("Results at a glance", _results_overview(record, manifest, report_path))]
+    contents = [("Results at a glance", _results_overview(record, manifest, report_path))] if include_overview else []
     contents.extend(_workflow_sections(record, manifest, report_path))
     prefix = "dataset-" + _safe_id(dataset_id)
     navigation = '<nav class="section-nav" aria-label="Report sections"><ol>%s</ol></nav>' % "".join(
@@ -1342,7 +1344,13 @@ def render_dataset_report(
     *, report_path: str | Path | None = None,
 ) -> str:
     """Render one complete dataset report from already-persisted evidence."""
-    dataset_id = record.get("dataset_id") or manifest.get("sample_id") or "Dataset"
+    dataset_id = str(record.get("dataset_id") or manifest.get("sample_id") or "Dataset")
+    record = {**record, "dataset_id": dataset_id, "status": record.get("status") or manifest.get("status")}
+    report_path = report_path or record.get("html_report")
+    primary = _run_primary_sections(
+        [record], {dataset_id: manifest},
+        supplements=_dataset_report_supplements(record, manifest, report_path),
+    )
     header = (
         '<header class="page-header"><p class="eyebrow">PostGWAS</p>'
         '<h1>%s</h1><p class="lede">Harmonisation input, scientific decisions, '
@@ -1352,11 +1360,47 @@ def render_dataset_report(
     return _document(
         "%s — PostGWAS harmonisation report" % dataset_id,
         header,
-        _dataset_article(
+        primary + '<details class="overview"><summary>Detailed evidence by processing step</summary>'
+        + _dataset_article(
             record, manifest, heading_level=2, include_report_link=False,
-            report_path=report_path or record.get("html_report"),
-        ),
+            include_overview=False, report_path=report_path,
+        ) + '</details>',
     )
+
+
+def _dataset_report_supplements(record, manifest, report_path):
+    """Place dataset-only evidence beside its matching run report section."""
+    def details(title, body):
+        return f'<details><summary>{escape(title)}</summary>{body}</details>'
+
+    evidence = summarise_chromosome_evidence(manifest)
+    supplements = {"outcome": _attention(record, manifest, report_path)}
+    downloads = []
+    merged = manifest.get("merged_vcfs") or {}
+    for build in ("GRCh37", "GRCh38"):
+        if path := merged.get(build.lower()) or merged.get(build):
+            downloads.extend(((f"{build} VCF", path), (f"{build} VCF index", f"{path}.tbi")))
+    if downloads:
+        supplements["outcome"] += '<h3>VCF downloads</h3>' + _output_links(downloads, report_path)
+
+    for title, body, _ in _overview_inputs(record, manifest):
+        supplements["prepare"] = supplements.get("prepare", "") + details(title, body)
+    alignment = _overview_alignment(record, manifest, evidence)
+    sections = {
+        "Study-wide decisions": "build",
+        STUDY_Z_P_SECTION: "pvalue",
+        "Strand and allele-frequency harmonisation": "af",
+    }
+    for title, body, _ in alignment:
+        if section := sections.get(title):
+            supplements[section] = details(title, body)
+    supplements["se"] = details(
+        "Sample size and statistical handling", _overview_statistics(record, manifest, evidence),
+    )
+    supplements["vcf-qc"] = details(
+        "Export, VCF creation, and liftover", _overview_export(record, manifest, evidence),
+    ) + "".join(details(title, body) for title, body, _ in _overview_final_qc(record, manifest))
+    return supplements
 
 
 def _run_matrix(columns, rows):
@@ -1408,7 +1452,7 @@ def _pvalue_stage_tables(columns):
     return body
 
 
-def _run_primary_sections(records, manifests):
+def _run_primary_sections(records, manifests, *, supplements=None):
     columns = [(record, manifests.get(str(record.get("dataset_id"))) or {}) for record in records]
     evidence = {id(record): summarise_chromosome_evidence(manifest) for record, manifest in columns}
 
@@ -1637,7 +1681,7 @@ def _run_primary_sections(records, manifests):
         ("info", "INFO score", _run_matrix(columns, info)),
         ("af", "Allele frequency", _run_matrix(columns, af) + alignment_table),
     ]
-    return _run_vcf_sections(columns, sections, outcome, build)
+    return _run_vcf_sections(columns, sections, outcome, build, supplements or {})
 
 
 def _run_range(values, low, high):
@@ -1646,7 +1690,7 @@ def _run_range(values, low, high):
     return None
 
 
-def _run_vcf_sections(columns, sections, outcome, build_rows):
+def _run_vcf_sections(columns, sections, outcome, build_rows, supplements):
     assessments = {
         id(record): (manifest.get("report_context") or {}).get("qc_assessment") or {}
         for record, manifest in columns
@@ -1834,8 +1878,11 @@ def _run_vcf_sections(columns, sections, outcome, build_rows):
         ])
         + "<h3>Input–VCF concordance</h3>" + _run_matrix(columns, concordance_rows)))
     heading_links = "".join(f'<a href="#{anchor}">{escape(title)}</a>' for anchor, title, _ in sections)
-    body = "".join(f'<section class="overview run-matrix" style="--datasets:{len(columns)}" id="{anchor}"><h2>{escape(title)}</h2>{markup}</section>'
-                   for anchor, title, markup in sections)
+    body = "".join(
+        f'<section class="overview run-matrix" style="--datasets:{len(columns)}" id="{anchor}">'
+        f'<h2>{escape(title)}</h2>{markup}{supplements.get(anchor, "")}</section>'
+        for anchor, title, markup in sections
+    )
     return f'<nav class="run-primary-nav" aria-label="Run report sections">{heading_links}</nav>{body}'
 
 
@@ -1843,6 +1890,8 @@ def render_run_report(
     records: Sequence[Mapping[str, Any]],
     manifests: Mapping[str, Mapping[str, Any]],
     *, report_path: str | Path | None = None,
+    summary_fields: Sequence[str] = (),
+    csv_evidence: dict[str, dict[str, str]] | None = None,
 ) -> str:
     """Render one multi-dataset report containing every selected dataset."""
     primary = _run_primary_sections(records, manifests)
@@ -1851,18 +1900,30 @@ def render_run_report(
         % (_safe_id(record.get("dataset_id")), escape(str(record.get("dataset_id"))))
         for record in records
     )
+    dataset_articles = {
+        str(record.get("dataset_id")): _dataset_article(
+            record, manifests.get(str(record.get("dataset_id"))) or {},
+            heading_level=2, include_report_link=True, report_path=report_path,
+        )
+        for record in records
+    }
+    if csv_evidence is not None:
+        csv_evidence.update(run_report_evidence(primary, dataset_articles))
     articles = "".join(
         '<details class="dataset-group" data-search="%s"><summary>%s · %s</summary>%s</details>' % (
             escape(str(record.get("dataset_id")) + " " + _status(record.get("status")), quote=True),
-            escape(str(record.get("dataset_id"))), _status_badge(record.get("status")), _dataset_article(
-            record,
-            manifests.get(str(record.get("dataset_id"))) or {},
-            heading_level=2,
-            include_report_link=True,
-            report_path=report_path,
-        ))
+            escape(str(record.get("dataset_id"))), _status_badge(record.get("status")),
+            dataset_articles[str(record.get("dataset_id"))],
+        )
         for record in records
     )
+    summary_table = ""
+    if summary_fields:
+        summary_table = ('<details class="overview"><summary>Run summary fields</summary>'
+                         + _run_matrix([(record, {}) for record in records], [
+                             (field, lambda record, _, key=field: summary_field_text(record.get(key)))
+                             for field in summary_fields
+                         ]) + '</details>')
     header = (
         '<header class="page-header"><p class="eyebrow">PostGWAS</p>'
         '<h1>Harmonisation run report</h1><p class="lede">%d selected dataset%s '
@@ -1873,7 +1934,7 @@ def render_run_report(
     return _document(
         "PostGWAS harmonisation run report",
         header,
-        primary + '<details class="overview"><summary>Dataset audit details</summary>'
+        primary + summary_table + '<details class="overview"><summary>Dataset audit details</summary>'
         + navigation + articles + '</details>' + '''<script type="text/javascript">
 const search = document.getElementById('dataset-search');
 search.addEventListener('input', () => {
@@ -1903,9 +1964,13 @@ def write_run_report(
     path: str | Path,
     records: Sequence[Mapping[str, Any]],
     manifests: Mapping[str, Mapping[str, Any]],
+    *, summary_fields: Sequence[str] = (),
+    csv_evidence: dict[str, dict[str, str]] | None = None,
 ) -> Path:
     """Atomically write the combined HTML report in sample-sheet order."""
-    return write_html_report(render_run_report(records, manifests, report_path=path), path)
+    return write_html_report(render_run_report(
+        records, manifests, report_path=path, summary_fields=summary_fields, csv_evidence=csv_evidence,
+    ), path)
 
 
 __all__ = [

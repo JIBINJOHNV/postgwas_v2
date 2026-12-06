@@ -40,7 +40,7 @@ def test_preparation_failure_is_not_retried_and_next_sample_runs(tmp_path, monke
     with pytest.raises(PipelineError, match='batch is incomplete'):
         cli._run_validated_rows(Namespace(), config, rows)
     assert calls == [('bad', True), ('good', True), ('good', False)]
-    with (tmp_path/'out/run_metadata/harmonisation_run_summary.csv').open() as handle:
+    with (tmp_path/'out/run_metadata/harmonisation_run_report.csv').open() as handle:
         results = {r['dataset_id']: r for r in csv.DictReader(handle)}
     assert results['bad']['status'] == 'FAILED'
     assert results['bad']['failure_stage'] == 'dataset preparation'
@@ -68,7 +68,7 @@ def test_invalid_sample_sheet_row_does_not_block_valid_sample(tmp_path, monkeypa
     with pytest.raises(PipelineError):
         cli.run_harmonisation(Namespace(sample_sheet=sheet),configuration=config,resolved_executables={})
     assert calls == ['good','good']
-    with (tmp_path/'out/run_metadata/harmonisation_run_summary.csv').open() as handle:
+    with (tmp_path/'out/run_metadata/harmonisation_run_report.csv').open() as handle:
         results={r['dataset_id']:r for r in csv.DictReader(handle)}
     assert results['bad']['status']=='PREFLIGHT_FAILED'
     assert results['good']['status']=='OK'

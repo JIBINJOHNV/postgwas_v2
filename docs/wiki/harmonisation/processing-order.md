@@ -69,7 +69,7 @@ Read it in three passes if you are new to the command:
 | A field-completeness table | post-parse missingness, configured recovery, and post-recovery final-gate evidence |
 | QC reports, an EAF/MAF audit, and a population-frequency comparison | evidence that the file is fit to analyse |
 | A run manifest, resolved configuration, command, and logs | reproducibility |
-| One row per dataset in `harmonisation_run_summary.csv` | status of every dataset in the run |
+| One row per dataset in `harmonisation_run_report.csv` | status of every dataset in the run |
 
 A single command drives all of it:
 
@@ -1181,7 +1181,7 @@ The same comparison can be run later against an existing merged VCF with
 
 After each dataset finishes, fails, or is interrupted, PostGWAS updates that
 dataset's row in
-`<output>/run_metadata/harmonisation_run_summary.csv`. Its columns follow the
+`<output>/run_metadata/harmonisation_run_report.csv`. Its columns follow the
 analysis order: dataset identity/status, initial input and ready-row SNP versus
 indel/other counts, build inference, study-wide decisions, chromosome evidence,
 dataset-wide parsed/rejected/exported/unprocessed accounting, population
