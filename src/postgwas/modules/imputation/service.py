@@ -21,11 +21,18 @@ from postgwas.core.required_arguments import (
     RequiredArgument,
     require_resolved_arguments,
 )
+from postgwas.core.reference_resources import contained_resource_path, validate_table_header
 from postgwas.modules.harmonisation.cli import (
     harmonisation_executable_requirements,
     run_harmonisation,
 )
 from postgwas.modules.harmonisation.vcf_processing import require_binaries
+from postgwas.modules.harmonisation.policies import load_policies
+from postgwas.modules.harmonisation.resource_preflight import (
+    preflight_resource_identities,
+    validate_harmonisation_resource_maps,
+)
+from postgwas.modules.imputation.allele_frequency import SignedFrequencyReference
 from postgwas.modules.imputation.engines.pred_ld.pred_ld_runner import (
     pred_ld_script_path,
     process_pred_ld_results_all_parallel,
@@ -45,6 +52,7 @@ class PredLDPipelineResources:
     harmonisation_executables: Mapping[str, str]
     resource_root: Path
     file_identities: tuple[PreflightFileIdentity, ...]
+    signed_frequency_reference: SignedFrequencyReference | None = None
 
 
 def resolve_imputation_configuration(args):
@@ -111,6 +119,65 @@ def _require_imputation_arguments(
     require_resolved_arguments(requirements)
 
 
+def _validate_signed_frequency_reference(configuration, resource_root, reference_root, bcftools):
+    module = configuration.modules.imputation
+    pred_ld = module.engines.pred_ld
+    harmonisation = configuration.modules.harmonisation
+    qc = configuration.modules.qc_summary
+    population = module.population.value
+    comparison = harmonisation.comparison_af
+    if population != comparison.column or comparison.column != qc.reference_af_column:
+        raise ValueError(
+            "Signed-LD AF requires --population, modules.harmonisation.comparison_af.column, "
+            "and modules.qc_summary.reference_af_column to identify the same population."
+        )
+    if harmonisation.eaf_replacement_file is not None:
+        raise ValueError(
+            "Signed-LD AF is incompatible with modules.harmonisation.eaf_replacement_file. "
+            "Use the computed study-donor AF for the harmonisation handoff."
+        )
+    build = module.genome_build.value
+    paths = {}
+    layout = pred_ld.reference_subdirectory_template.format(mode=pred_ld.mode, population=population)
+    for chromosome in configuration.modules.formatting.chromosomes:
+        for kind, columns in (
+            ("LD", ("SNP1", "SNP2", "Uniq_ID_1", "Uniq_ID_2", "R2", "Dprime", "+/-corr")),
+            ("info_annotation", ("Position", "rsID", "MAF", "REF", "ALT")),
+        ):
+            filename = pred_ld.reference_file_template.format(
+                population=population, chromosome=chromosome, kind=kind,
+            )
+            validate_table_header(
+                reference_root / layout / filename, delimiter=",",
+                required_columns=columns,
+                label=f"Signed-LD TOP-LD {kind} on chromosome {chromosome}",
+            )
+        relative = harmonisation.resource_layout.comparison_af.format(
+            build=build, source=comparison.source, chromosome=chromosome,
+        )
+        paths[chromosome] = contained_resource_path(
+            resource_root, relative, label="comparison AF VCF", root_label="PostGWAS resource directory",
+        )
+    vcf_config = harmonisation.vcf_processing.model_dump()
+    vcf_config["external_frequency_columns"] = [f"INFO/{comparison.column}"]
+    validation = validate_harmonisation_resource_maps(
+        {chromosome: {"default_comparison_af_file": str(path)} for chromosome, path in paths.items()},
+        grch_version=build, bcftools=bcftools, vcf_config=vcf_config,
+        default_eaf_colmap={}, external_eaf_colmap={}, external_info_colmap={},
+        policies=load_policies(harmonisation.policies), require_default_eaf=False,
+        resource_keys=("default_comparison_af_file",), validate_frequency_semantics=False,
+    )
+    if set(validation["chromosomes"]) != set(paths):
+        raise ValueError("Signed-LD AF requires a validated comparison reference for every selected chromosome.")
+    reference = SignedFrequencyReference(
+        paths=paths, column=comparison.column, maximum_difference=qc.rules.maximum_af_difference,
+        bcftools=bcftools, source=comparison.source, genome_build=build,
+        handoff_file=module.allele_frequency.signed_ld_handoff_file,
+        handoff_af_column=module.allele_frequency.signed_ld_handoff_af_column,
+    )
+    return reference, preflight_resource_identities(validation)
+
+
 def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
     """Validate exact PRED-LD files and downstream harmonisation executables."""
     module = configuration.modules.imputation
@@ -151,6 +218,11 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
         for value in executables.values()
         if Path(value).expanduser().is_file()
     )
+    signed_reference, signed_identities = None, ()
+    if module.allele_frequency.method == "signed_ld_donor_mean":
+        signed_reference, signed_identities = _validate_signed_frequency_reference(
+            configuration, resource_root, reference_directory, executables["bcftools"],
+        )
     return PredLDPipelineResources(
         configuration=configuration,
         reference_directory=reference_directory,
@@ -158,10 +230,11 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
         pred_ld_script=script,
         harmonisation_executables=executables,
         resource_root=resource_root,
-        file_identities=capture_preflight_file_identities(
+        file_identities=signed_identities + capture_preflight_file_identities(
             resource_files,
             label="PRED-LD resource",
         ),
+        signed_frequency_reference=signed_reference,
     )
 
 
@@ -277,6 +350,7 @@ def run_sumstat_imputation_direct(
         worker_poll_seconds=pred_ld.worker_poll_seconds,
         large_chromosomes=pred_ld.large_chromosomes,
         preferred_chromosome_order=pred_ld.preferred_chromosome_order,
+        retain_ld_endpoints=resources.signed_frequency_reference is not None,
     )
     imputed_dataset_id = dataset_id + pred_ld.imputed_dataset_suffix
     _, _, sample_sheet_path = process_pred_ld_results_all_parallel(
@@ -286,6 +360,7 @@ def run_sumstat_imputation_direct(
         harmonised_dataset_id=imputed_dataset_id,
         corr_method=pred_ld.correlation_method,
         threads=configuration.execution.threads,
+        signed_frequency_reference=resources.signed_frequency_reference,
     )
 
     harmonised_output = (

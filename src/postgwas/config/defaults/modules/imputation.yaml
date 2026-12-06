@@ -8,6 +8,10 @@ ld_reference_directory: null
 genome_build: null
 population: EUR
 post_harmonisation_directory: imputed_harmonised
+allele_frequency:
+  method: donor_mean
+  signed_ld_handoff_file: '{dataset_id}_PREDLD_signed_ld_handoff.tsv.gz'
+  signed_ld_handoff_af_column: signed_ld_estimated_or_observed_alt_af
 engines:
   pred_ld:
     minimum_r2: 0.8

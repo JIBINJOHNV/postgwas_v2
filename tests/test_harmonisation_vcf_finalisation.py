@@ -8,6 +8,7 @@ import pytest
 
 from postgwas.config import load_configuration
 from postgwas.core import vcf as vcf_io
+from postgwas.core.input_validation import InputValidationSession
 from postgwas.modules.harmonisation import vcf_finalisation
 from postgwas.modules.harmonisation.vcf_processing import _render_provenance_headers
 from postgwas.modules.qc_summary.service import run_qc_assessment
@@ -103,7 +104,13 @@ def test_finalise_two_builds_with_native_bcftools(tmp_path, monkeypatch, fail_in
         return validate(paths, contract, operation, **kwargs)
 
     monkeypatch.setattr(vcf_io, "validate_once", validate_existing_inputs)
-    final = vcf_finalisation.finalise_vcf_headers(**arguments)
+    with InputValidationSession():
+        original_header = vcf_io.read_vcf_header(paths["GRCh37"], "bcftools")
+        final = vcf_finalisation.finalise_vcf_headers(**arguments)
+        published_header = vcf_io.read_vcf_header(paths["GRCh37"], "bcftools")
+        assert "##postgwas_vcf_records_grch37=" not in original_header
+        assert '##postgwas_vcf_records_grch37="2"' in published_header
+        assert vcf_io.count_indexed_vcf_records(paths["GRCh37"], "bcftools") == 2
     assert final == {
         "GRCh37": {"records": 2, "snvs": 2, "chromosomes": 1, "indels": 0, "other": 0},
         "GRCh38": {"records": 1, "snvs": 0, "chromosomes": 1, "indels": 1, "other": 0},

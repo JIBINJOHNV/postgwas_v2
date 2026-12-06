@@ -7,6 +7,10 @@ from tempfile import TemporaryDirectory
 import polars as pl
 
 from postgwas.core.dataframes import collect_streaming
+from postgwas.core.input_validation import (
+    capture_preflight_file_identities,
+    publish_replacement_outputs,
+)
 from postgwas.core.io.artifacts import publish_artifact_set
 from postgwas.core.processes import run_checked_command
 from postgwas.core.variant_qc import length_changing_variant, single_base_variant
@@ -109,6 +113,10 @@ def finalise_vcf_headers(
     """Validate both staged VCFs and indexes before replacing any output."""
     paths = {build: Path(path) for build, path in paths.items()}
     source = paths[input_build]
+    previous = capture_preflight_file_identities(
+        (artifact for path in paths.values() for artifact in (path, Path(f"{path}.tbi"))),
+        label="VCF awaiting final publication",
+    )
     settings = vcf_config["final_summary"]
     provenance_names = set(vcf_config["provenance"]["headers"].values())
     counts = {}
@@ -202,5 +210,6 @@ def finalise_vcf_headers(
             ):
                 raise ValueError(f"Staged {build} VCF failed header or record count validation.")
             pairs.extend([(staged, path), (staged_index, index)])
-        publish_artifact_set(pairs)
+        with publish_replacement_outputs(previous):
+            publish_artifact_set(pairs)
     return counts

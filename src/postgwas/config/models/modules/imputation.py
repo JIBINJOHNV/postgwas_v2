@@ -137,6 +137,23 @@ class ImputationEnginesConfig(StrictModel):
     pred_ld: PredLDConfig
 
 
+class ImputationAlleleFrequencyConfig(StrictModel):
+    method: Literal["donor_mean", "signed_ld_donor_mean"]
+    signed_ld_handoff_file: str
+    signed_ld_handoff_af_column: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+
+    @field_validator("signed_ld_handoff_file")
+    @classmethod
+    def safe_handoff_filename(cls, value: str) -> str:
+        PredLDConfig._validate_template(
+            value, allowed={"dataset_id"}, required={"dataset_id"},
+            label="signed_ld_handoff_file", allow_directories=False,
+        )
+        if not value.endswith(".tsv.gz"):
+            raise ValueError("signed_ld_handoff_file must end in .tsv.gz")
+        return value
+
+
 class ImputationConfig(ModuleConfig):
     engine: Literal["pred_ld"]
     input_directory: Path | None = None
@@ -144,6 +161,7 @@ class ImputationConfig(ModuleConfig):
     genome_build: GenomeBuild | None = None
     population: Population
     post_harmonisation_directory: str
+    allele_frequency: ImputationAlleleFrequencyConfig
     engines: ImputationEnginesConfig
 
     @field_validator("post_harmonisation_directory")

@@ -508,7 +508,8 @@ def TOP_LD_info(rs_list, chrom, population, maf_threshold, R2_threshold, imp_snp
 
     ####
     # Load LD DataFrame
-    ld_df = dd.read_csv(ld_file, blocksize=None, usecols=['SNP1', 'SNP2', 'R2', '+/-corr', 'Dprime'])
+    endpoints = ['Uniq_ID_1', 'Uniq_ID_2'] if getattr(builtins, 'RETAIN_LD_ENDPOINTS', False) else []
+    ld_df = dd.read_csv(ld_file, blocksize=None, usecols=['SNP1', 'SNP2', 'R2', '+/-corr', 'Dprime', *endpoints])
     ld_df = ld_df[ld_df['R2'] >= R2_threshold]
 
     # Merge operations
@@ -521,7 +522,7 @@ def TOP_LD_info(rs_list, chrom, population, maf_threshold, R2_threshold, imp_snp
 
     # Select and rename desired columns
     final_df = merged_df[
-        ['SNP1', 'SNP2', 'R2', '+/-corr', 'Dprime', 'rsID1', 'rsID2', 'MAF1', 'MAF2', 'REF1', 'ALT1', 'REF2', 'ALT2']]
+        ['SNP1', 'SNP2', 'R2', '+/-corr', 'Dprime', 'rsID1', 'rsID2', 'MAF1', 'MAF2', 'REF1', 'ALT1', 'REF2', 'ALT2', *endpoints]]
     final_df = final_df.rename(columns={'SNP1': 'pos1', 'SNP2': 'pos2'})
 
     if imp_snp_list:

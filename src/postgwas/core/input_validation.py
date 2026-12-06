@@ -355,6 +355,30 @@ def current_validation_recorder() -> InputValidationSession | None:
 
 
 @contextmanager
+def publish_replacement_outputs(
+    previous: Iterable[PreflightFileIdentity],
+) -> Iterator[None]:
+    """Retire pre-publication evidence for verified, explicitly replaced outputs."""
+    previous = tuple(previous)
+    require_unchanged_preflight_files(previous, label="Output awaiting publication")
+    session = current_validation_recorder()
+    if session is not None:
+        for identity in previous:
+            recorded = session._identities.get(identity.path)
+            if recorded is not None and recorded != identity:
+                raise RuntimeError(f"Output changed before publication: {identity.path}")
+    yield
+    if session is not None:
+        replaced = {identity.path for identity in previous}
+        for path in replaced:
+            session._identities.pop(path, None)
+        session._cache = {
+            key: evidence for key, evidence in session._cache.items()
+            if all(identity.path not in replaced for identity in evidence.dependencies)
+        }
+
+
+@contextmanager
 def validation_scope(module: str) -> Iterator[None]:
     """Attribute recorded checks without changing a consumer's validation policy."""
     session = _RECORDER.get()

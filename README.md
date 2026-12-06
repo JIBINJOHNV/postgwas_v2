@@ -132,7 +132,7 @@ Click an analysis or tool to open its guide for input requirements, commands, an
 
 | Module | What it does |
 | --- | --- |
-| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses **PRED-LD** and a compatible linkage disequilibrium (LD) reference to infer missing GWAS summary statistics, then re-harmonises the imputed results. |
+| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses **PRED-LD** to infer missing GWAS summary statistics from LD-linked variants. Supports optional LD-aligned estimates of ALT allele frequency and re-harmonises the results. |
 | [Quality-control summary](docs/wiki/modules/qc-summary.md) | Check an indexed, harmonised GWAS-VCF in the pipeline. See how many variants fail each rule and how many pass all rules. |
 | [Variant filtering](docs/wiki/modules/filtering.md) | Applies the selected variant-level rules, such as minor allele frequency and imputation quality, and writes a new indexed GWAS-VCF containing the passing variants. |
 | [Manhattan plot visualization](docs/wiki/modules/manhattan.md) | Plots GWAS association strength across chromosomes and saves the figure as PNG or PDF. |
@@ -187,6 +187,49 @@ Click an analysis or tool to open its guide for input requirements, commands, an
 ### Start from harmonised GWAS summary statistics
 
 If you already have an indexed PostGWAS-harmonised GWAS-VCF, choose an [analysis module](#downstream-analyses) and follow the [pipeline guide](docs/wiki/core/pipeline-workflow.md#how-the-execution-order-is-decided). If you have the files required by a particular tool, see [running modules independently](docs/wiki/core/running-modules-independently.md).
+
+### Impute missing summary statistics
+
+PRED-LD uses observed variants linked by LD to infer missing associations.
+The default donor-frequency method is `donor_mean`. To opt into alignment by
+LD sign, save this configuration as `imputation.yaml`.
+
+```yaml
+run:
+  dataset_id: Study
+  output_directory: results/imputation
+resources:
+  root: reference/harmonisation
+modules:
+  imputation:
+    ld_reference_directory: reference/pred_ld
+    genome_build: GRCh38
+    population: EUR
+    allele_frequency:
+      method: signed_ld_donor_mean
+```
+
+Use matching genome builds and populations for the study VCF and the reference
+resources. The signed-LD method requires TOP-LD allele identifiers for both
+endpoints and an indexed comparison AF reference. For a panel with
+coordinate-and-allele identifiers, add `--variant-id-type unique`.
+
+```bash
+postgwas pipeline \
+  --modules imputation \
+  --vcf Study_GRCh38_merged.vcf.gz \
+  --run-config imputation.yaml
+```
+
+The run YAML controls the AF method. The canonical module configurations
+supply the LD and MAF thresholds, the comparison frequency panel and
+population, and the AF difference cutoff. PostGWAS verifies the linked alleles
+and uses the complement of a donor's frequency for negative LD before averaging.
+For imputed rows, PostGWAS averages the linked variants' per-variant control
+counts and total sample sizes, then subtracts controls from total to derive cases.
+Review the combined TSV for the estimated AF,
+reference AF, and QC status before using the re-harmonised VCF.
+[Imputation options and outputs](docs/wiki/modules/imputation.md)
 
 ## Full User Guide
 

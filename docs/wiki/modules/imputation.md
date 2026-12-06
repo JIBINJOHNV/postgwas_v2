@@ -144,6 +144,36 @@ resource path convention is validated configuration rather than Python logic.
 
 ## Processing steps
 
+The canonical setting `modules.imputation.allele_frequency.method` defaults to
+`donor_mean`. Select the LD-aligned method in the run YAML:
+
+```yaml
+modules:
+  imputation:
+    allele_frequency:
+      method: signed_ld_donor_mean
+```
+
+The LD-aligned method requires TOP-LD files containing `Uniq_ID_1` and
+`Uniq_ID_2` and an indexed harmonisation comparison AF VCF for every
+configured chromosome. The imputation population, harmonisation comparison
+AF column, and QC reference AF column must agree.
+
+PostGWAS verifies both LD endpoints and resolves the TOP-LD REF-to-REF sign
+for the donor's counted allele and the target ALT. It averages donor AF on
+positive links and its complement on negative links. The estimate is a
+donor-derived target ALT frequency. The combined TSV records the original
+donor mean, aligned estimate, usable and excluded link counts, and exact-allele
+reference QC. Observed AF and the existing effect, INFO, and sample-count
+calculations are preserved on the same inputs.
+
+The signed-LD handoff TSV carries per-variant AF provenance. Candidates
+with unavailable estimates, unverified association LD, or unverified
+imputed palindromic orientation remain in the combined TSV with their
+handoff status. A discordant reference AF produces a QC flag at the handoff
+and existing harmonisation QC still applies downstream. Keep the combined and
+handoff TSVs alongside the final VCF. The estimator remains opt-in.
+
 Read the prevalidated LD reference in place, schedule chromosome workers, run
 the bundled PRED-LD entry point, require both PRED-LD outputs from every
 configured chromosome, combine logs, join imputed variants to donor statistics,

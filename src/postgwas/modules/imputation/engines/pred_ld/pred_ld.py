@@ -37,6 +37,8 @@ def main():
 
     parser.add_argument('--out_dir', type=str, required=True,
                         help='Base directory for reference files (default: ref)')
+    parser.add_argument('--retain-ld-endpoints', action='store_true',
+                        help='Retain TOP-LD allele identifiers for frequency validation.')
 
     args = parser.parse_args()
 
@@ -53,6 +55,7 @@ def main():
     # Update the global REF_DIR used inside pred_ld_functions
     builtins.REF_DIR = ref_dir
     builtins.OUT_DIR = out_dir
+    builtins.RETAIN_LD_ENDPOINTS = args.retain_ld_endpoints
 
     if imp_snp_list_path is not None:
         imp_snp_list = list(pd.read_csv(imp_snp_list_path, header=None)[0])
