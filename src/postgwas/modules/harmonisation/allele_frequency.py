@@ -61,6 +61,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
+from time import monotonic
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Any, Dict, Optional, Tuple
 
@@ -79,7 +80,7 @@ from .scheduling import (
 from postgwas.core.required_arguments import RequiredArgument, require_resolved_arguments
 from postgwas.core.completion import configuration_digest
 from postgwas.core.checkpointing import software_identity
-from postgwas.core.input_validation import capture_preflight_file_identities, record_file_validation
+from postgwas.core.input_validation import InputValidationSession, capture_preflight_file_identities, record_file_validation
 
 from postgwas.core.values import (
     format_count,
@@ -88,7 +89,7 @@ from postgwas.core.values import (
 )
 
 from .shared.runtime import (
-    active_context,
+    NullLogger, active_context,
     prepared_work_fingerprint,
     reject_rows,
     resolve_policies,
@@ -226,10 +227,13 @@ def _prepare_orientation_reference(frame, sample_columns, column, path, populati
 def _run_orientation_reference_jobs(
     jobs, workers, policies, emit, progress, *, notify_retry=None,
     reservations=None, available_memory=None, exclusive=(), workloads=None,
+    worker=_prepare_orientation_reference, label="Orientation AF preparation",
+    completion_label="reference jobs complete", completed=None,
 ):
     """Stop submissions on failure and drain workers before a lower-cap retry."""
     pending = list(jobs)
-    completed = {}
+    if completed is None:
+        completed = {}
     retries = 0
     while pending:
         workers = min(workers, len(pending))
@@ -247,7 +251,7 @@ def _run_orientation_reference_jobs(
                     if name is None:
                         break
                     try:
-                        active[executor.submit(run_resource_checked_job, _prepare_orientation_reference, *jobs[name])] = name
+                        active[executor.submit(run_resource_checked_job, worker, *jobs[name])] = name
                     except Exception as exc:
                         if not is_worker_resource_failure(exc):
                             raise
@@ -266,7 +270,7 @@ def _run_orientation_reference_jobs(
                         else:
                             failure = exc
                     else:
-                        progress(f"Orientation AF preparation: {len(completed)}/{len(jobs)} reference jobs complete "
+                        progress(f"{label}: {len(completed)}/{len(jobs)} {completion_label} "
                                   f"({name[0]}).")
         if failure is not None:
             raise failure
@@ -274,12 +278,12 @@ def _run_orientation_reference_jobs(
         if pending:
             if workers == 1 or retries >= policies.get("execution.max_retry_rounds"):
                 raise StudyAlleleFrequencyError(
-                    f"Orientation AF preparation ran out of worker resources for {pending[0][0]}. "
+                    f"{label} ran out of worker resources for {pending[0][0]}. "
                     "Check available RAM and the configured --memory-gb budget."
                 ) from resource_failure
             workers = max(1, workers // 2)
             retries += 1
-            message = (f"Orientation AF workers exited. Retrying {len(pending)} unfinished "
+            message = (f"{label} workers exited. Retrying {len(pending)} unfinished "
                        f"reference job(s) with {workers} process(es).")
             emit.warn(message)
             if notify_retry is not None:
@@ -924,6 +928,7 @@ def _consume_replacement_assignments(frame, cache, descriptor, keys, policies, *
 def validate_replacement_allele_frequency(
     chromosome_partitions, sample_columns, study_decisions, resource_maps,
     external_eaf_colmap, *, policies=None, logger=None, staging_summary=None,
+    progress=None, notify_progress=None,
 ):
     """Validate one selected replacement before workers, without changing rows.
 
@@ -948,13 +953,15 @@ def validate_replacement_allele_frequency(
             "source": {**replacement, "mapping": dict(external_eaf_colmap)}, "failure_message": str(exc)}
         raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
     return _prepare_selected_allele_frequency(chromosome_partitions, sample_columns,
-        study_decisions, resource_maps, external_eaf_colmap, policies=policies, logger=logger, staged_bindings=staged)
+        study_decisions, resource_maps, external_eaf_colmap, policies=policies, logger=logger, staged_bindings=staged,
+        progress=progress, notify_progress=notify_progress)
 
 
 def validate_external_allele_frequency(
     chromosome_partitions, sample_columns, study_decisions, resource_maps,
     external_eaf_colmap, default_eaf_colmap, *, original_resource_maps,
     policies=None, logger=None, source_bindings=None, staging_summary=None,
+    progress=None, notify_progress=None,
 ):
     """Approve initially selected external AF after staging, before any worker.
 
@@ -992,7 +999,8 @@ def validate_external_allele_frequency(
         raise StudyAlleleFrequencyError(str(exc), study_decisions=decisions) from exc
     return _prepare_selected_allele_frequency(chromosome_partitions, sample_columns,
         decisions, resource_maps, external_eaf_colmap, policies=policies, logger=logger,
-        initial_external=True, default_eaf_colmap=default_eaf_colmap, source_bindings=source_bindings, staged_bindings=staged_bindings)
+        initial_external=True, default_eaf_colmap=default_eaf_colmap, source_bindings=source_bindings,
+        staged_bindings=staged_bindings, progress=progress, notify_progress=notify_progress)
 
 
 def _validate_initial_external_pairs(paired_paths, raw_screens, bindings, source, mapping,
@@ -1028,10 +1036,252 @@ def _validate_initial_external_pairs(paired_paths, raw_screens, bindings, source
     return evidence
 
 
+def _prepare_frequency_chromosome(
+    chromosome, path, row_count, sample_columns, keys, projection, prepared,
+    resources, replacement, external_eaf_colmap, default_eaf_colmap, source_binding,
+    staged_binding, initial_external, initial_column, column, temporary, pol,
+    logger=None,
+):
+    """Prepare one chromosome without modifying the parent-owned partitions."""
+    emit = active_context(logger)
+    label = _frequency_validation_label(initial_external)
+    raw_screen = cache_path = None
+    original_partition = prepared_work_fingerprint(path, error_type=StudyAlleleFrequencyError)
+    partition_schema = pl.scan_parquet(path).schema
+    partition_projection = projection + [name for name in STUDY_SNP_METADATA_COLUMNS if name in partition_schema]
+    if initial_external:
+        frame = pl.read_parquet(original_partition["path"], columns=partition_projection)
+        if any(name in partition_schema for name in (PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN)):
+            raise StudyAlleleFrequencyError("Initial external AF input contains reserved preparation columns.")
+        _, packed, prepared = prepare_study_reference_matches(frame, sample_columns, None,
+            resources["default_eaf_file"],
+            resources["default_eaf_reference_column"],
+            default_eaf_colmap, pol, warn=emit.warn, diagnostic_require_biallelic=False)
+        frame = frame.join(packed, on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
+        if prepared["contract"]["reference"] != source_binding["reference_identity"]:
+            raise StudyAlleleFrequencyError(label + " default reference changed during preparation; rerun dataset preparation.")
+    if not prepared:
+        raise StudyAlleleFrequencyError((label + " lacks prepared original orientation for chromosome %s.") % chromosome)
+    reference = prepared["contract"]
+    source = replacement.get("resolved_files", {}).get(chromosome)
+    if source is None or optional_text(replacement.get("column")) is None:
+        raise StudyAlleleFrequencyError(label + (" lacks the resolved external file or column." if initial_external else " lacks the resolved replacement file or column."))
+    same_source = same_frequency_reference_source(source, replacement["column"], external_eaf_colmap,
+        reference["reference"]["path"], reference["population"], reference["mapping"])
+    staged = resources.get("user_eaf_file") or (None if same_source else source)
+    binding = {"partition": original_partition,
+        "partition_path": str(Path(path).expanduser().absolute()), "source": (source_binding["identity"] if initial_external else _replacement_file_identity(source)),
+        "source_path": str(Path(replacement.get("declared_files", {}).get(chromosome, source)).expanduser().absolute()),
+        "staged": (staged_binding
+            or _replacement_file_identity(staged, label=label + " input")) if staged else None,
+        "staged_path": str(Path(staged).expanduser().absolute()) if staged else None,
+        "reference_path": str(Path(resources["default_eaf_file"]).expanduser().absolute()),
+        "prepared_reference": deepcopy(prepared)}
+    if initial_external:
+        binding["source_mode"] = "external_eaf"
+    _require_unchanged_replacement_binding(binding)
+    if not initial_external:
+        frame = pl.read_parquet(binding["partition"]["path"], columns=partition_projection)
+    if frame.height != row_count:
+        raise StudyAlleleFrequencyError((label + " partition row count changed for chromosome %s.") % chromosome)
+    validate_prepared_reference_matches(frame, sample_columns, prepared,
+        resources["default_eaf_file"], resources["default_eaf_reference_column"], reference["mapping"], pol)
+    matches = unpack_prepared_reference_matches(frame, SOURCE_INPUT_ROW_COLUMN)
+    eligible = frequency_diagnostic_candidates(matches, SOURCE_INPUT_ROW_COLUMN, require_biallelic=False)
+    ineligible_rows = frame.height - eligible.height
+    working, _ = canonicalize_variant_frame(frame.drop([PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN]),
+        keys, pol, error_type=StudyAlleleFrequencyError, warn=emit.warn,
+        label="replacement frequency diagnostic keys")
+    # Retain every original source row and its once-normalized
+    # alleles before diagnostic eligibility or ALT/REF projection.
+    canonical_keys = working.select(SOURCE_INPUT_ROW_COLUMN, *keys.values())
+    working = working.join(eligible, on=SOURCE_INPUT_ROW_COLUMN, how="inner").with_columns(
+        pl.col("__strand_alt").alias(keys["ea"]), pl.col("__strand_ref").alias(keys["oa"]))
+    if same_source:
+        effect_view = _effect_frequency_view(canonical_keys, matches, keys, pol,
+            study_columns_canonical=True)
+        if initial_external:
+            raw_screen = prepared["duplicate_statistics"]["raw_frequency_screen"]
+            with NamedTemporaryFile(dir=temporary, delete=False) as handle:
+                cache_path = Path(handle.name)
+            packed.join(effect_view.select(SOURCE_INPUT_ROW_COLUMN,
+                pl.col("effect_frequency").alias(initial_column)), on=SOURCE_INPUT_ROW_COLUMN,
+                how="left", coalesce=True).write_parquet(cache_path,
+                compression=str(pol.get("input.chromosome_partition_compression")))
+    else:
+        candidates = _replacement_candidate_keys(canonical_keys, matches, keys, pol,
+            label="external AF assignment keys" if initial_external else "replacement assignment keys",
+            study_columns_canonical=True)
+        assignments, assignment, statistics = merge_external_allele_frequencies(
+            candidates, staged, replacement["column"], external_eaf_colmap, keys,
+            chromosome=chromosome, policies=pol, logger=logger, min_match_fraction=0.0,
+            study_columns_canonical=True, declared_alt_frequency=not initial_external,
+            retain_biallelic_eligibility=True, _prepare_only=True,
+            _screen_chromosomes=[chromosome] if initial_external else None)
+        if initial_external:
+            raw_screen = statistics.pop("raw_frequency_screen")
+        assignments, assignment = _reserve_assignment_columns(assignments, assignment, working)
+        raw_names = [assignment["value"], assignment["orientation"],
+            *assignment["frequency_columns"], *assignment["site_columns"]]
+        assignments = assignments.select(SOURCE_INPUT_ROW_COLUMN, *keys.values(), *raw_names)
+        effect_view = _effect_frequency_view(canonical_keys, matches, keys, pol, assignments, assignment,
+            study_columns_canonical=True)
+        cache_column = unused_column_name("__postgwas_replacement_assignments", pl.scan_parquet(binding["partition"]["path"]))
+        cache = assignments.group_by(SOURCE_INPUT_ROW_COLUMN).agg(
+            pl.struct([*keys.values(), *raw_names]).alias(cache_column))
+        if initial_external:
+            cache = packed.join(cache, on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
+            cache = cache.join(effect_view.select(SOURCE_INPUT_ROW_COLUMN,
+                pl.col("effect_frequency").alias(initial_column)), on=SOURCE_INPUT_ROW_COLUMN,
+                how="left", coalesce=True)
+        if cache.height != frame.height or cache[cache_column].null_count():
+            raise StudyAlleleFrequencyError(("External AF" if initial_external else "Replacement") + " assignment cache did not cover every source row.")
+        with NamedTemporaryFile(dir=temporary, delete=False) as handle:
+            cache_path = Path(handle.name)
+        cache.write_parquet(cache_path, compression=str(pol.get("input.chromosome_partition_compression")))
+        binding["assignment_cache"] = {"column": cache_column, "assignment": assignment, "statistics": statistics}
+        if initial_external:
+            binding["assignment_cache"]["source_mode"] = "external_eaf"
+        binding["assignment_cache_digest"] = configuration_digest(binding["assignment_cache"])
+        del candidates, assignments, cache
+    effective_screen = frequency_maf_screen(effect_view, "effect_frequency",
+        float(pol.get("eaf.maf_decision_cutoff")))
+    effect_name = unused_column_name("__postgwas_effect_frequency", working)
+    default_name = unused_column_name("__postgwas_default_frequency", working, reserved=(effect_name,))
+    working = working.join(effect_view.rename({"effect_frequency": effect_name,
+        "default_frequency": default_name}), on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
+    unresolved_rows = working.filter(~valid_frequency_mask(pl.col(effect_name))).height
+    # Both selected A and reference f stay in the ORIGINAL GWAS EA
+    # direction. Folding happens only in the pooled comparator.
+    if initial_external:
+        paired = working.select(
+            pl.col(effect_name).alias("study_frequency"),
+            pl.col(default_name).alias("replacement_frequency"),
+            pl.lit(True).alias("eligible"))
+    else:
+        paired = working.select(
+            pl.col(column).cast(pl.Float64, strict=False).alias("study_frequency"),
+            pl.col(effect_name).alias("replacement_frequency"),
+            pl.lit(True).alias("eligible"))
+    with NamedTemporaryFile(dir=temporary, delete=False) as handle:
+        # Retain this native unique name for the private spool's
+        # lifetime, independently of configured partition basenames.
+        paired_path = Path(handle.name)
+    paired.write_parquet(paired_path, compression=str(pol.get("input.chromosome_partition_compression")))
+    return paired_path, cache_path, binding, same_source, raw_screen, effective_screen, ineligible_rows, unresolved_rows
+
+
+class _FrequencyWorkerLog(NullLogger):
+    """Collect worker messages for ordered replay in the parent dataset log."""
+
+    def __init__(self):
+        self.messages = []
+
+    def info(self, message, indent=0):
+        self.messages.append(("info", message, indent))
+
+    def warn(self, message, indent=0):
+        self.messages.append(("warn", message, indent))
+
+    warning = warn
+
+
+def _frequency_worker(*args):
+    logger = _FrequencyWorkerLog()
+    with InputValidationSession(pipeline=False) as validation:
+        result = _prepare_frequency_chromosome(*args, logger=logger)
+    return result, logger.messages, validation.records
+
+
+def _run_selected_frequency_jobs(jobs, rows, paths, resource_maps, pol, logger, results, *,
+                                 initial_external, progress, notify_progress):
+    """Bound reference reads and preserve the serial approval/commit boundary."""
+    emit = active_context(logger)
+    label = "External EAF preparation" if initial_external else "Replacement EAF preparation"
+    cpu_budget = pol.get("execution.total_cpu_budget")
+    memory_budget = pol.get("execution.memory_budget_gb")
+    workers = min(len(jobs), chromosome_cpu_budget(cpu_budget or 1, pol))
+    # Library calls without resolved budgets retain their serial execution contract.
+    parallel = workers > 1 and memory_budget is not None
+    if parallel:
+        gib = 1024 ** 3
+        available = memory_budget - max(
+            psutil.Process().memory_info().rss / gib,
+            memory_budget * pol.get("execution.memory_headroom_fraction"),
+        )
+        workloads = {(chromosome,): count for chromosome, count in rows.items()}
+        reservations = {}
+        for key in jobs:
+            chromosome, = key
+            resources = resource_maps[chromosome]
+            reference_paths = {
+                Path(resources[role]).resolve()
+                for role in ("default_eaf_file", "user_eaf_file") if resources.get(role)
+            }
+            reference_bytes = sum(path.stat().st_size for path in reference_paths)
+            working_bytes = max(
+                rows[chromosome] * pol.get("execution.memory_bytes_per_variant"),
+                Path(paths[chromosome]).stat().st_size * pol.get("execution.study_memory_multiplier"),
+            )
+            reservations[key] = pol.get("execution.memory_safety_factor") * (
+                pol.get("execution.worker_memory_floor_gb") +
+                (working_bytes + reference_bytes * pol.get("execution.reference_memory_multiplier")) / gib
+            )
+        # Validate the budgets before submitting jobs. The shared queue also
+        # bounds the sum of active reservations on every admission.
+        chromosome_resource_queue(reservations, available, workers, ())
+        admitted = 0
+        used = 0.0
+        for cost in sorted(reservations.values()):
+            if used + cost > available:
+                break
+            used += cost
+            admitted += 1
+        workers = min(workers, admitted)
+
+    started = monotonic()
+
+    def report(message):
+        message = f"{message.rstrip('.')} · {monotonic() - started:.1f} s elapsed"
+        if notify_progress is None:
+            emit.info(message)
+        else:
+            notify_progress(message)
+
+    completed = {}
+    try:
+        with progress(f"{label} · {len(jobs)} chromosomes · up to {workers} workers",
+                      f"{label} complete") if progress else nullcontext():
+            if not parallel:
+                for key, args in jobs.items():
+                    results[key] = _prepare_frequency_chromosome(*args, logger=logger)
+                    report(f"{label}: {len(results)}/{len(jobs)} chromosomes prepared ({key[0]})")
+                return
+            _run_orientation_reference_jobs(
+                jobs, workers, pol, emit, report, notify_retry=notify_progress,
+                reservations=reservations, available_memory=available,
+                exclusive=large_chromosome_jobs(reservations, pol), workloads=workloads,
+                worker=_frequency_worker, label=label, completion_label="chromosomes prepared",
+                completed=completed,
+            )
+    finally:
+        for key in jobs:
+            if key not in completed:
+                continue
+            result, messages, records = completed[key]
+            for kind, message, indent in messages:
+                getattr(emit, kind)(message, indent=indent)
+            for record in records:
+                record_file_validation(record.path, record.role, checks=record.checks,
+                    metrics=record.metrics, status=record.status, message=record.message)
+            results[key] = result
+
+
 def _prepare_selected_allele_frequency(
     chromosome_partitions, sample_columns, study_decisions, resource_maps,
     external_eaf_colmap, *, policies=None, logger=None, initial_external=False,
     default_eaf_colmap=None, source_bindings=None, staged_bindings=None,
+    progress=None, notify_progress=None,
 ):
     """Share row-bound assignment, replay, publication and approval by AF mode."""
     pol = resolve_policies(policies)
@@ -1086,142 +1336,41 @@ def _prepare_selected_allele_frequency(
         # Native temporary names avoid a second output-layout filename policy.
         with TemporaryDirectory(dir=Path(next(iter(paths.values()))).parent) as temporary:
             paired_paths, cache_paths = [], {}
-            for chromosome, path in paths.items():
-                prepared = decisions.get("eaf_prepared_references", {}).get(chromosome)
-                original_partition = prepared_work_fingerprint(path, error_type=StudyAlleleFrequencyError)
-                partition_schema = pl.scan_parquet(path).schema
-                partition_projection = projection + [name for name in STUDY_SNP_METADATA_COLUMNS if name in partition_schema]
-                if initial_external:
-                    frame = pl.read_parquet(original_partition["path"], columns=partition_projection)
-                    if any(name in partition_schema for name in (PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN)):
-                        raise StudyAlleleFrequencyError("Initial external AF input contains reserved preparation columns.")
-                    _, packed, prepared = prepare_study_reference_matches(frame, sample_columns, None,
-                        resource_maps[chromosome]["default_eaf_file"],
-                        resource_maps[chromosome]["default_eaf_reference_column"],
-                        default_eaf_colmap, pol, warn=emit.warn, diagnostic_require_biallelic=False)
-                    frame = frame.join(packed, on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
-                    decisions.setdefault("eaf_prepared_references", {})[chromosome] = prepared
-                    if prepared["contract"]["reference"] != source_bindings[chromosome]["reference_identity"]:
-                        raise StudyAlleleFrequencyError(label + " default reference changed during preparation; rerun dataset preparation.")
-                if not prepared:
-                    raise StudyAlleleFrequencyError((label + " lacks prepared original orientation for chromosome %s.") % chromosome)
-                reference = prepared["contract"]
-                source = replacement.get("resolved_files", {}).get(chromosome)
-                if source is None or optional_text(replacement.get("column")) is None:
-                    raise StudyAlleleFrequencyError(label + (" lacks the resolved external file or column." if initial_external else " lacks the resolved replacement file or column."))
-                resources = resource_maps[chromosome]
-                same_source = same_frequency_reference_source(source, replacement["column"], external_eaf_colmap,
-                    reference["reference"]["path"], reference["population"], reference["mapping"])
-                staged = resources.get("user_eaf_file") or (None if same_source else source)
-                binding = {"partition": original_partition,
-                    "partition_path": str(Path(path).expanduser().absolute()), "source": (source_bindings[chromosome]["identity"] if initial_external else _replacement_file_identity(source)),
-                    "source_path": str(Path(replacement.get("declared_files", {}).get(chromosome, source)).expanduser().absolute()),
-                    "staged": ((staged_bindings or {}).get(chromosome)
-                        or _replacement_file_identity(staged, label=label + " input")) if staged else None,
-                    "staged_path": str(Path(staged).expanduser().absolute()) if staged else None,
-                    "reference_path": str(Path(resources["default_eaf_file"]).expanduser().absolute()),
-                    "prepared_reference": deepcopy(prepared)}
-                if initial_external:
-                    binding["source_mode"] = "external_eaf"
-                _require_unchanged_replacement_binding(binding)
-                if not initial_external:
-                    frame = pl.read_parquet(binding["partition"]["path"], columns=partition_projection)
-                if frame.height != rows[chromosome]:
-                    raise StudyAlleleFrequencyError((label + " partition row count changed for chromosome %s.") % chromosome)
-                validate_prepared_reference_matches(frame, sample_columns, prepared,
-                    resources["default_eaf_file"], resources["default_eaf_reference_column"], reference["mapping"], pol)
-                matches = unpack_prepared_reference_matches(frame, SOURCE_INPUT_ROW_COLUMN)
-                eligible = frequency_diagnostic_candidates(matches, SOURCE_INPUT_ROW_COLUMN, require_biallelic=False)
-                exclusions["original_orientation_ineligible_rows"] += frame.height - eligible.height
-                working, _ = canonicalize_variant_frame(frame.drop([PREPARED_INPUT_COLUMN, PREPARED_MATCHES_COLUMN]),
-                    keys, pol, error_type=StudyAlleleFrequencyError, warn=emit.warn,
-                    label="replacement frequency diagnostic keys")
-                # Retain every original source row and its once-normalized
-                # alleles before diagnostic eligibility or ALT/REF projection.
-                canonical_keys = working.select(SOURCE_INPUT_ROW_COLUMN, *keys.values())
-                working = working.join(eligible, on=SOURCE_INPUT_ROW_COLUMN, how="inner").with_columns(
-                    pl.col("__strand_alt").alias(keys["ea"]), pl.col("__strand_ref").alias(keys["oa"]))
-                if same_source:
-                    effect_view = _effect_frequency_view(canonical_keys, matches, keys, pol,
-                        study_columns_canonical=True)
-                    reused.append(chromosome)
-                    if initial_external:
-                        raw_screens[chromosome] = prepared["duplicate_statistics"]["raw_frequency_screen"]
-                        with NamedTemporaryFile(dir=temporary, delete=False) as handle:
-                            cache_path = Path(handle.name)
-                        packed.join(effect_view.select(SOURCE_INPUT_ROW_COLUMN,
-                            pl.col("effect_frequency").alias(initial_column)), on=SOURCE_INPUT_ROW_COLUMN,
-                            how="left", coalesce=True).write_parquet(cache_path,
-                            compression=str(pol.get("input.chromosome_partition_compression")))
+            jobs = {
+                (chromosome,): (
+                    chromosome, path, rows[chromosome], sample_columns, keys, projection,
+                    decisions.get("eaf_prepared_references", {}).get(chromosome),
+                    resource_maps[chromosome], replacement, external_eaf_colmap, default_eaf_colmap,
+                    (source_bindings or {}).get(chromosome), (staged_bindings or {}).get(chromosome),
+                    initial_external, initial_column, column, temporary, pol,
+                )
+                for chromosome, path in paths.items()
+            }
+            completed = {}
+            try:
+                _run_selected_frequency_jobs(
+                    jobs, rows, paths, resource_maps, pol, logger, completed,
+                    initial_external=initial_external, progress=progress, notify_progress=notify_progress,
+                )
+            finally:
+                # Replay in partition order to preserve pooled statistics and evidence ordering.
+                for chromosome in paths:
+                    if (chromosome,) not in completed:
+                        continue
+                    (paired_path, cache_path, binding, same_source, raw_screen,
+                     effective_screen, ineligible_rows, unresolved_rows) = completed[(chromosome,)]
+                    paired_paths.append(paired_path)
+                    if cache_path is not None:
                         cache_paths[chromosome] = cache_path
-                else:
-                    candidates = _replacement_candidate_keys(canonical_keys, matches, keys, pol,
-                        label="external AF assignment keys" if initial_external else "replacement assignment keys",
-                        study_columns_canonical=True)
-                    assignments, assignment, statistics = merge_external_allele_frequencies(
-                        candidates, staged, replacement["column"], external_eaf_colmap, keys,
-                        chromosome=chromosome, policies=pol, logger=logger, min_match_fraction=0.0,
-                        study_columns_canonical=True, declared_alt_frequency=not initial_external,
-                        retain_biallelic_eligibility=True, _prepare_only=True,
-                        _screen_chromosomes=[chromosome] if initial_external else None)
+                    bindings[chromosome] = binding
                     if initial_external:
-                        raw_screens[chromosome] = statistics.pop("raw_frequency_screen")
-                    assignments, assignment = _reserve_assignment_columns(assignments, assignment, working)
-                    raw_names = [assignment["value"], assignment["orientation"],
-                        *assignment["frequency_columns"], *assignment["site_columns"]]
-                    assignments = assignments.select(SOURCE_INPUT_ROW_COLUMN, *keys.values(), *raw_names)
-                    effect_view = _effect_frequency_view(canonical_keys, matches, keys, pol, assignments, assignment,
-                        study_columns_canonical=True)
-                    cache_column = unused_column_name("__postgwas_replacement_assignments", pl.scan_parquet(binding["partition"]["path"]))
-                    cache = assignments.group_by(SOURCE_INPUT_ROW_COLUMN).agg(
-                        pl.struct([*keys.values(), *raw_names]).alias(cache_column))
-                    if initial_external:
-                        cache = packed.join(cache, on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
-                        cache = cache.join(effect_view.select(SOURCE_INPUT_ROW_COLUMN,
-                            pl.col("effect_frequency").alias(initial_column)), on=SOURCE_INPUT_ROW_COLUMN,
-                            how="left", coalesce=True)
-                    if cache.height != frame.height or cache[cache_column].null_count():
-                        raise StudyAlleleFrequencyError(("External AF" if initial_external else "Replacement") + " assignment cache did not cover every source row.")
-                    with NamedTemporaryFile(dir=temporary, delete=False) as handle:
-                        cache_path = Path(handle.name)
-                    cache.write_parquet(cache_path, compression=str(pol.get("input.chromosome_partition_compression")))
-                    cache_paths[chromosome] = cache_path
-                    binding["assignment_cache"] = {"column": cache_column, "assignment": assignment, "statistics": statistics}
-                    if initial_external:
-                        binding["assignment_cache"]["source_mode"] = "external_eaf"
-                    binding["assignment_cache_digest"] = configuration_digest(binding["assignment_cache"])
-                    del candidates, assignments, cache
-                if initial_external:
-                    # The proof has reached its private spool/cache. Do not keep
-                    # the preceding shard alive while preparing the next one.
-                    del packed
-                effective_screens[chromosome] = frequency_maf_screen(effect_view, "effect_frequency",
-                    float(pol.get("eaf.maf_decision_cutoff")))
-                effect_name = unused_column_name("__postgwas_effect_frequency", working)
-                default_name = unused_column_name("__postgwas_default_frequency", working, reserved=(effect_name,))
-                working = working.join(effect_view.rename({"effect_frequency": effect_name,
-                    "default_frequency": default_name}), on=SOURCE_INPUT_ROW_COLUMN, how="left", coalesce=True)
-                exclusions[external_exclusion] += working.filter(~valid_frequency_mask(pl.col(effect_name))).height
-                # Both selected A and reference f stay in the ORIGINAL GWAS EA
-                # direction. Folding happens only in the pooled comparator.
-                if initial_external:
-                    paired = working.select(
-                        pl.col(effect_name).alias("study_frequency"),
-                        pl.col(default_name).alias("replacement_frequency"),
-                        pl.lit(True).alias("eligible"))
-                else:
-                    paired = working.select(
-                        pl.col(column).cast(pl.Float64, strict=False).alias("study_frequency"),
-                        pl.col(effect_name).alias("replacement_frequency"),
-                        pl.lit(True).alias("eligible"))
-                with NamedTemporaryFile(dir=temporary, delete=False) as handle:
-                    # Retain this native unique name for the private spool's
-                    # lifetime, independently of configured partition basenames.
-                    paired_path = Path(handle.name)
-                paired.write_parquet(paired_path, compression=str(pol.get("input.chromosome_partition_compression")))
-                paired_paths.append(paired_path)
-                bindings[chromosome] = binding
-                del frame, matches, eligible, working, canonical_keys, paired, effect_view
+                        raw_screens[chromosome] = raw_screen
+                        decisions.setdefault("eaf_prepared_references", {})[chromosome] = binding["prepared_reference"]
+                    if same_source:
+                        reused.append(chromosome)
+                    effective_screens[chromosome] = effective_screen
+                    exclusions["original_orientation_ineligible_rows"] += ineligible_rows
+                    exclusions[external_exclusion] += unresolved_rows
             if initial_external:
                 evidence = _validate_initial_external_pairs(paired_paths, raw_screens, bindings,
                     replacement, external_eaf_colmap, exclusions, total, pol, emit, decisions[evidence_key],

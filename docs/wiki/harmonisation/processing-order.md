@@ -489,7 +489,12 @@ These eight steps run once on the complete study.
    MAF-like or zero-usable B stops without another default comparison, replacement,
    retry or fallback. A non-MAF-like B must still pass the separate consistency
    gate before approval. Initial external A and its descriptor remain frozen;
-   B acquires its own source/cache bindings. These decisions finish before workers.
+   B acquires its own source/cache bindings. During dataset step 8, external and
+   replacement AF chromosome preparation can run concurrently within the
+   configured CPU and memory budgets. The parent evaluates the pooled evidence
+   in the original partition order and publishes the approved assignments before
+   chromosome harmonisation starts. Screen and log progress count prepared
+   chromosomes separately from the whole-study decision.
 
    The terminal and HTML frequency summary lead with the saved source decision,
    followed by **supplied frequency**, **reference comparison**, and

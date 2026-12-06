@@ -123,7 +123,10 @@ def test_replacement_cannot_activate_without_internal_maf_decision(tmp_path):
 
 
 @pytest.mark.parametrize("reference_mode", ["distinct", "same", "partial", "inconclusive"], ids=["distinct-staged", "same-reused", "partly-reused", "inconclusive-no-workers"])
-def test_real_dataset_preparation_selects_then_stages_replacement(tmp_path, monkeypatch, reference_mode):
+@pytest.mark.parametrize("parallel", [False, True], ids=["serial", "parallel"])
+def test_real_dataset_preparation_selects_then_stages_replacement(
+    tmp_path, monkeypatch, reference_mode, parallel,
+):
     same_reference = reference_mode in ("same", "partial")
     module = load_configuration().modules.harmonisation
     count = 2400
@@ -182,6 +185,12 @@ def test_real_dataset_preparation_selects_then_stages_replacement(tmp_path, monk
         "pval_col": "P", "declared_effect_type": "beta", "declared_pvalue_type": "raw",
         "ncontrol": "1000", "imp_info_col": "INFO", "info_source": "internal",
     }
+    policies = default_policies()
+    if parallel:
+        policies = policies.with_overrides({
+            "execution.total_cpu_budget": 4,
+            "execution.memory_budget_gb": 16.0,
+        })
     with PipelineLogger("study", "dataset", str(tmp_path / "logs")) as logger:
         arguments = dict(
             sumstat_file=str(study), sample_column_dict=mapping,
@@ -195,7 +204,7 @@ def test_real_dataset_preparation_selects_then_stages_replacement(tmp_path, monk
             build_reference_files={}, build_check_colmap={}, default_eaf_colmap=MAPPING,
             external_eaf_colmap=MAPPING, external_info_colmap={},
             external_reference_staging=module.external_reference_staging.model_dump(),
-            policies=default_policies(), logger=logger, input_line_count=count,
+            policies=policies, logger=logger, input_line_count=count,
             eaf_replacement_file=str(selected_file), eaf_replacement_column=selected_column,
         )
         if reference_mode == "inconclusive":
@@ -247,7 +256,6 @@ def test_real_dataset_preparation_selects_then_stages_replacement(tmp_path, monk
     frame = pl.read_parquet(result.chromosome_files["1"])
     original_af = frame["AF"].clone()
     columns = dict(result.sample_columns)
-    policies = default_policies()
     frame, _effect, columns = harmonise_effect_estimates(
         "1", frame, columns, policies=policies, decision=result.study_decisions,
     )

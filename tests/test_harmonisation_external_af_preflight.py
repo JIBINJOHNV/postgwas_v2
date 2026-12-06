@@ -748,3 +748,39 @@ def test_typed_second_shard_failure_retains_partial_raw_counts_without_claiming_
     effective = evidence["effective_frequency_screens_by_chromosome"]
     assert set(effective) == {"1"}
     assert effective["1"]["usable"] == effective["1"]["at_or_below_0_5"] == 600
+
+
+@pytest.mark.parametrize("same_source", [True, False])
+def test_parallel_external_eaf_matches_serial(tmp_path, same_source):
+    from postgwas.core.input_validation import InputValidationSession
+
+    def run(folder, overrides):
+        parts = fixture(folder, same=same_source, study_swap=same_source, policies=overrides)
+        _, columns, decisions, maps, pol, partitions = parts
+        progress = []
+        with InputValidationSession(pipeline=False) as audit:
+            approved = af.validate_external_allele_frequency(
+                partitions, columns, decisions, maps, MAPPING, MAPPING,
+                original_resource_maps=maps, policies=pol, notify_progress=progress.append,
+            )
+        outcomes = []
+        for chromosome in partitions.paths:
+            frame, _, mapping = adopt(parts, approved, chromosome)
+            outcomes.append(frame.select(SOURCE_INPUT_ROW_COLUMN, "CHR", "POS", "EA", "OA",
+                "BETA", "Z", mapping["eaf_col"]).rows())
+        evidence = approved["eaf_external_validation"]
+        screens = tuple(evidence.get(key) for key in (
+            "effective_frequency_screen", "raw_frequency_screen", "excluded_counts",
+            "study_variant_count", "comparable_variants", "decision_reason",
+        ))
+        return outcomes, screens, progress, audit.records
+
+    serial = run(tmp_path / "serial", {})
+    parallel = run(tmp_path / "parallel", {
+        "execution.total_cpu_budget": 4,
+        "execution.memory_budget_gb": 16.0,
+    })
+    assert serial[:2] == parallel[:2]
+    assert len(parallel[2]) == 2 and "2/2" in parallel[2][-1]
+    assert all("chromosomes prepared" in message for message in parallel[2])
+    assert parallel[3]
