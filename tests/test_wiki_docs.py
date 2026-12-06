@@ -311,7 +311,7 @@ def test_readme_prioritises_installation_and_routes_to_detailed_guides():
     headings = ["## Installation", "## Analysis Modules", "## Quick Start", "## Full User Guide"]
     positions = [text.index(heading) for heading in headings]
     assert positions == sorted(positions)
-    assert "bash tools/setup/install_postgwas.sh --all-tools" in text
+    assert "bash tools/setup/install_postgwas.sh --name postgwas" in text
     assert "](docs/wiki/harmonisation/policies.md)" in text
     assert "](docs/wiki/home.md)" in text
     assert "<!-- BEGIN GENERATED HARMONISATION POLICY REFERENCE -->" not in text
@@ -473,7 +473,7 @@ def test_installation_docs_include_the_local_docker_build_and_runtime_contract()
                 assert completed.returncode == 0, (source, completed.stderr)
     assert 'ENTRYPOINT ["/opt/conda/bin/conda", "run", "--no-capture-output", "-n", "postgwas"]' in dockerfile
     assert 'CMD ["postgwas", "--help"]' in dockerfile
-    assert "RUN bash tools/setup/install_postgwas.sh --all-tools --name postgwas" in dockerfile
+    assert "RUN bash tools/setup/install_postgwas.sh --name postgwas" in dockerfile
     installer = (REPOSITORY_ROOT / "tools/setup/install_postgwas.sh").read_text(encoding="utf-8")
     assert 'bash "$script_directory/verify_mamba_installation.sh"' in installer
     assert "bash /opt/postgwas/tools/setup/verify_mamba_installation.sh" in guide.read_text(encoding="utf-8")
@@ -492,7 +492,7 @@ def test_docker_guide_explains_mounts_resources_and_validation_limits():
         "dst=/reference,readonly",
         "dst=/output",
         '--user "$(id -u):$(id -g)"',
-        "--output-directory /output/qc",
+        "--workdir /output",
         "not a published image to pull",
         "not Docker builds or full module",
         "`.gitignore` does not",

@@ -12,7 +12,6 @@ repository_root="$(cd "$script_directory/../.." && pwd)"
 environment_file="$repository_root/environment.yml"
 editable=false
 update=false
-all_tools=false
 rebuild_tools=false
 cache_directory="${POSTGWAS_DOWNLOAD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/postgwas/downloads}"
 build_jobs="${POSTGWAS_INSTALL_JOBS:-2}"
@@ -22,13 +21,10 @@ usage() {
     cat <<'EOF'
 Usage: bash tools/setup/install_postgwas.sh [options]
 
-Create or explicitly update a PostGWAS environment, install this checkout and its
-dependencies, and verify the installation. --all-tools also downloads and
-installs the complete scientific-software stack on Apple-silicon macOS or
-glibc Linux x86-64.
+Create or update a PostGWAS environment, install the complete supported
+software stack, and verify it on Apple-silicon macOS or glibc Linux x86-64.
 
 Options:
-  --all-tools       Install all supported software into one user-facing Mamba env.
   --name NAME       Override the environment.yml environment name.
   --jobs N          Use N parallel jobs for source builds (default: 2).
   --work-directory PATH
@@ -42,12 +38,10 @@ Options:
   -h, --help        Show this help message.
 
 Supported hosts:
-  --all-tools: Apple-silicon macOS or glibc Linux x86-64 with Mamba.
-  Portable mode: macOS arm64/x86_64 or glibc-based Linux x86-64.
+  Apple-silicon macOS or glibc Linux x86-64 with Mamba.
 
 Scientific reference datasets, API credentials, and licensed cache data are
-analysis inputs and are not installed. No separate gwas2vcf package or binary
-is downloaded.
+analysis inputs and are not installed.
 EOF
 }
 
@@ -81,10 +75,6 @@ while (($#)); do
             ;;
         --update)
             update=true
-            shift
-            ;;
-        --all-tools)
-            all_tools=true
             shift
             ;;
         --jobs)
@@ -131,16 +121,14 @@ host_os="$(uname -s)"
 host_architecture="$(uname -m)"
 case "$host_os:$host_architecture" in
     Darwin:arm64)
-        if $all_tools && ! /usr/bin/arch -x86_64 /usr/bin/true; then
-            printf 'ERROR: --all-tools requires Rosetta 2 for pinned Intel-only macOS tools. Install it with softwareupdate --install-rosetta and rerun.\n' >&2
+        if ! /usr/bin/arch -x86_64 /usr/bin/true; then
+            printf 'ERROR: The complete installation requires Rosetta 2 for pinned Intel-only macOS tools. Install it with softwareupdate --install-rosetta and rerun.\n' >&2
             exit 1
         fi
         ;;
     Darwin:x86_64)
-        if $all_tools; then
-            printf 'ERROR: --all-tools supports Apple-silicon macOS and glibc Linux x86-64; found Intel macOS.\n' >&2
-            exit 1
-        fi
+        printf 'ERROR: The local installer supports Apple-silicon macOS and glibc Linux x86-64; found Intel macOS. See the Docker installation guide.\n' >&2
+        exit 1
         ;;
     Linux:x86_64|Linux:amd64)
         if ldd --version 2>&1 | grep -qi musl; then
@@ -151,33 +139,22 @@ case "$host_os:$host_architecture" in
     *)
         printf 'ERROR: unsupported native host %s/%s.\n' \
             "$host_os" "$host_architecture" >&2
-        printf 'Supported hosts are macOS arm64/x86_64 and glibc Linux x86_64.\n' >&2
+        printf 'The local installer supports macOS arm64 and glibc Linux x86_64.\n' >&2
         exit 1
         ;;
 esac
 
-environment_manager=conda
-if $all_tools; then
-    if ! command -v mamba >/dev/null 2>&1; then
-        printf 'ERROR: mamba was not found. Install and initialise Miniforge with Mamba, then rerun this command.\n' >&2
-        exit 1
-    fi
-    if ! command -v conda >/dev/null 2>&1; then
-        printf 'ERROR: conda was not found beside Mamba. Install Miniforge, then rerun this command.\n' >&2
-        exit 1
-    fi
-    environment_manager=mamba
-elif command -v mamba >/dev/null 2>&1; then
-    environment_manager=mamba
-elif ! command -v conda >/dev/null 2>&1; then
-    printf 'ERROR: Conda was not found. Install and initialise Miniforge, then rerun this command.\n' >&2
+if ! command -v mamba >/dev/null 2>&1; then
+    printf 'ERROR: mamba was not found. Install and initialise Miniforge with Mamba, then rerun this command.\n' >&2
     exit 1
 fi
-environment_manager_path="$(command -v "$environment_manager")"
-environment_runner_path="$environment_manager_path"
-if $all_tools; then
-    environment_runner_path="$(command -v conda)"
+if ! command -v conda >/dev/null 2>&1; then
+    printf 'ERROR: conda was not found beside Mamba. Install Miniforge, then rerun this command.\n' >&2
+    exit 1
 fi
+environment_manager=mamba
+environment_manager_path="$(command -v mamba)"
+environment_runner_path="$(command -v conda)"
 
 environment_exists=false
 if "$environment_manager" run -n "$environment_name" true >/dev/null 2>&1; then
@@ -189,18 +166,13 @@ printf '  Host: %s/%s\n' "$host_os" "$host_architecture"
 printf '  Environment: %s\n' "$environment_name"
 printf '  Solver: %s\n' "$environment_manager"
 printf '  Source-build jobs: %s\n' "$build_jobs"
-if $all_tools; then
-    printf '  Software coverage: complete native stack\n'
-else
-    printf '  Software coverage: portable stack\n'
-fi
 
 if $environment_exists && ! $update; then
     printf 'ERROR: Conda environment %s already exists.\n' "$environment_name" >&2
     printf 'Select a new environment with --name, or use --update to update this environment.\n' >&2
     exit 1
 fi
-if $all_tools && $update && ! $environment_exists; then
+if $update && ! $environment_exists; then
     printf 'ERROR: --update requires an existing environment: %s. Omit --update for a new installation.\n' "$environment_name" >&2
     exit 2
 fi
@@ -321,30 +293,24 @@ POSTGWAS_INSTALL_JOBS="$build_jobs" \
     "$environment_manager" run -n "$environment_name" \
     bash "$script_directory/install_bcftools_liftover.sh"
 
-if $all_tools; then
-    # Use Conda only as the environment launcher here. Running this through
-    # `mamba run` would keep a parent Mamba process alive while the child
-    # installer creates its isolated Mamba runtimes, which can contend for the
-    # shared package-cache lock on Linux.
-    "$environment_runner_path" run --no-capture-output \
-        -n "$environment_name" \
-        bash "$script_directory/install_external_tools.sh" \
-        --mamba "$environment_manager_path" \
-        --jobs "$build_jobs"
-fi
+# Use Conda only as the environment launcher here. Running this through
+# `mamba run` would keep a parent Mamba process alive while the child
+# installer creates its isolated Mamba runtimes, which can contend for the
+# shared package-cache lock on Linux.
+"$environment_runner_path" run --no-capture-output \
+    -n "$environment_name" \
+    bash "$script_directory/install_external_tools.sh" \
+    --mamba "$environment_manager_path" \
+    --jobs "$build_jobs"
 
 printf 'Verifying installation\n'
 run_target_python -I -m pip --isolated check
-if ! $all_tools; then
-    # Complete installations repeat this check in the full software verifier.
-    run_target_python -I "$script_directory/python_runtime.py" verify
-fi
 "$environment_manager" run -n "$environment_name" postgwas --help >/dev/null
 "$environment_manager" run -n "$environment_name" \
     bcftools plugin -l | grep -qx liftover
 
-portable_commands=(python Rscript bcftools tabix bedtools pigz plink scdrs)
-for executable in "${portable_commands[@]}"; do
+shared_commands=(python Rscript bcftools tabix bedtools pigz plink scdrs)
+for executable in "${shared_commands[@]}"; do
     "$environment_manager" run -n "$environment_name" \
         bash -c 'command -v "$1" >/dev/null' bash "$executable"
 done
@@ -357,18 +323,12 @@ if [[ "$host_os" == "Linux" ]]; then
     done
 fi
 
-if $all_tools; then
-    "$environment_manager" run -n "$environment_name" \
-        bash "$script_directory/verify_mamba_installation.sh"
-fi
+"$environment_manager" run -n "$environment_name" \
+    bash "$script_directory/verify_mamba_installation.sh"
 run_target_python -I "$script_directory/installation_state.py" commit \
     --staging "$POSTGWAS_INSTALL_STATE_STAGE"
 
 printf '\nPostGWAS software installation completed successfully.\n'
 printf 'Activate it with: conda activate %s\n' "$environment_name"
-if $all_tools; then
-    printf 'MAGMA, LDSC, FLaMEs, PoPS, FINEMAP, MiXeR, K-POPS, CALDERA, and supporting tools were verified.\n'
-else
-    printf 'This is the portable subset. Use --all-tools for the complete stack.\n'
-fi
+printf 'The PostGWAS analysis tools were verified.\n'
 printf 'Scientific reference datasets, API credentials, and licensed cache data are not installed by this command.\n'

@@ -25,7 +25,7 @@ Usage: install_external_tools.sh --mamba PATH [--jobs N]
 
 Install checksum- or commit-verified scientific programs into the active
 PostGWAS Conda prefix on Apple-silicon macOS or glibc Linux x86-64. This
-script is called by install_postgwas.sh --all-tools; it is not a standalone
+script is called by install_postgwas.sh; it is not a standalone
 environment creator.
 EOF
 }

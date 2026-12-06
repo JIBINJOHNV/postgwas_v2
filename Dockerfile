@@ -23,7 +23,7 @@ COPY pyproject.toml README.md environment.yml ./
 COPY src ./src
 COPY tools ./tools
 ARG POSTGWAS_INSTALL_JOBS=2
-RUN bash tools/setup/install_postgwas.sh --all-tools --name postgwas \
+RUN bash tools/setup/install_postgwas.sh --name postgwas \
     --jobs "${POSTGWAS_INSTALL_JOBS}"
 
 # Conda activation supplies the same isolated runtime settings as native use.

@@ -184,7 +184,7 @@ def test_current_installation_commands_are_not_harvested_as_analyses(
     readme = tmp_path / "README.md"
     readme.write_text(
         "```bash\n"
-        "bash tools/setup/install_postgwas.sh --all-tools --name postgwas\n"
+        "bash tools/setup/install_postgwas.sh --name postgwas\n"
         "conda activate postgwas\n"
         "postgwas --help\n"
         "```\n",
@@ -197,7 +197,7 @@ def test_current_installation_commands_are_not_harvested_as_analyses(
 
 
 @pytest.mark.parametrize("command,expected", [
-    ("bash tools/setup/install_postgwas.sh --all-tools --update --name postgwas --jobs 2", ()),
+    ("bash tools/setup/install_postgwas.sh --update --name postgwas --jobs 2", ()),
     ("bash tools/setup/install_postgwas.sh --name 'postgwas' --work-directory '/scratch/my runs'", ()),
     ("docker run --name postgwas --rm postgwas:local postgwas --help", ("postgwas --help",)),
 ])

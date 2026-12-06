@@ -69,13 +69,12 @@ jobs:
       - name: Install and verify the complete PostGWAS environment
         run: >-
           bash tools/setup/install_postgwas.sh
-          --all-tools
           --name postgwas-ci
           --jobs 2
 
       - name: Update and verify the existing PostGWAS environment
         run: >-
           bash tools/setup/install_postgwas.sh
-          --all-tools --update
+          --update
           --name postgwas-ci
           --jobs 2

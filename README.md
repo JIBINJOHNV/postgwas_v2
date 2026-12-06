@@ -15,58 +15,40 @@ PostGWAS is a command-line toolkit for preparing and analysing GWAS summary stat
 Choose a local Mamba installation or build the Linux Docker image. Both routes
 require the reference data for your selected analyses separately.
 
-### Option 1: install locally with Mamba
+### Install locally with Mamba
 
-The full installer installs PostGWAS and its analysis tools on Apple-silicon
-Macs and glibc-based x86-64 Linux systems. Before running it, install and
+The installer sets up PostGWAS and all supported analysis tools by default on
+Apple-silicon Macs and glibc-based x86-64 Linux systems. Before running it, install and
 initialise [Miniforge with Mamba](https://github.com/conda-forge/miniforge).
 Apple-silicon Macs also require Apple Command Line Tools and Rosetta 2.
 
 ```bash
 git clone https://github.com/JIBINJOHNV/postgwas_v2.git
 cd postgwas_v2
-bash tools/setup/install_postgwas.sh --all-tools --name postgwas
+bash tools/setup/install_postgwas.sh --name postgwas
 conda activate postgwas
 ```
+
+To use more parallel jobs when building software from source, add `--jobs 4`
+(or another value within your CPU allocation). The default is two jobs.
 
 For later updates, keep the same environment and run from the repository:
 
 ```bash
 git pull --ff-only origin main
-bash tools/setup/install_postgwas.sh --all-tools --update --name postgwas --jobs 2
+bash tools/setup/install_postgwas.sh --update --name postgwas --jobs 2
 conda activate postgwas
 ```
 
-Replace `postgwas` with your existing environment name. This refreshes PostGWAS
-and resolves the current dependency requirements, reusing native tools whose
-build records and installed files still match. Older installations without
-these records need a one-time rebuild of those tools. Stop running analyses
-before updating; the installer does not rerun analyses or regenerate inputs.
-See [update details](docs/wiki/getting-started/installation.md#update-an-existing-installation).
+Stop running analyses before updating. Replace `postgwas` with your existing
+environment name. [Update details](docs/wiki/getting-started/installation.md#update-an-existing-installation)
 
-Without `--update`, the installer requires a new environment name. You activate
-one environment; tools with incompatible dependencies use managed internal
-environments. Not every tool runs natively on Apple silicon.
-
-Intel macOS supports the portable subset, not the complete installer. Native
-Windows and Linux ARM64 are not supported by these installation paths.
+Intel Mac users can use the Linux Docker image. [Supported platforms](docs/wiki/getting-started/installation.md#supported-platforms)
 
 ### Verify the local installation
 
-The single installer command explicitly installs the pip requirements from
-`environment.yml` using the selected environment's Python, then installs
-PostGWAS. This includes `polars-lts-cpu`, which provides the `polars` module;
-no separate pip installation is required. It exercises every registered public
-command's help entry point (including harmonisation), checks Python dependency
-consistency, and runs the native software verifier before reporting success.
-Failed checks stop installation with a nonzero exit and a diagnostic. Command
-checks run before native builds and again afterwards to catch later changes.
-
-Software checks are not an analysis-readiness certificate. Reference panels,
-expression data, annotation caches and service credentials must be prepared
-separately for the analyses you select.
-
-After activating the installed environment, run:
+The installer verifies PostGWAS and its tools before reporting success. Run
+these checks in the activated environment.
 
 ```bash
 postgwas --help
@@ -75,9 +57,9 @@ python -m pip check
 bcftools --version
 ```
 
-The help commands should display the command options, pip should report no broken requirements, and bcftools should print its version. For an `--all-tools` installation, the [complete software check](docs/wiki/getting-started/installation.md#verify-the-local-installation) also tests external programs.
+For the full set of software checks, see [Verify the local installation](docs/wiki/getting-started/installation.md#verify-the-local-installation).
 
-### Option 2: build and run with Docker
+### Build and run with Docker
 
 Install and start [Docker Desktop on macOS](https://docs.docker.com/desktop/setup/install/mac-install/)
 or [Docker Engine on Linux](https://docs.docker.com/engine/install/). From a
@@ -101,7 +83,7 @@ build-context privacy and third-party image redistribution restrictions:
 
 [Docker setup and running analyses](docs/wiki/getting-started/installation.md#docker-installation)
 
-[Complete installation guide and platform table](docs/wiki/getting-started/installation.md) ·
+[Installation guide](docs/wiki/getting-started/installation.md) ·
 [Resource setup](docs/wiki/getting-started/resource-setup.md) ·
 [Troubleshooting](docs/wiki/help/troubleshooting.md)
 

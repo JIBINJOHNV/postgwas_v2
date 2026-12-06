@@ -54,7 +54,7 @@ def _configured_enrichment_python() -> Path:
         else:
             raise RuntimeError(
                 "The pathway-enrichment runtime is not configured. Run "
-                "tools/setup/install_postgwas.sh --all-tools and activate the "
+                "tools/setup/install_postgwas.sh and activate the "
                 "created environment."
             )
     python = Path(value).expanduser().resolve()

@@ -64,3 +64,50 @@ postgwas_runtime_environment manager "$2" ignored.yml "${@:3}"
     assert result.returncode == 2
     assert "--platform requires a value" in result.stderr
     assert not marker.exists()
+
+
+def test_installer_runs_full_stack_and_propagates_parallel_build_jobs(tmp_path):
+    installer = HELPER.with_name("install_postgwas.sh")
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "manager.log"
+    executable = '''#!/usr/bin/env bash
+set -eu
+printf '%s %s\\n' "${0##*/}" "$*" >> "$INSTALL_TEST_LOG"
+case "$*" in
+  'run -n install-test true') exit 1 ;;
+  'info --base') printf '%s\\n' "$INSTALL_TEST_BASE" ;;
+  *'bcftools plugin -l') printf 'liftover\\n' ;;
+esac
+'''
+    commands = {
+        "conda": executable,
+        "mamba": executable,
+        "uname": '#!/usr/bin/env bash\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+        "ldd": '#!/usr/bin/env bash\necho "ldd (GNU libc)"\n',
+    }
+    for name, source in commands.items():
+        program = binaries / name
+        program.write_text(source)
+        program.chmod(0o755)
+    environment = dict(os.environ, PATH=f"{binaries}:/usr/bin:/bin", INSTALL_TEST_LOG=str(log),
+                       INSTALL_TEST_BASE=str(tmp_path), POSTGWAS_SETUP_PYTHON=sys.executable)
+    result = subprocess.run([
+        "bash", str(installer), "--name", "install-test", "--jobs", "4",
+        "--work-directory", str(tmp_path / "work"), "--cache-directory", str(tmp_path / "cache"),
+    ], env=environment, check=False, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    commands_called = log.read_text()
+    assert "Source-build jobs: 4" in result.stdout
+    assert "verify_mamba_installation.sh" in commands_called
+    external = next(line for line in commands_called.splitlines() if "install_external_tools.sh" in line)
+    assert external.endswith("--jobs 4")
+
+
+@pytest.mark.parametrize("option", ["--all-tools", "--portable"])
+def test_installer_rejects_removed_install_modes(option):
+    installer = HELPER.with_name("install_postgwas.sh")
+    result = subprocess.run(["bash", str(installer), option], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert f"unknown option: {option}" in result.stderr
+    assert "install the complete supported" in result.stderr
