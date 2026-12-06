@@ -2,11 +2,11 @@
 
 A sample sheet tells PostGWAS which GWAS summary-statistics file to read and what its columns mean. Save it as a CSV or TSV with a header and **one row per dataset**. If the position column in your GWAS file is called `BP`, enter `BP` in the sample sheet's `position_column` field.
 
-Start with the [sample-sheet README](../../../examples/configs/harmonisation/README.md) for step-by-step instructions to create the sheet manually or with the generator, verify every row, and run harmonisation.
+Start with the [sample-sheet README](https://github.com/JIBINJOHNV/postgwas_v2/blob/main/examples/configs/harmonisation/README.md) for step-by-step instructions to create the sheet manually or with the generator, verify every row, and run harmonisation.
 
 ## 1. Create `studies.csv`
 
-Start with the [quantitative CSV template](../../../examples/configs/harmonisation/sample_sheet_quantitative.csv) or the [case-control CSV template](../../../examples/configs/harmonisation/sample_sheet_case_control.csv). For multiple files, you can [generate a draft from their headers](#generate-a-draft-from-gwas-headers).
+Start with the [quantitative CSV template](https://github.com/JIBINJOHNV/postgwas_v2/blob/main/examples/configs/harmonisation/sample_sheet_quantitative.csv) or the [case-control CSV template](https://github.com/JIBINJOHNV/postgwas_v2/blob/main/examples/configs/harmonisation/sample_sheet_case_control.csv). For multiple files, you can [generate a draft from their headers](#generate-a-draft-from-gwas-headers).
 
 These two complete examples show the GWAS header and the corresponding sample sheet. The paths are illustrative. Put your summary statistics next to `studies.csv` in a folder named `raw`, or replace the paths with your own. Match the source column names, including their case and any leading `#`.
 
@@ -155,7 +155,7 @@ Shared setup failures, duplicate identities and sheet errors that prevent assign
 
 ## Generate a draft from GWAS headers
 
-Follow [Option B in the sample-sheet README](../../../examples/configs/harmonisation/README.md#option-b--generate-a-draft-from-your-gwas-files) for the generator command, its three output files, and the checklist to apply before saving `studies.csv`.
+Follow [Option B in the sample-sheet README](https://github.com/JIBINJOHNV/postgwas_v2/blob/main/examples/configs/harmonisation/README.md#option-b--generate-a-draft-from-your-gwas-files) for the generator command, its three output files, and the checklist to apply before saving `studies.csv`.
 
 <details>
 <summary>Generator options, file handling and review reports</summary>

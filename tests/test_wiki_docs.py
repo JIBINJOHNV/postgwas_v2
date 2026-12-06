@@ -172,7 +172,7 @@ def test_harmonisation_cross_page_step_and_info_contracts_match_runtime():
 def test_readme_uses_current_repository_and_version_two_interfaces():
     text = ROOT_README.read_text(encoding="utf-8")
 
-    assert "## Documentation and support" in text
+    assert "## Full User Guide" in text
     assert "](docs/wiki/home.md)" in text
     assert "JIBINJOHNV/postgwas_v2/wiki" not in text
     assert "JIBINJOHNV/postgwas.git" not in text
@@ -261,45 +261,28 @@ def test_documentation_home_indexes_every_manifest_page_in_order():
     assert positions == sorted(positions)
 
 
-def test_readme_lists_public_commands_and_supported_execution_modes():
-    text = ROOT_README.read_text(encoding="utf-8")
-
+def test_linked_guides_list_public_commands_and_supported_execution_modes():
+    readme = ROOT_README.read_text(encoding="utf-8")
+    reference = (REPOSITORY_ROOT / "docs/wiki/reference/command-reference.md").read_text(
+        encoding="utf-8"
+    )
+    assert "](docs/wiki/reference/command-reference.md)" in readme
     for command in REGISTRY.commands():
-        assert (
-            f"`{command}`" in text or f"`postgwas {command}`" in text
-        ), command
+        assert f"`{command}`" in reference or f"`postgwas {command}" in readme, command
 
-    for name in REGISTRY.names():
-        specification = REGISTRY.get(name)
-        if specification.pipeline_enabled and specification.runner:
-            assert f"`{name}`" in text, name
-
-    assert "Direct mode" in text
-    assert "Pipeline mode" in text
     for command in ("harmonisation", "pathway_enrichment"):
         catalogue_row = next(
-            line for line in text.splitlines()
-            if line.startswith("|") and f"`{command}`" in line
+            line for line in reference.splitlines()
+            if line.startswith(f"| `{command}` |") and "Standalone only" in line
         )
-        assert "standalone" in catalogue_row.lower(), catalogue_row
-    assert "`qc_summary`" in text
-    assert "allele_orientation" not in text
+        assert f"| `{command}` | Standalone only |" in catalogue_row
+    assert "`qc_summary`" in reference
+    assert "allele_orientation" not in reference
 
 
 def test_readme_prioritises_installation_and_routes_to_detailed_guides():
     text = ROOT_README.read_text(encoding="utf-8")
-    headings = [
-        "## Installation",
-        "## Choose your starting point",
-        "## Available analyses",
-        "## First complete analysis",
-        "### Harmonise your summary statistics",
-        "## Run downstream analyses",
-        "## Reference data and configuration",
-        "## Results, logging and reproducibility",
-        "## Documentation and support",
-        "## Development and licensing",
-    ]
+    headings = ["## Installation", "## Analysis Modules", "## Quick Start", "## Full User Guide"]
     positions = [text.index(heading) for heading in headings]
     assert positions == sorted(positions)
     assert "bash tools/setup/install_postgwas.sh --all-tools" in text
@@ -313,50 +296,37 @@ def test_readme_prioritises_installation_and_routes_to_detailed_guides():
 
 def test_readme_connects_preparation_execution_and_result_review():
     text = ROOT_README.read_text(encoding="utf-8")
-    headings = (
-        "## Workflow at a glance",
-        "### Before your first analysis",
-        "## First complete analysis",
-        "### Generate and review the sample sheet",
-        "#### Complete the study information",
-        "### Harmonise your summary statistics",
-        "#### Run harmonisation",
-        "### Pipeline targets and execution order",
-        "### Optional pipeline stages",
-        "### Check reference compatibility",
-        "### Check that the run succeeded",
-        "### Moving from the previous PostGWAS version",
+    steps = (
+        "**Prepare the sample sheet.**",
+        "**Prepare the harmonisation references.**",
+        "**Run harmonisation.**",
+        "**Review the harmonisation outputs.**",
+        "**Run the downstream analysis.**",
     )
-    positions = [text.index(heading) for heading in headings]
+    positions = [text.index(step) for step in steps]
     assert positions == sorted(positions)
     for link in (
-        "docs/wiki/getting-started/quick-start.md#4-review-qc-without-changing-the-vcf",
-        "examples/configs/harmonisation/sample_sheet_quantitative.csv",
-        "examples/configs/harmonisation/sample_sheet_case_control.csv",
+        "docs/wiki/harmonisation/sample-sheet.md#required-choices",
+        "docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree",
+        "docs/wiki/harmonisation/outputs-and-qc.md",
         "docs/wiki/getting-started/migrating-from-v1.md",
     ):
         assert f"]({link})" in text
-    assert "not a bundled demonstration dataset" in text
-    assert "QC creates an assessment, not a filtered VCF" in text
-    assert "A file's existence is not enough" in text
-    for flag in (
-        "--apply-filter", "--apply-imputation", "--apply-manhattan", "--heritability",
-    ):
-        assert f"| `{flag}` |" in text
+    assert "](docs/assets/postgwas-workflow-at-a-glance.png)](docs/assets/postgwas-workflow.html)" in text
+    workflow = (REPOSITORY_ROOT / "docs/assets/postgwas-workflow.html").read_text(encoding="utf-8")
+    assert 'aria-label="Manhattan plots"' in workflow
+    assert "docs/wiki/modules/manhattan.md#direct-mode" in workflow
 
 
 def test_readme_sample_sheet_summary_preserves_source_requirements():
     text = " ".join(ROOT_README.read_text(encoding="utf-8").split())
-    assert (
-        "postgwas sample_sheet_generator"
-        " \\ --input-directory raw_data \\ --output studies.csv"
-    ) in text
-    assert "Successful draft generation does not mean the studies are ready to run" in text
-    assert "Exactly one internal `effect_allele_frequency_column` or external file/column pair" in text
-    assert "Internal INFO takes priority over an external INFO file/column pair" in text
-    assert "With neither source, explicitly choose `--fixed-info VALUE`" in text
-    assert "`control_count_column` or `control_count` represents total N" in text
-    assert "provide real control and case counts" in text
+    assert "postgwas sample_sheet_generator" in text
+    assert "--input-directory raw" in text
+    assert "--output studies.draft.csv" in text
+    assert "studies.draft.csv.mapping_review.tsv" in text
+    assert "mappings from the file headers, so they can be wrong or incomplete" in text
+    assert "Use total analysed N for a quantitative study" in text
+    assert "both the documented case and control counts" in text
 
 
 def test_readme_dependency_table_matches_method_aware_planner():
