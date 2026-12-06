@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import tempfile
+import zipfile
 
 from pip._vendor.packaging.requirements import Requirement
 from pip._vendor.packaging.utils import canonicalize_name, parse_wheel_filename
@@ -88,6 +89,35 @@ def project_sources(root):
     return configuration, hashes
 
 
+def package_file_hashes(sources):
+    return {
+        name.removeprefix("src/"): digest
+        for name, digest in sources.items()
+        if name.startswith("src/")
+    }
+
+
+def wheel_matches_sources(wheel, expected_files):
+    """Check the wheel payload against the requested package source."""
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            members = [
+                member for member in archive.infolist()
+                if member.filename.startswith("postgwas/") and not member.is_dir()
+            ]
+            if len(members) != len(expected_files):
+                return False
+            if {member.filename for member in members} != expected_files.keys():
+                return False
+            return all(
+                hashlib.sha256(archive.read(member)).hexdigest()
+                == expected_files[member.filename]
+                for member in members
+            )
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile):
+        return False
+
+
 def package_current(root, editable=False, verify_receipt=True):
     configuration, hashes = project_sources(root)
     project = configuration["project"]
@@ -145,7 +175,7 @@ def package_current(root, editable=False, verify_receipt=True):
             return False
     if editable:
         return Path(importlib.util.find_spec("postgwas").origin).resolve() == (root / "src/postgwas/__init__.py").resolve()
-    expected_files = {name.removeprefix("src/"): sha for name,sha in hashes.items() if name.startswith("src/")}
+    expected_files = package_file_hashes(hashes)
     installed_files = {str(name) for name in distribution.files or [] if str(name).startswith("postgwas/") and "__pycache__" not in str(name) and not str(name).endswith((".pyc", ".pyo"))}
     if installed_files != set(expected_files):
         return False
@@ -167,17 +197,38 @@ def install_package(root, wheel_directory, editable=False):
         directory.mkdir(parents=True, exist_ok=True)
         wheel = None
         compatible = set(sys_tags())
+        expected_files = package_file_hashes(hashes)
         for candidate in sorted(directory.glob("*.whl")):
             checksum = candidate.with_suffix(candidate.suffix + ".sha256")
-            if checksum.is_file() and hashlib.sha256(candidate.read_bytes()).hexdigest() == checksum.read_text().strip() and parse_wheel_filename(candidate.name)[3] & compatible:
+            if (
+                checksum.is_file()
+                and hashlib.sha256(candidate.read_bytes()).hexdigest() == checksum.read_text().strip()
+                and parse_wheel_filename(candidate.name)[3] & compatible
+                and wheel_matches_sources(candidate, expected_files)
+            ):
                 wheel = candidate
                 break
         if wheel is None:
             with tempfile.TemporaryDirectory(prefix="postgwas-wheel-") as temporary:
-                subprocess.run([sys.executable, "-I", "-m", "pip", "--isolated", "wheel", "--no-deps", "--no-build-isolation", "--wheel-dir", temporary, str(root)], check=True)
-                candidates = list(Path(temporary).glob("*.whl"))
+                temporary_root = Path(temporary)
+                source = temporary_root / "source"
+                # Setuptools can reuse build/lib and egg-info from the checkout.
+                # A clean snapshot includes only the inputs used for the cache key.
+                for name in hashes:
+                    target = source / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(root / name, target)
+                subprocess.run(
+                    [sys.executable, "-I", "-m", "pip", "--isolated", "wheel",
+                     "--no-deps", "--no-build-isolation", "--wheel-dir",
+                     temporary, str(source)],
+                    check=True,
+                )
+                candidates = list(temporary_root.glob("*.whl"))
                 if len(candidates) != 1 or project_sources(root)[1] != hashes:
                     raise RuntimeError("Package inputs changed or wheel build did not produce exactly one artifact")
+                if not wheel_matches_sources(candidates[0], expected_files):
+                    raise RuntimeError("Built PostGWAS wheel does not match the requested package source")
                 wheel = directory / candidates[0].name
                 temporary_wheel = directory / (".wheel-" + str(os.getpid()))
                 shutil.copyfile(candidates[0], temporary_wheel)

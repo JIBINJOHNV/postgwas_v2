@@ -1,5 +1,6 @@
 """Behavioral regressions for incremental, verified installer updates."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -106,6 +107,8 @@ where=["src"]
 ''')
     code = package / "__init__.py"
     code.write_text("value = 1\n")
+    obsolete = package / "obsolete.py"
+    obsolete.write_text("# Removed by the next update\n")
     args = ["package", "--repository-root", source, "--wheel-directory", tmp_path / "wheels"]
     first = run("python_runtime.py", *args, python=python)
     assert first.returncode == 0, first.stdout + first.stderr
@@ -120,11 +123,30 @@ where=["src"]
     assert "Building wheel" not in shared.stdout
     assert len(list((tmp_path / "wheels").glob("*/*.whl"))) == 1
     code.write_text("value = 2\n")
+    obsolete.unlink()
+    stale_build_file = source / "build/lib/postgwas/obsolete.py"
+    stale_build_file.parent.mkdir(parents=True, exist_ok=True)
+    stale_build_file.write_text("# Left over from the previous wheel build\n")
+
+    spec = importlib.util.spec_from_file_location("package_runtime", SETUP / "python_runtime.py")
+    runtime = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runtime)
+    _, sources = runtime.project_sources(source)
+    cache_key = hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()
+    previous_wheel, = (tmp_path / "wheels").glob("*/*.whl")
+    cached_wheel = tmp_path / "wheels" / cache_key / previous_wheel.name
+    cached_wheel.parent.mkdir()
+    wheel_bytes = previous_wheel.read_bytes()
+    cached_wheel.write_bytes(wheel_bytes)
+    cached_wheel.with_suffix(".whl.sha256").write_text(hashlib.sha256(wheel_bytes).hexdigest())
+
     changed = run("python_runtime.py", *args, python=python)
     assert changed.returncode == 0, changed.stdout + changed.stderr
     check = subprocess.run([str(python), "-I", "-c", "import postgwas;print(postgwas.value)"], capture_output=True, text=True)
     assert check.stdout.strip() == "2"
     installed = prefix / ("lib/python%d.%d/site-packages/postgwas/__init__.py" % sys.version_info[:2])
+    assert not installed.with_name("obsolete.py").exists()
+    assert stale_build_file.is_file()
     installed.unlink()
     repaired = run("python_runtime.py", *args, python=python)
     assert repaired.returncode == 0, repaired.stdout + repaired.stderr
