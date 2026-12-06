@@ -338,7 +338,9 @@ def test_readme_connects_preparation_execution_and_result_review():
         "docs/wiki/getting-started/migrating-from-v1.md",
     ):
         assert f"]({link})" in text
-    assert "](docs/assets/postgwas-workflow-at-a-glance.png)](docs/assets/postgwas-workflow.html)" in text
+    assert "](docs/assets/postgwas-workflow-at-a-glance.png)](#analysis-modules)" in text
+    assert "## Analysis Modules" in text
+    assert "](docs/assets/postgwas-workflow.html)" not in text
     workflow = (REPOSITORY_ROOT / "docs/assets/postgwas-workflow.html").read_text(encoding="utf-8")
     assert 'aria-label="Manhattan plots"' in workflow
     assert "docs/wiki/modules/manhattan.md#direct-mode" in workflow

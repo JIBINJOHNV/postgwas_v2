@@ -8,9 +8,7 @@ PostGWAS is a command-line toolkit for preparing and analysing GWAS summary stat
 
 ## Workflow at a glance
 
-[![PostGWAS workflow at a glance](docs/assets/postgwas-workflow-at-a-glance.png)](docs/assets/postgwas-workflow.html)
-
-Download the [interactive workflow](docs/assets/postgwas-workflow.html) and open it in a browser to click individual modules and tutorials.
+[![PostGWAS workflow at a glance](docs/assets/postgwas-workflow-at-a-glance.png)](#analysis-modules)
 
 ## Installation
 
