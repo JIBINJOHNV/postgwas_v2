@@ -1,116 +1,61 @@
 # Harmonisation Outputs and QC
 
-For dataset `<dataset>`, the canonical dataset root is
-`<output>/<dataset>/harmonisation/`. Names below are the current packaged
-output-layout patterns; a changed canonical YAML changes the resolved paths.
-This layout applies to new runs; PostGWAS does not relocate results created by
-older versions.
+A harmonisation run for dataset `<dataset>` writes every output under
+`<output>/<dataset>/harmonisation/`, alongside a handful of shared, run-wide
+files under `<output>/run_metadata/`. The result you actually use downstream
+is a pair of reference-aligned GWAS-VCFs; everything else on this page is
+reporting, evidence, and QC built to help you trust and audit those VCFs
+before you rely on them.
 
-## Input completeness and numeric conversion
+This page covers the primary VCFs and their metadata, the run reports,
+and the row-level evidence and QC tables behind those reports. Names below are
+the current packaged output-layout patterns; a changed canonical YAML
+changes the resolved paths, and this layout applies to new runs only —
+PostGWAS does not relocate results created by older versions.
 
-Direct harmonisation uses a compact **File validation** section. It reports
-passed file groups and dataset preflight counts, then shows any problems with
-their file paths. The validation audit includes resource purposes, configured
-filename patterns, file identities, index checks, and detailed observations.
+## On this page
 
-One **Input validation** section in the terminal and saved screen report combines
-dataset/source identity, effective field mappings, each field's missing/conversion
-counts and the read-stage removal ledger. It identifies the actual study column
-or selected external/fixed source. Established file references are reused;
-unregistered paths/templates retain their exact declaration. A separate verbose
-sample-sheet dump is not repeated in the readable stream. **Missing in input** counts
-original missing tokens across rows remaining after explicit chromosome
-exclusion. **Invalid numeric** counts
-non-missing cells changed to null by scalar conversion, using only the
-non-missing values assessed after initial missing-field and coordinate filtering.
-These denominators can differ; conversion failures are not automatically row
-removals. Counts reuse the existing parsers rather than scanning the data again.
+- [Outputs at a glance](#outputs-at-a-glance)
+- [Primary VCFs](#primary-vcfs)
+  - [PostGWAS VCF metadata](#postgwas-vcf-metadata)
+  - [Consequence annotations](#consequence-annotations)
+- [HTML reports](#html-reports)
+- [Run-level dataset summary](#run-level-dataset-summary)
+- [Input completeness and numeric conversion](#input-completeness-and-numeric-conversion)
+- [Study-wide decisions and inference notices](#study-wide-decisions-and-inference-notices)
+- [Screen report](#screen-report)
+- [Rejections and duplicate evidence](#rejections-and-duplicate-evidence)
+- [QC summaries](#qc-summaries)
+- [Frequency QC](#frequency-qc)
+- [Optional concordance validation](#optional-concordance-validation)
+- [Logs and provenance](#logs-and-provenance)
+- [What to review before downstream use](#what-to-review-before-downstream-use)
+- [Related pages](#related-pages)
 
-For example, 11,749,765 input rows with 315,449 read-stage mandatory-field
-removals leave 11,434,316 retained rows. Missingness assessed on the original
-input and conversion assessed on the retained rows keep those different
-denominators. Missing counts for several fields are not summed into another
-removal total; the disjoint row ledger owns removal accounting.
+## Outputs at a glance
 
-An absent Z column is reported as not supplied, with a planned calculation from
-harmonised BETA and SE; it never borrows the effect column's missing count.
-Missing identifiers use `CHROM_POS_OA_EA` for variants retained at identifier
-processing. For reference-matched variants this is `CHROM_POS_REF_ALT`. Missing INFO actions reflect the resolved
-`info.on_missing` setting. Multi-value INFO parsing and position validation are
-identified separately rather than reported as zero scalar conversion failures.
-Nonzero percentages below 0.01% display as `<0.01%`.
-
-Successful conversion does not establish valid scientific ranges or statistical
-consistency. The detailed field-completeness TSV retains technical lifecycle
-information and adds per-column numeric conversion evidence as JSON.
-
-## Study-wide decisions and inference notices
-
-An orchestrated run emits one **Study-wide decisions and evidence** report after
-AF approval, INFO resolution, partition validation and chromosome-set checks,
-immediately before prepared worker inputs are returned. It contains the build,
-effect, SE, P-value, BETA/Z, strand, AF A/B and INFO decisions together. A and any
-selected replacement B share one frequency subsection with their separate roles,
-saved screens and terminal preparation outcome. No preliminary pending report
-is followed by a second full report. Preparation approval does not establish
-successful chromosome processing, final output validation or analysis readiness.
-
-The build section shows one selected dataset build and pooled evidence, without
-routine chromosome-by-chromosome rows in the readable terminal, screen or
-dataset log. Full chromosome build evidence, distinct loci and normal/fallback
-gate outcomes remain in structured stage evidence and successful/failed
-manifests. A blocking conflict may identify the affected chromosomes in the
-dataset failure reason.
-
-When effect type is inferred automatically, an inline warning shows the study
-column, inferred type, usable-value count, zero/negative count and percentage,
-and median. The odds-ratio acceptance threshold and median interval are taken
-from the resolved configuration, not fixed display defaults. The warning states
-the planned transformation and asks the user to verify the study documentation
-before declaring `effect_type`. The detailed explanation remains in the canonical
-log. This presentation does not change the inference or scientific calculations.
-
-An automatically selected p-value scale has a matching inline warning in the
-same consolidated report. It shows the exact input column, finite numeric
-count, excluded missing/non-numeric/non-finite count, observed range, and the
-count and percentage above the resolved detection threshold. The displayed
-minimum count, minimum percentage and median interval come from the detector's
-recorded configuration. The median check is applied only to a `neglog10`
-candidate; selecting `raw` does not establish that every cell is a valid
-probability. The notice states whether values will remain raw or be converted
-from `-log10(P)` using `P = 10^(-input value)`, and asks the user to confirm
-`p_value_type` in the sample sheet or `pvalue.type` in YAML. It does not infer
-whether the statistical test is one-sided or two-sided.
-
-These routine notices are shown once in the orchestrated report when the study
-applies automatic inference, not
-when an explicit sample-sheet/YAML scale is applied or when detection fails.
-Excluded values are omitted from inference, not removed at this step. The notice
-is returned with the study decisions and saved in the canonical log; the screen
-recorder captures the consolidated report even with terminal display hidden.
-Direct library calls retain immediate inference notices by default; declaration
-conflicts and fatal warnings remain immediate in every mode.
-Chromosome workers reuse the decision without repeating this notice. Detection,
-conversion, missingness and range policies remain unchanged; no additional
-data scan is performed. Any tolerated negative values still follow the
-configured chromosome range policy, which can reject, null or fail.
-
-If preparation fails before its report, one partial report retains only measured
-or known evidence, the failed check and the stop reason. Unperformed checks are
-not described as passed. This covers failures in AF/staging, INFO inference,
-partition writing and final chromosome checks. Failures after the report show
-the failing stage and new findings without replaying unchanged build or
-statistic-type sections. Mandatory stage start/completion/failure messages,
-chromosome progress and final output/completeness summaries remain in place.
+| Output | What it contains |
+| --- | --- |
+| `<dataset>_GRCh37_merged.vcf.gz`, `<dataset>_GRCh38_merged.vcf.gz` | The two primary, reference-aligned GWAS-VCFs — the actual scientific deliverable of a run, one per genome build, each indexed and reconciled before publication. |
+| VCF header (inside each primary VCF) | Scientific provenance (selected build, AF/INFO sources, strand decisions) and QC settings, followed by variant and SNV counts for that build. See [PostGWAS VCF metadata](#postgwas-vcf-metadata). |
+| `INFO/BCSQ` (inside each primary VCF) | Per-record consequence annotation from `bcftools csq --local-csq`. See [Consequence annotations](#consequence-annotations). |
+| `<dataset>_harmonisation_report.html` | A standalone, self-contained HTML report for this one dataset: input validation, build and strand decisions, effect/SE/P-value/INFO/AF handling, and VCF QC, in one browsable page. |
+| `harmonisation_run_report.csv` / `.html` | One row per dataset in the sample sheet: status, build/effect/P-value decisions, strand and frequency counts, and final VCF/QC counts — the CSV for scripting, the HTML for browsing and linking out to each dataset's own report. |
+| Terminal / screen output | What the run tells you as it happens: file- and input-validation evidence, then one consolidated report of every study-wide decision (build, effect type, P-value scale, strand, AF, INFO). See [Input completeness and numeric conversion](#input-completeness-and-numeric-conversion) and [Study-wide decisions and inference notices](#study-wide-decisions-and-inference-notices). |
+| `<dataset>_screen_report.txt` | A persistent plain-text copy of that same terminal output, flushed as it is produced. |
+| `rejected/<dataset>_rejected_variants.tsv.gz`, `qc_summary/<dataset>_reject_reasons.tsv`, `qc_summary/<dataset>_duplicates.tsv` | Row-level evidence for every excluded or duplicate variant: the full rejected-row table, reject reasons grouped by step, and duplicate-group classification. |
+| `qc_summary/*.tsv`, `*_qc_assessment.json`, `*_qc_summary.csv`, `reports/*_qc_report.html` | The QC assessment results, with full rule criteria and accounting. It is reported only — it never filters the delivered VCF. |
+| `eaf_qc/` | Per-chromosome records with missing or out-of-range study EAF. |
+| `qc_summary/concordance/` (only with `--validate`) | A direct comparison of the delivered VCF against the original input file: value mismatches, input-only and VCF-only variants, and matched-row diagnostics. |
+| `run_metadata/`, `logs/` | Run and dataset logs, the resolved YAML configuration actually used, and provenance for every stage. |
 
 ## Primary VCFs
 
 Chromosome screen summaries use separate labelled sections in processing order:
 effect-scale conversion, strand/allele alignment and EAF, sample size, effect
 inputs, p-values, SE, Z, effect QC, INFO, identifiers and final completeness.
-The accounting section reports overall removals once. Strand/EAF removals are
-explicitly labelled as a combined total; additional AF removals are the drop
-after strand alignment. Reference-frequency disagreements kept by a warning
+The accounting section reports overall removals once. The allele alignment and frequency QC section reports one combined removal
+total and lists the recorded reasons and actions. Reference-frequency disagreements kept by a warning
 policy are reported as retained observations, not changed frequencies.
 
 The VCF section distinguishes variants rejected by liftover from successfully
@@ -150,12 +95,12 @@ build and records the following dataset-level counts.
 
 The input-build VCF also records the selected reference panel and population,
 the closest supported population and frequency similarity metrics, and the
-active virtual QC rules. Population-frequency coverage gives the count and
+active QC rules. Population-frequency coverage gives the count and
 share of all VCF records with valid study and reference frequencies for each
 population. Reference mismatches give the count above the configured absolute
 ALT-allele frequency difference among records comparable to the selected
-reference. The total QC pass count describes the virtual subset of the original
-output. Files derived by filtering or subsetting the original VCF may inherit
+reference. The QC pass count is the number of variants in the original output
+that pass every active QC rule. Files derived by filtering or subsetting the original VCF may inherit
 its header metadata, which describes the original output.
 
 Inspect the metadata with `bcftools view --no-version -h FILE.vcf.gz`. The two
@@ -178,6 +123,93 @@ The canonical log records `PARAM consequence_annotation` with
 `postgwas_consequence_annotation` records `local_per_record` on merged annotated
 source-build, target-build, and not-lifted outputs. The raw GWAS-to-VCF merge
 records `not_applied` because consequence annotation has not been run on it.
+
+## HTML reports
+
+Every selected sample has a standalone report at
+`<output>/<dataset>/harmonisation/<dataset>_harmonisation_report.html`. It
+follows the analysis from input validation to final outputs. Use the opening
+findings for a quick review, the section navigation to follow a question, and
+expandable evidence for the underlying counts and settings. A processing status
+of `OK` means the required operation completed; it does not mean every variant
+passed every QC rule or that all warnings can be ignored.
+
+The standalone report follows the combined HTML report's section order:
+**Dataset outcome and outputs**, **Study preparation**, **Genome build and
+strand**, **Effect size**, **Standard error**, **P-value**, **INFO score**,
+**Allele frequency**, and **VCF quality control**. Each table describes the
+selected dataset. When recorded, the outcome includes build-specific VCF and
+index links and the findings that need attention. QC pass counts apply to the
+build that was assessed.
+
+Dataset-specific detail sits beside the relevant section. Expand **Study and
+run** for timings and chromosome coverage, **Study-wide decisions** for the
+recorded interpretation, and **Strand and allele-frequency harmonisation** for
+orientation checks and disagreements. The P-value section includes stage counts
+and zero-P recovery. VCF QC includes output counts by build, reference-population
+similarity, rule-specific QC, and input–VCF concordance. Further detail covers
+export, liftover, and sample-size handling.
+
+Open **Detailed evidence by processing step** for input mappings, the full
+chromosome steps, scheduling and retries, row accounting, merge details,
+configuration, and provenance. This evidence also contains the SNP, indel,
+and other-variant concordance breakdown when available.
+
+These summaries reuse saved manifest, chromosome-stage and QC metrics. They do
+not scan raw summary statistics or VCFs again, rerun scientific tests, or alter
+any variant. Display percentages use the named recorded denominator; tiny
+nonzero fractions are not rounded to zero or complete coverage. Each aggregated
+chromosome metric retains its own coverage. Sample-size ranges use extrema,
+never averaged chromosome medians. Target liftover totals are explicitly
+labelled chromosome-stage totals rather than new merged-VCF measurements.
+
+Checks that were unnecessary or not reached remain visible rather than being
+silently omitted. Missing evidence is labelled as not recorded, not applicable,
+or not requested when that distinction is supported; it is never converted to
+a zero count or an invented pass. Per-chromosome details retain the recorded
+stage metrics so supplied statistics, derived values, corrections, exclusions
+and retained warnings can be distinguished. Coverage is important for partial
+runs: totals from completed chromosomes must not be read as whole-study totals
+when other chromosomes did not finish.
+
+Genome-build labels distinguish source-build from target-build VCFs. A
+successfully lifted variant excluded by a policy is not the same as a variant
+that failed liftover. Likewise, a retained reference-frequency disagreement is
+not a changed frequency. Strand and EAF removals are not additional independent
+totals to sum when one includes the other.
+
+The population result describes allele-frequency similarity among the reference
+populations compared, not confirmation of ancestry. Comparisons can have different usable
+denominators; consult their recorded eligibility and missing-value evidence.
+The QC assessment section displays recorded rule criteria and results, explains
+overlapping failures, and makes clear that the merged VCF is not physically
+filtered by this assessment. Low-Neff findings and other diagnostics should be
+interpreted according to their configured action rather than assumed to be
+automatic exclusions.
+
+`<output>/run_metadata/harmonisation_run_report.html` begins with a
+one-row-per-sample overview and provides dataset search plus expandable
+complete report sections for every selected sample in sample-sheet order. It
+therefore remains useful when some samples are `OK` and others are `PARTIAL`,
+`FAILED`, `PREFLIGHT_FAILED`,
+`INTERRUPTED`, or not yet run. Each overview row links to the corresponding
+standalone report.
+
+Output links are relative to the report when a report location is known, so
+moving the output tree together preserves those links. Full recorded paths
+remain available for provenance. A missing output is described instead of
+offered as a working download; an intermediate is labelled as intentionally
+removed only when the recorded cleanup evidence supports that explanation.
+External references may still be unavailable on another computer. Keep the
+report, manifest, QC tables and final outputs together when sharing results;
+recorded full paths can reveal local directory names.
+
+HTML generation is presentation-only. It reuses the same in-memory run-summary
+records and already-read dataset manifests used for the CSV, including their
+existing chromosome summaries and QC-report paths. It does not query a VCF,
+reread summary statistics, or derive new scientific counts. Reports are
+written atomically; failure to write a promised HTML report stops reporting
+rather than allowing a nominally successful run without it.
 
 ## Run-level dataset summary
 
@@ -248,92 +280,103 @@ dataset makes the command exit nonzero, retaining successful outputs without
 creating a completed batch checkpoint. Invalid sheet rows remain detailed in
 the initial preflight CSV.
 
-## HTML reports
+## Input completeness and numeric conversion
 
-Every selected sample has a standalone report at
-`<output>/<dataset>/harmonisation/<dataset>_harmonisation_report.html`. It
-follows the analysis from input validation to final outputs. Use the opening
-findings for a quick review, the section navigation to follow a question, and
-expandable evidence for the underlying counts and settings. A processing status
-of `OK` means the required operation completed; it does not mean every variant
-passed every QC rule or that all warnings can be ignored.
+Direct harmonisation uses a compact **File validation** section. It reports
+passed file groups and dataset preflight counts, then shows any problems with
+their file paths. The validation audit includes resource purposes, configured
+filename patterns, file identities, index checks, and detailed observations.
 
-The standalone report follows the combined HTML report's section order:
-**Dataset outcome and outputs**, **Study preparation**, **Genome build and
-strand**, **Effect size**, **Standard error**, **P-value**, **INFO score**,
-**Allele frequency**, and **VCF quality control**. Each table describes the
-selected dataset. When recorded, the outcome includes build-specific VCF and
-index links and the findings that need attention. QC pass counts apply to the
-build that was assessed.
+One **Input validation** section in the terminal and saved screen report combines
+dataset/source identity, effective field mappings, each field's missing/conversion
+counts and the read-stage removal ledger. It identifies the actual study column
+or selected external/fixed source. Established file references are reused;
+unregistered paths/templates retain their exact declaration. A separate verbose
+sample-sheet dump is not repeated in the readable stream. **Missing in input** counts
+original missing tokens across rows remaining after explicit chromosome
+exclusion. **Invalid numeric** counts
+non-missing cells changed to null by scalar conversion, using only the
+non-missing values assessed after initial missing-field and coordinate filtering.
+These denominators can differ; conversion failures are not automatically row
+removals. Counts reuse the existing parsers rather than scanning the data again.
 
-Dataset-specific detail sits beside the relevant section. Expand **Study and
-run** for timings and chromosome coverage, **Study-wide decisions** for the
-recorded interpretation, and **Strand and allele-frequency harmonisation** for
-orientation checks and disagreements. The P-value section includes stage counts
-and zero-P recovery. VCF QC includes output counts by build, reference-population
-similarity, rule-specific QC, and input–VCF concordance. Further detail covers
-export, liftover, and sample-size handling.
+For example, 11,749,765 input rows with 315,449 read-stage mandatory-field
+removals leave 11,434,316 retained rows. Missingness assessed on the original
+input and conversion assessed on the retained rows keep those different
+denominators. Missing counts for several fields are not summed into another
+removal total; the disjoint row ledger owns removal accounting.
 
-Open **Detailed evidence by processing step** for input mappings, the full
-chromosome steps, scheduling and retries, row accounting, merge details,
-configuration, and provenance. This evidence also contains the SNP, indel,
-and other-variant concordance breakdown when available.
+An absent Z column is reported as not supplied, with a planned calculation from
+harmonised BETA and SE; it never borrows the effect column's missing count.
+Missing identifiers use `CHROM_POS_OA_EA` for variants retained at identifier
+processing. For reference-matched variants this is `CHROM_POS_REF_ALT`. Missing INFO actions reflect the resolved
+`info.on_missing` setting. Multi-value INFO parsing and position validation are
+identified separately rather than reported as zero scalar conversion failures.
+Nonzero percentages below 0.01% display as `<0.01%`.
 
-These summaries reuse saved manifest, chromosome-stage and QC metrics. They do
-not scan raw summary statistics or VCFs again, rerun scientific tests, or alter
-any variant. Display percentages use the named recorded denominator; tiny
-nonzero fractions are not rounded to zero or complete coverage. Each aggregated
-chromosome metric retains its own coverage. Sample-size ranges use extrema,
-never averaged chromosome medians. Target liftover totals are explicitly
-labelled chromosome-stage totals rather than new merged-VCF measurements.
+Successful conversion does not establish valid scientific ranges or statistical
+consistency. The detailed table at
+`qc_summary/<dataset>_field_completeness.tsv` retains field-processing
+evidence and includes per-column numeric conversion counts as JSON.
 
-Checks that were unnecessary or not reached remain visible rather than being
-silently omitted. Missing evidence is labelled as not recorded, not applicable,
-or not requested when that distinction is supported; it is never converted to
-a zero count or an invented pass. Per-chromosome details retain the recorded
-stage metrics so supplied statistics, derived values, corrections, exclusions
-and retained warnings can be distinguished. Coverage is important for partial
-runs: totals from completed chromosomes must not be read as whole-study totals
-when other chromosomes did not finish.
+## Study-wide decisions and inference notices
 
-Genome-build labels distinguish source-build from target-build VCFs. A
-successfully lifted variant excluded by a policy is not the same as a variant
-that failed liftover. Likewise, a retained reference-frequency disagreement is
-not a changed frequency. Strand and EAF removals are not additional independent
-totals to sum when one includes the other.
+An orchestrated run emits one **Study-wide decisions and evidence** report after
+AF approval, INFO resolution, partition validation and chromosome-set checks,
+immediately before prepared worker inputs are returned. It contains the build,
+effect, SE, P-value, BETA/Z, strand, AF A/B and INFO decisions together. A and any
+selected replacement B share one frequency subsection with their separate roles,
+saved screens and terminal preparation outcome. No preliminary pending report
+is followed by a second full report. Preparation approval does not establish
+successful chromosome processing, final output validation or analysis readiness.
 
-The population result describes allele-frequency similarity among the reference
-populations compared, not confirmation of ancestry. Comparisons can have different usable
-denominators; consult their recorded eligibility and missing-value evidence.
-The virtual-QC section displays recorded rule criteria and results, explains
-overlapping failures, and makes clear that the merged VCF is not physically
-filtered by this assessment. Low-Neff findings and other diagnostics should be
-interpreted according to their configured action rather than assumed to be
-automatic exclusions.
+The build section shows one selected dataset build and pooled evidence, without
+routine chromosome-by-chromosome rows in the readable terminal, screen or
+dataset log. Full chromosome build evidence, distinct loci and normal/fallback
+gate outcomes remain in structured stage evidence and successful/failed
+manifests. A blocking conflict may identify the affected chromosomes in the
+dataset failure reason.
 
-`<output>/run_metadata/harmonisation_run_report.html` begins with a
-one-row-per-sample overview and provides dataset search plus expandable
-complete report sections for every selected sample in sample-sheet order. It
-therefore remains useful when some samples are `OK` and others are `PARTIAL`,
-`FAILED`, `PREFLIGHT_FAILED`,
-`INTERRUPTED`, or not yet run. Each overview row links to the corresponding
-standalone report.
+When effect type is inferred automatically, an inline warning shows the study
+column, inferred type, usable-value count, zero/negative count and percentage,
+and median. The odds-ratio acceptance threshold and median interval are taken
+from the resolved configuration, not fixed display defaults. The warning states
+the planned transformation and asks the user to verify the study documentation
+before declaring `effect_type`. The detailed explanation remains in the canonical
+log. This presentation does not change the inference or scientific calculations.
 
-Output links are relative to the report when a report location is known, so
-moving the output tree together preserves those links. Full recorded paths
-remain available for provenance. A missing output is described instead of
-offered as a working download; an intermediate is labelled as intentionally
-removed only when the recorded cleanup evidence supports that explanation.
-External references may still be unavailable on another computer. Keep the
-report, manifest, QC tables and final outputs together when sharing results;
-recorded full paths can reveal local directory names.
+An automatically selected p-value scale has a matching inline warning in the
+same consolidated report. It shows the exact input column, finite numeric
+count, excluded missing/non-numeric/non-finite count, observed range, and the
+count and percentage above the resolved detection threshold. The displayed
+minimum count, minimum percentage and median interval come from the detector's
+recorded configuration. The median check is applied only to a `neglog10`
+candidate; selecting `raw` does not establish that every cell is a valid
+probability. The notice states whether values will remain raw or be converted
+from `-log10(P)` using `P = 10^(-input value)`, and asks the user to confirm
+`p_value_type` in the sample sheet or `pvalue.type` in YAML. It does not infer
+whether the statistical test is one-sided or two-sided.
 
-HTML generation is presentation-only. It reuses the same in-memory run-summary
-records and already-read dataset manifests used for the CSV, including their
-existing chromosome summaries and QC-report paths. It does not query a VCF,
-reread summary statistics, or derive new scientific counts. Reports are
-written atomically; failure to write a promised HTML report stops reporting
-rather than allowing a nominally successful run without it.
+These routine notices are shown once in the orchestrated report when the study
+applies automatic inference, not
+when an explicit sample-sheet/YAML scale is applied or when detection fails.
+Excluded values are omitted from inference, not removed at this step. The notice
+is returned with the study decisions and saved in the canonical log; the screen
+recorder captures the consolidated report even with terminal display hidden.
+Direct library calls retain immediate inference notices by default; declaration
+conflicts and fatal warnings remain immediate in every mode.
+Chromosome workers reuse the decision without repeating this notice. Detection,
+conversion, missingness and range policies remain unchanged; no additional
+data scan is performed. Any tolerated negative values still follow the
+configured chromosome range policy, which can reject, null or fail.
+
+If preparation fails before its report, one partial report retains only measured
+or known evidence, the failed check and the stop reason. Unperformed checks are
+not described as passed. This covers failures in AF/staging, INFO inference,
+partition writing and final chromosome checks. Failures after the report show
+the failing stage and new findings without replaying unchanged build or
+statistic-type sections. Mandatory stage start/completion/failure messages,
+chromosome progress and final output/completeness summaries remain in place.
 
 ## Screen report
 
@@ -425,10 +468,10 @@ smallest P value.
   statistics for the harmonised columns exported for VCF creation.
 - `qc_summary/<dataset>_gwas2vcf_column_mapping.json`: the validated common
   mapping from GWAS-to-VCF field names to exported column positions.
-- `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv`: raw merged-VCF and final
-  virtual-subset metrics.
+- `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv`: metrics for all assessed variants
+  and for variants passing QC rules.
 - `qc_summary/<dataset>_<build>_vcf_qc_rule_results.tsv`: each active rule,
-  scientific category and purpose, criterion, virtual-subset decision,
+  scientific category and purpose, criterion, configured QC decision,
   input-wide percentage, unique-only impact, overlap, and directional trigger
   counts evaluated against all input records.
 - `qc_summary/<dataset>_<build>_qc_assessment.json`: complete structured QC.
@@ -439,21 +482,21 @@ smallest P value.
   rules, and exact accounting, rendered from the same reconciled assessment
   without rereading the VCF.
 
-Rule counts can overlap. Only the combined mask defines total excluded and
-virtual QC-passed records. Harmonisation does not write a filtered replacement
-VCF from this assessment.
+A variant can match more than one rule. The total flagged count includes each
+variant once. Variants flagged by this assessment remain in the delivered VCF.
 
 The report separates score quality/completeness, reference concordance, allele
-compatibility, and analysis-scope decisions. It describes matching variants as
-excluded from the virtual subset rather than treating every SNP-only, MHC, or
-palindromic policy match as a defective variant. Configured PostGWAS provenance
-also states whether the assessed score is study measured or an external proxy.
+compatibility, and analysis-scope decisions. A flag means a variant matches
+a configured rule. SNP-only, MHC, and palindromic rules can reflect the
+intended analysis scope. PostGWAS provenance identifies whether the assessed
+score came from study measurements or an external proxy.
 
 This assessment is owned by the QC module and uses the schema-validated
 `modules.qc_summary` rules, VCF fields, build-specific MHC interval, table
 settings, and output layout. Harmonisation invokes that service internally and
-includes the resolved QC configuration in its provenance, so `postgwas qc` and
-harmonisation do not maintain separate summary policies.
+includes the resolved QC configuration in its provenance. Both the
+`qc_summary` pipeline target and harmonisation use the same assessment
+implementation.
 
 Harmonisation applies this assessment to its input-build merged VCF. The QC
 service infers the coordinate build from that VCF's exact
@@ -463,7 +506,8 @@ MHC interval; QC does not carry a separate configured target-build value.
 Every merged VCF declares its coordinate system explicitly as
 `##genome_build=<build>`. Source-build annotated and raw GWAS-to-VCF outputs use
 the detected input build; successfully lifted outputs use the target build. A
-not-lifted VCF uses the input build because those records never entered the
+merged not-lifted VCF (`<dataset>_notlifted_<target-build>_merged.vcf.gz`
+when written) uses the input build because those records never entered the
 target coordinate system. PostGWAS adds this line while the existing
 chromosome-concatenation stream is written, using uncompressed BCF between
 bcftools commands, so no second full-file pass is required. This follows the
@@ -651,8 +695,60 @@ report shows retained and removed unmatched counts separately.
 
 ## What to review before downstream use
 
-Confirm final status, inferred input build, complete chromosome set, primary
-VCF/index integrity, rejected fractions and reasons, liftover loss, raw and
-virtual QC counts, effective-N distribution, study/reference AF concordance,
-and any concordance-validation failures. Keep the raw VCF, reports, manifest,
-resolved YAML, and logs together.
+Before using any delivered VCF downstream, review each of these — a problem
+in one is often invisible in the others.
+
+- **Final status.** A dataset that isn't `OK` may have stopped partway
+  through chromosome processing, QC assessment, or optional validation; its
+  outputs can be partial even though a VCF file exists.
+- **Inferred input build.** When the build was detected rather than
+  declared, a wrong call misaligns every downstream reference lookup
+  (orientation, comparison panel, liftover, final VCF contigs) without
+  necessarily producing an obvious error elsewhere.
+- **Complete chromosome set.** A missing chromosome makes the run's strand,
+  QC, and count totals describe only the completed subset — never read a
+  partial total as a whole-study total.
+- **Primary VCF/index integrity.** A stale or corrupted index can make
+  downstream tools silently return incomplete results for some regions
+  rather than failing outright.
+- **Rejected fractions and reasons.** The reason matters as much as the
+  count — it separates expected, policy-driven loss (duplicates, endpoint
+  frequencies, an excluded chromosome) from unexpected loss that may point
+  to a wrong column mapping or reference mismatch.
+- **Liftover loss.** Liftover failure (a coordinate genuinely could not be
+  converted) and liftover exclusion (a converted record removed by the
+  configured swap policy) are different outcomes with different
+  implications; the reports distinguish them.
+- **QC variant counts.** Review how many variants in the VCF pass all active
+  rules and how many are flagged. Flagged variants remain in the delivered VCF.
+- **Effective-N distribution.** Neff reflects the statistical power
+  actually behind each variant; a distribution far from what the study's
+  declared sample size implies can miscalibrate anything downstream that
+  weights by N, such as a meta-analysis.
+- **Study/reference AF concordance.** This is a compatibility check against
+  a chosen reference population, not ancestry inference — a mismatch can
+  reflect a genuine population difference between the study and the
+  reference just as easily as a real orientation or input error, so the
+  pattern of disagreement matters more than the raw count.
+- **Any concordance-validation failures** (when `--validate` was used).
+  This is the only check that compares the delivered VCF directly against
+  the original input file, rather than against an external reference — it
+  can catch an export or orientation defect that reference-based QC would
+  not.
+
+Keep both final VCFs and their indexes with the reports, manifest, resolved
+YAML, and logs. The raw GWAS-to-VCF intermediate is retained on successful
+runs only when requested. Links in the HTML report and manifest are
+relative to the output tree, so moving files apart breaks navigation, and
+recorded full paths in a shared report can reveal local directory names.
+
+## Related pages
+
+- [Run Harmonisation](run-harmonisation.md) — what the command is for and
+  how to run it.
+- [Harmonisation Sample Sheet](sample-sheet.md) — how to declare your
+  study's columns.
+- [Processing Order](processing-order.md) — the sequence these outputs are
+  produced in and where each decision is recorded.
+- [Harmonisation Configuration](../../modules/harmonisation/configuration.md)
+  — the policies and thresholds controlling these decisions.
