@@ -9,7 +9,9 @@ from postgwas.core.dataframes import validate_cast_retention
 from postgwas.core.io.delimiters import delimiter_character, open_binary, skip_table_preamble
 from postgwas.core.io.tables import _delimited_header
 
-from .shared.variant_columns import canonical_chromosome_expression, canonical_position_expression
+from .shared.variant_columns import (
+    canonical_chromosome_expression, canonical_position_expression, excluded_chromosome_labels,
+)
 
 
 def read_study_orientation_reference(path, mapping, population, coordinates, policies, *, warn=None):
@@ -28,6 +30,7 @@ def read_study_orientation_reference(path, mapping, population, coordinates, pol
     coordinates = coordinates.unique()
     projected = sorted(columns, key=header.index)
     batch_bytes = int(policies.get("strand.reference_batch_bytes"))
+    excluded = excluded_chromosome_labels(policies)
     frames = []
     scanned = present = retained = 0
     with open_binary(path) as stream:
@@ -42,6 +45,11 @@ def read_study_orientation_reference(path, mapping, population, coordinates, pol
                 infer_schema_length=0, raise_if_empty=False,
                 null_values=list(policies.get("input.null_values")),
             )
+            scanned += frame.height
+            if excluded:
+                frame = frame.filter(~canonical_chromosome_expression(
+                    pl.col(chromosome), policies,
+                ).is_in(excluded).fill_null(False))
             if not frame.height:
                 continue
             present += frame.height - frame.get_column(position).null_count()
@@ -51,7 +59,6 @@ def read_study_orientation_reference(path, mapping, population, coordinates, pol
                 pl.col(population).cast(pl.Float64, strict=False),
             )
             retained += frame.height - frame.get_column(position).null_count()
-            scanned += frame.height
             value = pl.col(population)
             if frame.select((value.is_not_null() & ((value < 0) | (value > 1))).any()).item():
                 raise ValueError(f"Column {population!r} contains frequencies outside 0 to 1.")
@@ -66,7 +73,7 @@ def read_study_orientation_reference(path, mapping, population, coordinates, pol
     })
     return reference, {
         "method": "sequential", "path": str(path), "population": population,
-        "validation_scope": "sequential AF range and requested sites",
+        "validation_scope": "AF range across the configured chromosome scope and all alleles at requested sites",
         "requested_positions": coordinates.height, "rows_read": scanned,
         "rows_selected": reference.height, "elapsed_seconds": perf_counter() - started,
     }

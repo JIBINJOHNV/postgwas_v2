@@ -642,6 +642,20 @@ def frequency_summary_fields(decisions, *, policies=None, resources=None):
         return [("info", "Frequency decision", "Not recorded; no AF source decision available")]
     fields = [("analysis", "Frequency decision", outcome)]
     fields.extend(_input_frequency_summary_fields(decisions, initial, external, replacement))
+    if external:
+        methods = [(reference.get("reference_read") or {}).get("method")
+                   for reference in (decisions.get("eaf_prepared_references") or {}).values()]
+        bounded_count = methods.count("sequential")
+        full_table_count = methods.count("full_table")
+        scopes = []
+        if bounded_count:
+            scopes.append("Bounded scan (%s). Frequency range checked across the configured chromosome scope. "
+                          "Duplicate counts cover study positions." % format_count(bounded_count))
+        if full_table_count:
+            scopes.append("Full-table preparation (%s). Duplicate counts cover the loaded reference."
+                          % format_count(full_table_count))
+        if scopes:
+            fields.append(("info", "Orientation reference reads", " ".join(scopes)))
     references = {(r.get("default_eaf_file"), r.get("default_eaf_reference_column"))
         for r in resources.values() if r.get("default_eaf_file")}
     if references:

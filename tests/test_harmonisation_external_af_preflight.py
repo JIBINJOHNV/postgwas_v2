@@ -559,6 +559,7 @@ def test_identical_declared_source_reuses_default_preparation_without_external_p
         source_bindings=source_bindings, staging_summary=staging_summary)
     assert decisions["eaf_external_validation"]["raw_frequency_screen"]["usable"] == 1200
     for c in parts[3]:
+        assert decisions["eaf_prepared_references"][c]["reference_read"]["method"] == "full_table"
         result, qc, columns = adopt(parts, decisions, c)
         assert result.height == 600 and qc["external_merge_reused_aligned_strand_reference"] is True
         assert columns["eaf_col"] == ("AF" if staged else af.REFERENCE_AF_COLUMN)
@@ -784,3 +785,60 @@ def test_parallel_external_eaf_matches_serial(tmp_path, same_source):
     assert len(parallel[2]) == 2 and "2/2" in parallel[2][-1]
     assert all("chromosomes prepared" in message for message in parallel[2])
     assert parallel[3]
+
+
+@pytest.mark.parametrize("mode", ["distinct", "same", "mixed", "strict"])
+def test_initial_external_orientation_read_scope(tmp_path, mode):
+    from postgwas.core.input_validation import InputValidationSession
+    from postgwas.modules.harmonisation.html_report import render_dataset_report
+    from postgwas.modules.harmonisation.study_reporting import render_external_frequency_validation
+
+    policies = {"external_reference.non_identical_duplicate_action": "fail"} if mode == "strict" else {}
+    parts = fixture(tmp_path, same=mode == "same", study_swap=True, policies=policies)
+    if mode in ("same", "mixed"):
+        alias = tmp_path / "orientation_alias.tsv"
+        alias.symlink_to(parts[3]["1"]["default_eaf_file"])
+        parts[3]["1"]["user_eaf_file"] = str(alias)
+
+    with InputValidationSession(pipeline=False) as audit:
+        decisions = validate(parts)
+    reads = {chromosome: metadata["reference_read"]
+             for chromosome, metadata in decisions["eaf_prepared_references"].items()}
+    expected = {
+        "distinct": {"1": "sequential", "2": "sequential"},
+        "same": {"1": "full_table", "2": "full_table"},
+        "mixed": {"1": "full_table", "2": "sequential"},
+        "strict": {"1": "full_table", "2": "full_table"},
+    }[mode]
+    assert {chromosome: read["method"] for chromosome, read in reads.items()} == expected
+    evidence = decisions["eaf_external_validation"]
+    assert evidence["status"] == "passed"
+    assert evidence["raw_frequency_screen"]["rows"] == evidence["effective_frequency_screen"]["usable"] == 1200
+    for read in reads.values():
+        measurements = {"rows_read", "rows_selected", "elapsed_seconds"}
+        if read["method"] == "sequential":
+            assert read["rows_read"] == 1200 and read["rows_selected"] == 600
+            assert measurements <= read.keys()
+        else:
+            assert not measurements.intersection(read)
+        assert any(record.metrics == read for record in audit.records)
+
+    for report in (render_external_frequency_validation(decisions),
+                   render_dataset_report({}, {"dataset": {"study_decisions": decisions}})):
+        report = " ".join(report.split())
+        assert ("Duplicate counts cover study positions" in report) == ("sequential" in expected.values())
+        assert ("Duplicate counts cover the loaded reference" in report) == ("full_table" in expected.values())
+
+
+def test_initial_external_bounded_orientation_honours_excluded_reference_chromosome(tmp_path):
+    def add_excluded_reference_row(study, default, _external):
+        with default.open("a") as stream:
+            stream.write("X\t100\tA\tC\t1.2\n")
+        return study
+
+    decisions = validate(fixture(
+        tmp_path, study_swap=True, policies={"chromosome.exclude_x": True},
+        modify=add_excluded_reference_row,
+    ))
+    assert decisions["eaf_prepared_references"]["1"]["reference_read"]["method"] == "sequential"
+    assert decisions["eaf_external_validation"]["effective_frequency_screen"]["usable"] == 1200
