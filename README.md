@@ -4,7 +4,7 @@ PostGWAS is a command-line toolkit for preparing and analysing GWAS summary stat
 
 [Downstream analyses](#downstream-analyses) include variant filtering, fine-mapping, gene and gene-set tests, cell-type analyses, gene prioritisation, SNP heritability, polygenicity and plotting. Gene lists can also be analysed with standalone pathway enrichment.
 
-[Installation](#installation) · [Analysis Modules](#analysis-modules) · [Quick Start](#quick-start) · [CLI Options](#cli-options-and-required-inputs) · [Full User Guide](#full-user-guide)
+[Installation](#installation) · [Analysis Modules](#analysis-modules) · [Quick Start](#quick-start) · [Full User Guide](#full-user-guide)
 
 ## Workflow at a glance
 
@@ -174,7 +174,7 @@ Click an analysis or tool to open its guide for input requirements, commands, an
      --output-directory results/harmonisation
    ```
 
-   See the [CLI options and required inputs](#cli-options-and-required-inputs) for dataset selection, concordance validation and run configuration. The [step-by-step processing guide](docs/wiki/harmonisation/processing-order.md) explains what harmonisation does internally and why variants may be excluded.
+   See [harmonisation options](docs/wiki/harmonisation/run-harmonisation.md#cli-options) for dataset selection, concordance validation and run configuration. The [step-by-step processing guide](docs/wiki/harmonisation/processing-order.md) explains what harmonisation does internally and why variants may be excluded.
 
 4. **Review the harmonisation outputs.** A successful run produces:
 
@@ -187,36 +187,6 @@ Click an analysis or tool to open its guide for input requirements, commands, an
 ### Start from harmonised GWAS summary statistics
 
 If you already have an indexed PostGWAS-harmonised GWAS-VCF, choose an [analysis module](#downstream-analyses) and follow the [pipeline guide](docs/wiki/core/pipeline-workflow.md#how-the-execution-order-is-decided). If you have the files required by a particular tool, see [running modules independently](docs/wiki/core/running-modules-independently.md).
-
-## CLI options and required inputs
-
-Use a command's `--help` for its options and examples. See the
-[wiki command reference](docs/wiki/reference/command-reference.md) for module guides.
-Options marked **Required** must have a value in the selected mode. Supply it on
-the command line or through the corresponding YAML key where supported.
-Explicit CLI values override matching run YAML values. The sample sheet and
-study VCF are supplied through the CLI in the Quick Start. Settings that
-have no CLI option go in YAML.
-See [configuration precedence and export](docs/wiki/core/configuration.md).
-
-### What you need and why
-
-| Workflow | Inputs and why PostGWAS needs them |
-| --- | --- |
-| Draft a sample sheet | `--input-directory` locates the raw GWAS files whose headers are inspected. `--output` names the draft sample sheet and determines where its review reports are written. |
-| Harmonise raw data | `--sample-sheet` identifies the studies and maps their alleles, coordinates, statistics, and sample sizes. The reference root, supplied with `--resource-directory` or `resources.root`, provides the genome, liftover, and allele-frequency resources. `--dataset-id` selects one row. Omit it to process all rows. `--output-directory` overrides the configured destination. |
-| Audit harmonisation | The standalone `--validate` command needs the original `--sample-sheet`, the exact `--dataset-id` from that sheet, and an unfiltered merged `--vcf` in the study's original genome build. These inputs let PostGWAS compare original and harmonised records. The `--validate` option on `harmonisation` selects the corresponding VCF automatically. |
-| Start a pipeline | `--vcf` supplies the indexed harmonised study. `--modules` selects the analyses in the example below. `--dataset-id` identifies the dataset in output names and `--output-directory` locates the results, logs, and checkpoints. Dataset ID and output directory can also come from `run.dataset_id` and `run.output_directory`. |
-| Run a downstream module directly | Supply its prepared inputs and external references. For example, direct MAGMA uses SNP locations and P values plus a reference-genotype prefix for LD and gene coordinates for SNP-to-gene mapping. The MAGMA pipeline generates the study inputs and still needs the reference genotype and gene-location files. |
-
-For harmonisation, frequency references have separate roles. The **orientation
-panel** supports allele alignment and study EAF/MAF checks. The **comparison
-panel** supplies a population ALT frequency for annotation and QC. An optional
-**replacement table** is used only when an internal frequency column is
-confirmed as MAF. Supply its file and column together. `--fixed-info` is for
-datasets without an internal INFO column or external INFO file and is recorded
-as a user-assigned value. See the [harmonisation policies](docs/wiki/harmonisation/policies.md)
-and the [reference directory layout](docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree).
 
 ### Inspect a workflow or export its YAML
 
