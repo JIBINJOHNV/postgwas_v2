@@ -45,7 +45,7 @@ statistics as analysis decisions that must appear in QC and provenance.
 MAF, INFO, P-value, MHC, indel, palindromic-variant, and allele-frequency
 discordance filters can change the set of variants retained for analysis.
 Use the resolved YAML values, inspect removal counts by reason, and do not
-describe a virtual QC subset as a newly filtered file.
+describe variants passing QC rules as a newly filtered file.
 
 ## Interpreting downstream results
 

@@ -670,7 +670,7 @@ def _attention(
         percent = record.get("qc_passed_low_neff_percent")
         proportion = f" ({_percentage(percent)} of those with available Neff)" if percent is not None else ""
         messages.append(("warning", "Low effective sample size remains",
-            f"{_text(record['qc_passed_low_neff_variants'])} virtual-QC-passed variants{proportion} have Neff below {_text(record.get('neff_minimum_threshold'))}. This is a diagnostic, not an additional exclusion. Review suitability for the intended downstream method."))
+            f"{_text(record['qc_passed_low_neff_variants'])} variants passing QC rules{proportion} have Neff below {_text(record.get('neff_minimum_threshold'))}. This is a diagnostic, not an additional exclusion. Review suitability for the intended downstream method."))
     if str(record.get("status", "")).upper() == "PARTIAL":
         messages.append(("warning", "Incomplete dataset", "Some required work or outputs are incomplete. Interpret counts only for the recorded completed coverage."))
     for message in (manifest.get("report_context") or {}).get("sample_sheet_warnings") or []:
@@ -1147,7 +1147,7 @@ def _overview_export(record: Mapping, manifest: Mapping, evidence: Mapping) -> s
         (str(reason).replace("_", " "), _ratio(count, record.get("parsed_variants", record.get("input_variants")), "rows read"))
         for reason, count in reasons.items() if isinstance(count, (int, float)) and count > 0
     ]) if reasons else '<p class="section-note">Detailed rejection counts not recorded.</p>'
-    return _key_value_table(rows) + losses + '<p class="section-note">Target counts above are sums of recorded chromosome liftover outcomes, not a new count of the merged target VCF. Successfully lifted variants excluded by policy are not liftover failures. Pre-VCF rejections, liftover exclusions and virtual-QC failures are separate; do not add them together.</p>'
+    return _key_value_table(rows) + losses + '<p class="section-note">Target counts above are sums of recorded chromosome liftover outcomes, not a new count of the merged target VCF. Successfully lifted variants excluded by policy are not liftover failures. Pre-VCF rejections, liftover exclusions and QC flags are separate; do not add them together.</p>'
 
 
 def _overview_final_qc(record: Mapping, manifest: Mapping) -> list[tuple[str, str, int]]:
@@ -1869,7 +1869,7 @@ def _run_vcf_sections(columns, sections, outcome, build_rows, supplements):
 
     sections.append(("vcf-qc", "VCF quality control",
         "<h3>VCF contents and chromosome coverage</h3>" + "".join(vcf_tables)
-        + '<h3>Variant QC rules and results</h3><p class="section-note">Rules are assessed on the recorded build. A record can fail more than one rule. The delivered VCF files retain their records.</p>'
+        + '<h3>Variant QC rules and results</h3><p class="section-note">A variant can be flagged by more than one rule. Variants flagged by this assessment remain in the delivered VCF.</p>'
         + "".join(rule_tables) + mhc + "<h4>Combined QC results</h4>" + combined_table
         + "<h4>Other rule settings</h4>" + _run_matrix(columns, [
             ("Inactive rules", lambda r, _: " · ".join(

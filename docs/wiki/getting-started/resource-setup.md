@@ -89,7 +89,7 @@ chromosomes and for both the input and target build when conversion is required.
 
 The packaged build transition is GRCh37 ↔ GRCh38. The indexed VCF comparison
 sources exposed by the CLI are `1000G` and `ALFA`; ALFA EUR is the packaged
-default for VCF population-frequency annotation and post-merge QC. The
+default for VCF population-frequency annotation and comparison. The
 separate tabular strand/MAF–EAF reference supports `ALFA`, `wgs_ukb`, `panukb`,
 `1000G`, and `fingen`, and defaults to ALFA EUR. Select its panel and population
 with `--orientation-af-source` and `--orientation-af-column`, or under

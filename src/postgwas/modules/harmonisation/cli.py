@@ -160,7 +160,7 @@ _RUN_SUMMARY_FIELDS = (
     "closest_population",
     "comparison_af_panel",
     "comparison_af_population",
-    # Post-merge step 4: raw merged VCF and virtual QC.
+    # Post-merge step 4: VCF metrics and QC assessment.
     "final_vcf_variants",
     "final_vcf_snps",
     "final_vcf_indels_or_other_variants",
@@ -593,7 +593,7 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
          "Reference frequency table used for allele orientation and study EAF/MAF validation. "
          "It does not fill missing study frequencies."),
         ("comparison", harmonisation.comparison_af, "VCF",
-         "Reference VCF used for population-frequency annotation and post-merge QC. "
+         "Reference VCF used for population-frequency annotation and comparison. "
          "Selected independently of the orientation reference; it does not fill missing study frequencies."),
     ):
         frequency.add_argument(

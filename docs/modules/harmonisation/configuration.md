@@ -386,9 +386,8 @@ This distinction follows the [GWAS Catalog standard-format INFO
 range](https://www.ebi.ac.uk/gwas/docs/summary-statistics-format),
 [PLINK's documented MaCH Rsq upper filter range](https://www.cog-genomics.org/plink/2.0/filter),
 and [REGENIE's distinction between MaCH Rsq and IMPUTE
-INFO](https://rgcgithub.github.io/regenie/options/). Post-merge
-`modules.qc_summary.rules.info_max` remains an independently configured virtual
-QC threshold. A stricter QC maximum can count a retained MaCH Rsq value as a QC
+INFO](https://rgcgithub.github.io/regenie/options/). The QC assessment uses its own
+`modules.qc_summary.rules.info_max` threshold. A stricter QC maximum can count a retained MaCH Rsq value as a QC
 failure, but it does not remove that value from the delivered raw merged VCF.
 
 ### Chromosome scope and PLINK aliases
@@ -1551,7 +1550,7 @@ external filename match the closest population. The structured result is
 written to `<dataset>_<build>_population_frequency_qc.json`.
 
 After output validation, a six-card final QC takeaway reuses the already
-calculated dataset, chromosome, merged-VCF and virtual-QC results; it does not
+calculated dataset, chromosome, VCF and QC assessment results; it does not
 query or scan the VCF again. Variant accounting reports input rows, rows read,
 rows sent to GWAS-to-VCF, final merged-VCF records, SNP/indel content, and
 QC-passed and failed SNPs out of all raw SNPs. Reference-AF concordance uses
@@ -1561,11 +1560,11 @@ places, the configured absolute-AF
 difference cutoff, and study/reference missingness separately. The remaining
 takeaways summarize build and strand evidence, effect/Neff/INFO quality,
 rejection provenance, explicit count reconciliation, and separate chromosome,
-merged-VCF and output integrity. “QC-passed” is a virtual assessment; the raw
-merged VCF remains unchanged.
+VCF and output integrity. Variants flagged by the QC assessment remain in the
+delivered VCF.
 
-By default, `modules.qc_summary.rules.remove_mhc: true` excludes records in
-the configured build-specific MHC interval from the virtual QC-passed subset.
+By default, `modules.qc_summary.rules.remove_mhc: true` flags variants in
+the configured build-specific MHC interval.
 Those records remain in the raw VCF and its assessed record count. Set the
 rule to `false` to allow MHC records to pass the other QC rules.
 
@@ -1583,11 +1582,10 @@ those scalars for all remaining metrics:
    study/reference allele-frequency concordance;
 3. every active configured QC rule evaluated independently against all raw VCF
    records, so rule-specific counts remain scientifically interpretable; and
-4. metrics for the final virtual QC-passed subset, created by applying all
-   active rule masks together.
+4. metrics for variants passing every active QC rule.
 
 The same extraction includes the configured effective-sample-size FORMAT field
-(default `FORMAT/NEF`). For both the raw records and the final virtual subset,
+(default `FORMAT/NEF`). For all assessed variants and for those passing QC rules,
 PostGWAS reports usable and missing/invalid values, minimum, maximum, mean,
 sample standard deviation, and the number above that stage's mean plus
 `modules.qc_summary.rules.sample_size_outlier_standard_deviations` standard
@@ -1604,8 +1602,8 @@ raw merged VCF and multiplies it by
 `modules.qc_summary.rules.sample_size_minimum_fraction_of_reference`. The
 packaged `sample_size_reference_quantile: 0.9` and two-thirds minimum fraction
 match the default LDSC convention of the pandas-default 90th percentile divided
-by 1.5. The same resulting threshold is applied to the raw and virtual
-QC-passed stages, and each stage reports the count and fraction below it. This
+by 1.5. The report uses the same threshold for all assessed variants and for variants
+passing QC rules. It shows the count and fraction below the threshold for each group. This
 assessment is report-only: low-Neff variants do not become an active QC-rule
 failure and are not removed, but a non-zero count does set the
 statistical-quality warning status. The decision is recorded in the terminal

@@ -1120,11 +1120,11 @@ These five steps run once after chromosome processing.
    not reopened and rewritten during QC preparation, so a failed final write
    cannot truncate the previous validated audit.
 
-4. **Post-merge step 4 — Assess the raw merged VCF.** One extraction calculates
+4. **QC assessment.** One extraction calculates
    raw VCF metrics and evaluates the configured EAF, INFO, reference-AF,
-   variant-type, palindromic, and MHC rules. It also calculates metrics for the
-   combined **virtual** QC-passed subset. Rule counts can overlap. The raw VCF
-   is not replaced by a filtered VCF.
+   variant-type, palindromic, and MHC rules. It also calculates metrics for variants
+   passing all active rules. Rule flags can overlap. Flagged variants remain in
+   the delivered VCF.
 
 5. **Post-merge step 5 — Finish the dataset.** Validate all required merged
    VCFs, indexes, chromosome status, and merge status. Write detailed QC, the
@@ -1144,8 +1144,8 @@ In the final QC display:
 - ❌ means a required operation failed.
 
 The outcome reports input rows, parsed rows, rows exported for conversion,
-and merged VCF records separately. Virtual QC counts use the merged VCF
-as the denominator. If the VCF includes non-SNPs, a separate SNP-only
+and merged VCF records separately. Overall QC percentages are relative to
+all assessed variants in the VCF. If the VCF includes non-SNPs, a separate SNP-only
 line shows the percentages among SNPs.
 
 The allele-frequency section ranks reference populations by Pearson correlation
@@ -1254,7 +1254,7 @@ recorded reasons and available logs.
 5. Input, exported, adapter, and final VCF counts are understood.
 6. Required VCFs and indexes are present and liftover retention is acceptable.
 7. Reference-AF concordance and closest-population results are sensible.
-8. Raw and virtual QC counts are acceptable for the intended downstream method.
+8. QC results and variant counts are acceptable for the intended downstream method.
 9. Optional concordance passed when `--validate` was requested.
 
 ## Related pages

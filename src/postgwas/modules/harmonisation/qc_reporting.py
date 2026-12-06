@@ -1,4 +1,4 @@
-"""Hierarchical screen report for harmonisation and virtual VCF QC assessment."""
+"""Hierarchical screen report for harmonisation and VCF QC assessment."""
 
 from __future__ import annotations
 
@@ -342,7 +342,7 @@ def harmonisation_qc_takeaway_lines(
     reference_population: str | None = None,
     dataset_id: str | None = None,
 ) -> list[str]:
-    """Render one outcome using the saved harmonisation and virtual QC metrics."""
+    """Render one outcome using the saved harmonisation and QC assessment metrics."""
     raw = assessment["raw"]
     passed = assessment["qc_passed"]
     lines = [screen_line("decision", "5. Final QC and dataset outcome", indent=4)]
@@ -435,10 +435,10 @@ def harmonisation_qc_takeaway_lines(
         ("info", "Pass criteria", "Pass every one of the %s active QC rules" % (
             format_metric_count(assessment.get("active_rule_count"))
         )),
-        ("success", "Records passing virtual QC", with_percentage(passed_records, final_records)),
+        ("success", "Variants passing QC rules", with_percentage(passed_records, final_records)),
         (
             "loss" if failed_records else "success",
-            "Records failing virtual QC",
+            "Variants flagged by QC rules",
             with_percentage(failed_records, final_records),
         ),
     ]
@@ -446,8 +446,8 @@ def harmonisation_qc_takeaway_lines(
         metric_available(value) for value in (total_snps, passed_snps)
     ):
         virtual_details.append((
-            "analysis", "SNP-only virtual QC",
-            "%s passed; %s failed (percentages among SNPs)" % (
+            "analysis", "SNP QC results",
+            "%s passed · %s flagged (percentages among SNPs)" % (
                 with_percentage(passed_snps, total_snps),
                 with_percentage(total_snps - passed_snps, total_snps),
             ),
@@ -470,18 +470,18 @@ def harmonisation_qc_takeaway_lines(
     virtual_details.extend([
         (
             "success" if accounting_balanced else "warning",
-            "Virtual QC accounting",
-            "Pass and fail counts account for every merged VCF record"
-            if accounting_balanced else "Pass and fail counts did not reconcile",
+            "QC variant counts",
+            "Passing and flagged counts account for every assessed variant"
+            if accounting_balanced else "Passing and flagged counts did not reconcile",
         ),
         (
             "info", "Delivered merged VCF",
-            "Virtual QC is report-only. The merged VCF retains all assessed records.",
+            "Variants flagged by this assessment remain in the delivered VCF.",
         ),
     ])
     add_card(
         "success" if accounting_balanced else "warning",
-        "Virtual QC of the merged VCF",
+        "QC assessment",
         virtual_details,
     )
 
@@ -841,7 +841,7 @@ def harmonisation_qc_takeaway_lines(
     )
     add_card(
         "warning" if any(kind == "warning" for kind, _, _ in diagnostic_fields) else "analysis",
-        "Diagnostics for records that passed virtual QC",
+        "Diagnostics for variants passing QC rules",
         diagnostic_fields,
     )
 

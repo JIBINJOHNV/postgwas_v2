@@ -124,22 +124,22 @@ def test_final_qc_reports_stage_counts_and_configured_af_match_once(
     for label in (
         "GWAS input data rows", "GWAS rows parsed", "GWAS rows exported for conversion",
         "Records in merged GRCh37 VCF", "Rows excluded by chromosome selection",
-        "Records passing virtual QC", "Records failing virtual QC", "Delivered merged VCF",
+        "Variants passing QC rules", "Variants flagged by QC rules", "Delivered merged VCF",
         "Configured QC reference population", "Match to configured QC reference",
         "Assessment JSON",
         "FORMAT/NEF upper-tail diagnostic count",
     ):
         assert full_text.count(label) == 1
     assert "Rows excluded by chromosome selection : 2" in full_text
-    assert "Final virtual QC assessment" not in full_text
+    assert "QC assessment results" not in full_text
     assert "Final QC takeaways" not in full_text
     assert "Best-matching population : EUR" in full_text
     assert "Configured QC reference population : SAS · differs from the best match" in full_text
     assert "EUR r=0.9900 · SAS r=0.7900 · AFR unavailable" in full_text
     assert "1 / 2 (50.0000%) with |AF difference| ≤ 0.2" in full_text
-    assert "Records passing virtual QC : 1 (33.33%)" in full_text
-    assert "Records failing virtual QC : 2 (66.67%)" in full_text
-    assert "SNP-only virtual QC : 1 (50.00%) passed; 1 (50.00%) failed" in full_text
+    assert "Variants passing QC rules : 1 (33.33%)" in full_text
+    assert "Variants flagged by QC rules : 2 (66.67%)" in full_text
+    assert "SNP QC results : 1 (50.00%) passed · 1 (50.00%) flagged" in full_text
     assert "4 parsed rows left unprocessed after chromosome failure" in full_text
     assert "dataset status PARTIAL" in full_text
 

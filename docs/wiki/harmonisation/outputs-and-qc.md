@@ -150,12 +150,12 @@ build and records the following dataset-level counts.
 
 The input-build VCF also records the selected reference panel and population,
 the closest supported population and frequency similarity metrics, and the
-active virtual QC rules. Population-frequency coverage gives the count and
+active QC rules. Population-frequency coverage gives the count and
 share of all VCF records with valid study and reference frequencies for each
 population. Reference mismatches give the count above the configured absolute
 ALT-allele frequency difference among records comparable to the selected
-reference. The total QC pass count describes the virtual subset of the original
-output. Files derived by filtering or subsetting the original VCF may inherit
+reference. The QC pass count is the number of variants in the original output
+that pass every active QC rule. Files derived by filtering or subsetting the original VCF may inherit
 its header metadata, which describes the original output.
 
 Inspect the metadata with `bcftools view --no-version -h FILE.vcf.gz`. The two
@@ -305,7 +305,7 @@ totals to sum when one includes the other.
 The population result describes allele-frequency similarity among the reference
 populations compared, not confirmation of ancestry. Comparisons can have different usable
 denominators; consult their recorded eligibility and missing-value evidence.
-The virtual-QC section displays recorded rule criteria and results, explains
+The QC assessment section displays recorded rule criteria and results, explains
 overlapping failures, and makes clear that the merged VCF is not physically
 filtered by this assessment. Low-Neff findings and other diagnostics should be
 interpreted according to their configured action rather than assumed to be
@@ -425,10 +425,10 @@ smallest P value.
   statistics for the harmonised columns exported for VCF creation.
 - `qc_summary/<dataset>_gwas2vcf_column_mapping.json`: the validated common
   mapping from GWAS-to-VCF field names to exported column positions.
-- `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv`: raw merged-VCF and final
-  virtual-subset metrics.
+- `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv`: metrics for all assessed variants
+  and for variants passing QC rules.
 - `qc_summary/<dataset>_<build>_vcf_qc_rule_results.tsv`: each active rule,
-  scientific category and purpose, criterion, virtual-subset decision,
+  scientific category and purpose, criterion, configured QC decision,
   input-wide percentage, unique-only impact, overlap, and directional trigger
   counts evaluated against all input records.
 - `qc_summary/<dataset>_<build>_qc_assessment.json`: complete structured QC.
@@ -439,15 +439,14 @@ smallest P value.
   rules, and exact accounting, rendered from the same reconciled assessment
   without rereading the VCF.
 
-Rule counts can overlap. Only the combined mask defines total excluded and
-virtual QC-passed records. Harmonisation does not write a filtered replacement
-VCF from this assessment.
+A variant can match more than one rule. The total flagged count includes each
+variant once. Variants flagged by this assessment remain in the delivered VCF.
 
 The report separates score quality/completeness, reference concordance, allele
-compatibility, and analysis-scope decisions. It describes matching variants as
-excluded from the virtual subset rather than treating every SNP-only, MHC, or
-palindromic policy match as a defective variant. Configured PostGWAS provenance
-also states whether the assessed score is study measured or an external proxy.
+compatibility, and analysis-scope decisions. A flag means a variant matches
+a configured rule. SNP-only, MHC, and palindromic rules can reflect the
+intended analysis scope. PostGWAS provenance identifies whether the assessed
+score came from study measurements or an external proxy.
 
 This assessment is owned by the QC module and uses the schema-validated
 `modules.qc_summary` rules, VCF fields, build-specific MHC interval, table
@@ -652,7 +651,7 @@ report shows retained and removed unmatched counts separately.
 ## What to review before downstream use
 
 Confirm final status, inferred input build, complete chromosome set, primary
-VCF/index integrity, rejected fractions and reasons, liftover loss, raw and
-virtual QC counts, effective-N distribution, study/reference AF concordance,
+VCF/index integrity, rejected fractions and reasons, liftover loss, QC reports and
+variant counts, effective-N distribution, study/reference AF concordance,
 and any concordance-validation failures. Keep the raw VCF, reports, manifest,
 resolved YAML, and logs together.

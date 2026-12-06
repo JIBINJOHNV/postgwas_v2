@@ -55,7 +55,7 @@ def _qc_header_values(assessment, population, panel, reference_population, setti
     raw = assessment["raw"]
     population_total = population.get("total_records")
     if population_total is not None and population_total != raw["num_records"]:
-        raise ValueError("Population-frequency and virtual QC record totals do not match.")
+        raise ValueError("Population-frequency and QC assessment record totals do not match.")
     percentages = settings["percentage_decimals"]
 
     def proportion(count, total):

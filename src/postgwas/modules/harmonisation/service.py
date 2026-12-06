@@ -266,7 +266,7 @@ CHR_STEP_TOTAL = 16
 #: The eight dataset-level steps of plan Part 1.
 DATASET_STEP_TOTAL = 8
 
-#: The five post-merge steps: merge, population AF QC, cleanup, virtual QC,
+#: The five post-merge steps: merge, population AF QC, cleanup, QC assessment,
 #: and final reports.
 POST_MERGE_STEP_TOTAL = 5
 
@@ -5141,7 +5141,7 @@ def _run_post_merge_stages(
     manifest["pre_vcf_summary"] = pre_vcf_summary
 
     # =====================================================
-    # POST MERGE 04/05 — one VCF extraction, raw QC and virtual filters
+    # POST MERGE 04/05 — one VCF extraction, VCF metrics and QC assessment
     # =====================================================
     with logger.step(
         4, POST_MERGE_STEP_TOTAL, "Assess raw VCF quality",
@@ -5165,7 +5165,7 @@ def _run_post_merge_stages(
                 "harmonisation maximum is {:g}, while the independently "
                 "configured modules.qc_summary.rules.info_max is {:g}. Values "
                 "above the QC maximum remain in the delivered raw VCF but are "
-                "counted as failing the virtual QC assessment."
+                "flagged by the QC assessment."
                 .format(
                     float(policies.get("info.mach_rsq_max")),
                     float(qc_configuration.rules.info_max),

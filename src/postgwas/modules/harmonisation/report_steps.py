@@ -52,7 +52,7 @@ _POST_MERGE = (
     ("Merge and validate chromosome VCFs", "Concatenate required output groups and validate chromosome coverage, merged outputs and indexes, using the configured retry/failure policy.", ("vcf.",)),
     ("Population-frequency similarity", "Compare study AF with the configured populations on the unfiltered input-build merged VCF; similarity is not proof of ancestry.", ()),
     ("Combine audit files and clean intermediates", "Merge side files and independently reconcile adapter-input counts before configured cleanup.", ("rejects.", "vcf.")),
-    ("Merged-VCF quality assessment", "Assess the raw VCF and the virtual subset passing all active QC rules. This assessment does not itself filter the delivered merged VCF; rule failures may overlap.", ()),
+    ("QC assessment", "Report results for all assessed variants and for variants passing the active QC rules. Rule flags can overlap. Flagged variants remain in the delivered VCF.", ()),
     ("Finalize outputs, reports and provenance", "Validate delivered outputs, save summaries and logs, and retain or remove the raw GWAS-to-VCF intermediate according to the recorded policy.", ("vcf.keep_gwas2vcf_intermediate",)),
 )
 
@@ -90,8 +90,8 @@ _OBSERVED = {
     "keep_requested": "Keep intermediate requested", "retained": "Intermediate retained",
     "retention_reason": "Retention reason",
     "total_adapter_input_rows": "Rows supplied to GWAS-to-VCF",
-    "raw_variants": "Raw merged-VCF records", "qc_passed_variants": "Virtual QC-passed records",
-    "excluded": "Records failing at least one virtual QC rule",
+    "raw_variants": "Raw merged-VCF records", "qc_passed_variants": "Variants passing QC rules",
+    "excluded": "Variants flagged by at least one QC rule",
     "testable_variants": "Build-testable study variants",
     "untestable_variants": "Study variants not build-testable",
     "informative": "Strand-informative variants", "forward": "Forward-strand evidence",

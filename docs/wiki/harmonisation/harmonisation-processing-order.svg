@@ -193,7 +193,7 @@
   <rect class="node" x="845" y="2100" width="220" height="120" rx="16"/>
   <text class="node-label" x="955" y="2143" text-anchor="middle">
     <tspan x="955">Assess raw VCF</tspan>
-    <tspan x="955" dy="27">and virtual QC</tspan>
+    <tspan x="955" dy="27">and QC assessment</tspan>
   </text>
 
   <rect class="node" x="1100" y="2100" width="220" height="120" rx="16"/>

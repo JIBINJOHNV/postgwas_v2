@@ -107,7 +107,7 @@ default to **ALFA EUR** when you use the packaged settings.
 | Reference | What it does | Available source names |
 | --- | --- | --- |
 | Orientation table | Supports allele orientation and checks whether the selected study frequency behaves like EAF or MAF. | `ALFA`, `wgs_ukb`, `panukb`, `1000G`, `fingen` |
-| Comparison VCF | Supplies population-frequency annotations for the output VCF and frequencies for post-merge QC. | `ALFA`, `1000G` |
+| Comparison VCF | Supplies population-frequency annotations for the output VCF and reference frequencies for comparison. | `ALFA`, `1000G` |
 
 Select the panel with `--orientation-af-source` or `--comparison-af-source`.
 Then give the exact population column or VCF INFO field using the corresponding
@@ -186,10 +186,11 @@ values.
 
 For each successful dataset, PostGWAS writes indexed GRCh37 and GRCh38
 GWAS-VCFs, QC reports, variant rejection evidence, logs, and a run manifest.
-The VCFs may contain different numbers of variants because build conversion
-and QC can remove records. Start with the run summary, review the dataset
-status and rejected variants, then choose the VCF that matches your
-downstream references. [Review outputs and QC](outputs-and-qc.md#what-to-review-before-downstream-use)
+The VCFs may contain different numbers of variants because harmonisation
+and build conversion can remove records. The QC assessment reports which
+variants pass or are flagged by its rules. Flagged variants remain in the
+delivered VCFs. Start with the run summary, review the dataset status and
+rejected variants, then choose the VCF that matches your downstream references. [Review outputs and QC](outputs-and-qc.md#what-to-review-before-downstream-use)
 
 The [processing guide](processing-order.md) explains the sequence and where
 each decision is recorded. The [troubleshooting guide](../help/troubleshooting.md)

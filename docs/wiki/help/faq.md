@@ -42,6 +42,6 @@ evidence and, commonly, fine-mapping or functional follow-up.
 
 ## Can QC create a cleaned replacement VCF?
 
-Do not assume so. The standalone QC assessment reports metrics and can evaluate
-a virtual filtered subset; it is not equivalent to the filtering module's
-materialized output.
+The QC assessment reports which variants pass the configured rules. Flagged
+variants remain in the VCF. Use the [filtering module](../modules/filtering.md)
+to write a filtered VCF.
