@@ -230,7 +230,7 @@ def test_harmonisation_policy_guide_preserves_the_complete_runtime_order():
 
 def test_sample_sheet_guide_lists_every_column_in_schema_order():
     text = HARMONISATION_SAMPLE_SHEET_SOURCE.read_text(encoding="utf-8")
-    reference = text.split("## Sample-sheet columns", 1)[1].split("## Worked examples", 1)[0]
+    reference = text.split("## Sample-sheet column requirements", 1)[1].split("## Worked examples", 1)[0]
     fields = re.findall(r"^\| `([a-z_]+)` \|", reference, flags=re.MULTILINE)
 
     assert fields == list(HarmonisationSampleSheetRow.model_fields)
@@ -332,7 +332,7 @@ def test_readme_connects_preparation_execution_and_result_review():
     positions = [text.index(step) for step in steps]
     assert positions == sorted(positions)
     for link in (
-        "docs/wiki/harmonisation/sample-sheet.md#required-choices",
+        "docs/wiki/harmonisation/sample-sheet.md#sample-sheet-column-requirements",
         "docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree",
         "docs/wiki/harmonisation/outputs-and-qc.md",
         "docs/wiki/getting-started/migrating-from-v1.md",

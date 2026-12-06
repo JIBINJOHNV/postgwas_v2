@@ -52,9 +52,9 @@ because the proposed ID is invalid, add that study manually with a valid ID
 and keep the original file path. Run `postgwas sample_sheet_generator --help` to see the available
 options.
 
-## Sample-sheet columns
+## Sample-sheet column requirements
 
-### Required choices
+### Before you start
 
 Every dataset needs a file and ID, variant coordinates, both alleles, a P
 value, and an effect estimate or signed Z score. It also needs documented
@@ -111,9 +111,9 @@ how many participants were cases and how many were controls.
 | --- | --- | --- |
 | `imputation_info_column` | When the GWAS file supplies a documented imputation-quality score | Header such as `INFO` or `RSQ`. |
 | `external_info_file` | When you use a separate INFO table | Path to the table containing the variant-level quality scores. Fill in `external_info_column` on the same row. |
-| `external_info_column` | When `external_info_file` is set | Header for the quality score in that table, such as `IMP_INFO`. |
+| `external_info_column` | When `external_info_file` is set | Header for the quality score in that table, such as `INFO` in `GRCh37_fingen_infoscore_chr1.tsv.gz`. |
 | `external_eaf_file` | When you use a separate frequency table | Path to the table containing the variant-level frequencies. Fill in `external_eaf_column` and leave the study frequency field blank. |
-| `external_eaf_column` | When `external_eaf_file` is set | Header for the frequency in that table, such as `AF`. The default column mapping treats the values as frequencies for the table's `ALT` allele. |
+| `external_eaf_column` | When `external_eaf_file` is set | Header for the frequency in that table, such as `EUR` in `GRCh37_fingen_freq_chr1.tsv.gz`. The default column mapping treats the values as frequencies for the table's `ALT` allele. |
 
 #### GWAS file separator
 
@@ -147,20 +147,19 @@ as a proxy for study imputation quality. If you have neither source, see
 ### External frequency and INFO files
 
 On the dataset's row, fill in both the file path and the exact header of the
-value column. For example:
+value column. For these installed GRCh37 FinnGen tables, put the path to your
+resource directory before the example path shown below.
 
-| Source | File field and example path | Value field and example header |
-| --- | --- | --- |
-| EAF | `external_eaf_file`: `/project/references/study_af.tsv.gz` | `external_eaf_column`: `AF` |
-| INFO | `external_info_file`: `/project/references/study_info.tsv.gz` | `external_info_column`: `IMP_INFO` |
+| Source | File field | Example path under the resource directory | Value column |
+| --- | --- | --- | --- |
+| EAF | `external_eaf_file` | `GRCh37/default_af/tab_files/GRCh37_fingen_freq_chr{chromosome}.tsv.gz` | `external_eaf_column=EUR` |
+| INFO | `external_info_file` | `GRCh37/default_infoscore/tab_files/GRCh37_fingen_infoscore_chr{chromosome}.tsv.gz` | `external_info_column=INFO` |
 
 Use one file covering all the required chromosomes or a path template for
-per-chromosome files.
-For example, `/project/references/{build}/af_chr{chromosome}.tsv.gz`
-can resolve to `/project/references/GRCh37/af_chr1.tsv.gz`. The placeholders
-select the file. The external coordinates must already match the study build.
-If you enter a relative path in the sheet, PostGWAS resolves it from the
-sheet's directory.
+per-chromosome files. For chromosome 1, the templates select
+`GRCh37_fingen_freq_chr1.tsv.gz` for EAF and
+`GRCh37_fingen_infoscore_chr1.tsv.gz` for INFO. The external coordinates must
+match the study build. Relative paths are resolved from the sheet's directory.
 
 Check the source's build, population, and allele coding. By default,
 PostGWAS uses `CHROM`, `POS`, `REF`, and `ALT` to match variants, and reads
@@ -170,17 +169,19 @@ the run YAML. [External-source configuration](../../modules/harmonisation/config
 · [External EAF checks](../../modules/harmonisation/eaf_replacement.md)
 
 You can also ask the generator to fill in external mappings where a study
-column is absent. Pass a file and column together for each source you want
-to add:
+column is absent. Set `reference_root` to your resource directory and supply
+a file and column together for each source you want to add.
 
 ```bash
+reference_root="/path/to/gwas2vcf"
+
 postgwas sample_sheet_generator \
   --input-directory raw \
   --output studies.draft.csv \
-  --external-eaf-file /project/references/study_af.tsv.gz \
-  --external-eaf-column AF \
-  --external-info-file /project/references/study_info.tsv.gz \
-  --external-info-column IMP_INFO
+  --external-eaf-file "${reference_root}/GRCh37/default_af/tab_files/GRCh37_fingen_freq_chr{chromosome}.tsv.gz" \
+  --external-eaf-column EUR \
+  --external-info-file "${reference_root}/GRCh37/default_infoscore/tab_files/GRCh37_fingen_infoscore_chr{chromosome}.tsv.gz" \
+  --external-info-column INFO
 ```
 
 Verify that each external source is suitable for every dataset where the
