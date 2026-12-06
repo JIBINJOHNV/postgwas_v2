@@ -219,6 +219,40 @@ def sumstat_summary_arg_parser() -> argparse.ArgumentParser:
         group_title="GWAS-VCF QC policy",
     )
     group.description = QC_SUMMARY_HELP_DESCRIPTION
+    for option, value_type, metavar, description, default in (
+        (
+            "--maximum-neglog10-p", float, "VALUE",
+            "Count variants with -log10(P) above this maximum. Higher "
+            "-log10(P) means a smaller P value",
+            defaults.rules.maximum_neglog10_p,
+        ),
+        (
+            "--maximum-maf", float, "VALUE",
+            "Count variants with a study minor allele frequency above this maximum",
+            defaults.rules.maf_max,
+        ),
+        (
+            "--qc-mhc-chrom", str, "CHROM",
+            "Override the chromosome used by --remove-mhc for the VCF's build",
+            defaults.rules.mhc_region_override.chromosome,
+        ),
+        (
+            "--qc-mhc-start", int, "POSITION",
+            "Override the one-based inclusive start used by --remove-mhc "
+            "for the VCF's build",
+            defaults.rules.mhc_region_override.start,
+        ),
+        (
+            "--qc-mhc-end", int, "POSITION",
+            "Override the one-based inclusive end used by --remove-mhc "
+            "for the VCF's build",
+            defaults.rules.mhc_region_override.end,
+        ),
+    ):
+        group.add_argument(
+            option, type=value_type, metavar=metavar, default=argparse.SUPPRESS,
+            help=help_with_default(description, default),
+        )
     group.add_argument(
         "--sample-size-reference-quantile",
         type=float,

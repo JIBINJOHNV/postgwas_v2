@@ -270,7 +270,7 @@ coordinates, and keeps the original values as the variant identifier too.
 | --- | --- | --- |
 | `effect_allele_column` | Every row | Header for the allele the GWAS effect estimate refers to, such as `EA` or `A1`. Use the study documentation to identify it. |
 | `other_allele_column` | Every row | Header for the other allele, such as `OA` or `A2`. |
-| `effect_allele_frequency_column` | When a suitable frequency is in the GWAS file | Header for the frequency of the study's reported effect allele, such as `EAF`. Leave blank if you use the external frequency fields. |
+| `effect_allele_frequency_column` | When a suitable frequency is in the GWAS file | Header for the frequency of the study's reported effect allele, such as `EAF`. Exactly one source is required: leave this blank if you use the external frequency fields instead. |
 | `effect_column` | When the study supplies an effect estimate | Header such as `BETA`, `LOG_ODDS`, or `OR`. Supply an effect estimate, a signed Z score, or both. |
 | `effect_type` | When the effect scale is known | Enter `beta` for a regression coefficient, including log odds, or `odds_ratio` for a raw odds ratio, or leave blank or use `auto` for automatic handling. |
 | `standard_error_column` | If supplied | Header for the reported standard error, such as `SE`. If the effect is an odds ratio, check the study documentation for the SE scale. |
@@ -298,7 +298,7 @@ provide one of `case_count_column` or `case_count`.
 
 | Column | When to fill it | What to enter |
 | --- | --- | --- |
-| `imputation_info_column` | When the GWAS file supplies a documented imputation-quality score | Header such as `INFO` or `RSQ`. Takes priority over an external INFO source on the same row — see below. |
+| `imputation_info_column` | When the GWAS file supplies a documented imputation-quality score | Header such as `INFO` or `RSQ`. Internal INFO takes priority when both are listed; see below. |
 | `external_info_file` | When you use a separate INFO table | Path to the table containing the variant-level quality scores. Fill in `external_info_column` on the same row. If the dataset also has `imputation_info_column` set, PostGWAS uses that internal column instead and ignores this external source. |
 | `external_info_column` | When `external_info_file` is set | Header for the quality score in that table, such as `INFO` in `GRCh37_fingen_infoscore_chr1.tsv.gz`. |
 | `external_eaf_file` | When you use a separate frequency table | Path to the table containing the variant-level frequencies. Fill in `external_eaf_column` and leave `effect_allele_frequency_column` blank. Unlike INFO, setting both an internal and an external EAF source on the same row is rejected as a validation error, not silently resolved. |

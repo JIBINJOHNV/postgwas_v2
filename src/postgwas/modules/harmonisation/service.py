@@ -201,7 +201,7 @@ from postgwas.core.input_validation import (
     capture_preflight_file_identities, require_unchanged_preflight_files,
     current_validation_recorder,
 )
-from postgwas.core.values import optional_text
+from postgwas.core.values import chromosome_sort_key, optional_text
 
 from postgwas.config.models.modules.qc_summary import QCSummaryConfig
 from postgwas.modules.qc_summary.service import run_qc_assessment
@@ -1015,14 +1015,6 @@ def _input_validation_summary_block(
     ])
 
 
-def _chromosome_sort_key(chromosome):
-    # type: (Any) -> Tuple[int, str]
-    text = str(chromosome).strip().upper()
-    if text.isdigit():
-        return (int(text), "")
-    return ({"X": 100, "Y": 101, "XY": 102, "MT": 103}.get(text, 200), text)
-
-
 def _deep_merge_policy_block(base, override):
     # type: (Dict[str, Any], Dict[str, Any]) -> Dict[str, Any]
     """Merge one policy block over another, group by group."""
@@ -1317,7 +1309,7 @@ def _write_reject_reason_table(path, counts_by_source, delimiter, logger=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    sources = sorted(counts_by_source, key=lambda name: (name != "input", _chromosome_sort_key(name)))
+    sources = sorted(counts_by_source, key=lambda name: (name != "input", chromosome_sort_key(name)))
     pairs = sorted({pair for counts in counts_by_source.values() for pair in counts})
 
     lines = [delimiter.join(["step", "reject_reason"] + sources + ["total", "description"])]
@@ -1419,7 +1411,7 @@ def _reconcile_dataset_rows(
             "chromosomes to cover exactly the validated partitions. "
             "Partitions=%s; completed=%s; failed=%s."
             % (
-                ", ".join(sorted(partitions, key=_chromosome_sort_key)),
+                ", ".join(sorted(partitions, key=chromosome_sort_key)),
                 ", ".join(completed),
                 ", ".join(failed),
             )
@@ -1557,7 +1549,7 @@ def _reconcile_dataset_rows(
 
     result = {
         "scope": "end_to_end_parsed_rows",
-        "chromosomes": sorted(partitions, key=_chromosome_sort_key),
+        "chromosomes": sorted(partitions, key=chromosome_sort_key),
         "completed_chromosomes": completed,
         "failed_chromosomes": failed,
         "rows_read": parsed_rows,
@@ -2069,7 +2061,7 @@ def _activate_eaf_replacement_resources(
         resource_keys=(), validate_frequency_semantics=False, logger=logger,
         summarise_resources=False,
     )
-    summary["reused_default_chromosomes"] = sorted(reused, key=_chromosome_sort_key)
+    summary["reused_default_chromosomes"] = sorted(reused, key=chromosome_sort_key)
     replacement["resolved_files"] = resolved_files
     replacement["declared_files"] = declared_files
     study_decisions["eaf_replacement"] = replacement
@@ -2863,7 +2855,7 @@ def _run_one_round(
                     )
     finally:
         if screen_order == "sorted" and blocks:
-            for _chrom, args in sorted(blocks, key=lambda item: _chromosome_sort_key(item[0])):
+            for _chrom, args in sorted(blocks, key=lambda item: chromosome_sort_key(item[0])):
                 print_chromosome_summary(**args)
 
     # A chromosome whose future never came back at all (a pool torn down
@@ -3074,7 +3066,7 @@ def _prepare_dataset_for_chromosome_processing(
             .unique()
             .to_list()
         ),
-        key=_chromosome_sort_key,
+        key=chromosome_sort_key,
     )
     if not observed_chromosomes:
         raise PipelineError(
@@ -3548,7 +3540,7 @@ def _prepare_dataset_for_chromosome_processing(
             % (
                 len(chr_file_by_chrom),
                 "" if len(chr_file_by_chrom) == 1 else "s",
-                ", ".join(sorted(chr_file_by_chrom, key=_chromosome_sort_key)),
+                ", ".join(sorted(chr_file_by_chrom, key=chromosome_sort_key)),
             )
         )
         def stage_frequency_resources(current_maps, specification, frequency_column):
@@ -3732,7 +3724,7 @@ def _prepare_dataset_for_chromosome_processing(
             )
         ctx.extra["external_reference_staging"] = staging_summary
         ctx.extra["info_score_type"] = dict(info_score_decision)
-        all_chromosomes = sorted(chr_file_by_chrom, key=_chromosome_sort_key)
+        all_chromosomes = sorted(chr_file_by_chrom, key=chromosome_sort_key)
         if not all_chromosomes:
             raise PipelineError(
                 "No per-chromosome files found after splitting. "
@@ -3915,7 +3907,7 @@ def harmonise_chromosomes(
     field_completeness = prepared.field_completeness
     field_completeness_path = prepared.field_completeness_path
     partition_rows = prepared.partition_rows
-    all_chromosomes = sorted(chr_file_by_chrom, key=_chromosome_sort_key)
+    all_chromosomes = sorted(chr_file_by_chrom, key=chromosome_sort_key)
     n_chr = len(all_chromosomes)
     if progress is not None:
         progress.start_chromosomes(all_chromosomes)
@@ -5855,7 +5847,7 @@ def _write_combined_log(
             output_dir, output_layout["chromosome_log"],
             dataset_id=sample_id, chromosome=chromosome,
         )
-        for chromosome in sorted(chromosome_statuses, key=_chromosome_sort_key)
+        for chromosome in sorted(chromosome_statuses, key=chromosome_sort_key)
     ]
     try:
         # Streaming must never read its own output or replace a source log.

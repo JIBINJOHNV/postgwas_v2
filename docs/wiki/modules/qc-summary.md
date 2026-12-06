@@ -20,16 +20,6 @@ allele frequency. If your VCF uses a different compatible field, set
 `--reference-af-column` to that tag. The step reads frequencies already in the
 file. It uses the configured `bcftools` executable.
 
-## Direct mode
-
-Run QC on a single harmonised VCF using `postgwas qc`.
-
-```console
-postgwas qc --vcf study.vcf.gz --dataset-id STUDY --output-directory results
-```
-
-## Pipeline mode
-
 Replace the VCF path and dataset ID with your own values.
 
 ```console
@@ -69,8 +59,10 @@ reference, or assigned as a fixed value.
 | Option | What it changes and what QC reports | Packaged default |
 |---|---|---|
 | `--minimum-neglog10-p VALUE` | Sets a P-value cutoff. Enter `6` to allow P values up to 0.000001. QC reports how many variants exceed the cutoff. | Off |
+| `--maximum-neglog10-p VALUE` | Counts variants above this −log₁₀(P) limit. For example, `8` flags P values smaller than 0.00000001. With both bounds set, QC reports each tail separately. | Off |
 | `--missing-pvalue-action ACTION` | With a P-value cutoff set, QC counts variants with missing P values separately. Use `remove` to have them fail or `keep` to let them pass this check. | `remove` |
 | `--minimum-maf VALUE` | Sets the minimum frequency of the less common allele in your study. QC reports how many variants fall below it. A minimum MAF of 1% accepts study AF from 1% through 99%. | 0.01 |
+| `--maximum-maf VALUE` | Counts variants whose less common allele exceeds this frequency. A maximum of 0.40 flags MAF above 40%, regardless of which allele is less common. | Off |
 | `--reference-af-column TAG` | Chooses the reference frequency INFO tag already present in the VCF. The concordance result identifies the tag used to compare against study `INFO/AF`. | `EUR` |
 | `--maximum-af-difference VALUE` | Sets how far apart study and reference frequencies can be. QC reports how many variants exceed that difference. | 0.20, or 20 percentage points |
 | `--missing-af-action ACTION` | Use `remove` to fail variants with missing frequencies or `keep` to let them pass the affected MAF or reference comparison check. QC still reports the missing counts. | `remove` |
@@ -81,7 +73,10 @@ reference, or assigned as a fixed value.
 | `--remove-palindromic` | Counts A/T and C/G SNPs whose study allele frequencies fall within the bounds below and excludes them from the reported passing subset. | Off |
 | `--palindromic-af-lower VALUE` | Sets the inclusive lower frequency bound used to count variants when the palindromic rule is on. | 0.40 |
 | `--palindromic-af-upper VALUE` | Sets the inclusive upper frequency bound used to count variants when the palindromic rule is on. | 0.60 |
-| `--remove-mhc` | Counts variants inside the build-specific chromosome 6 MHC interval and excludes them from the reported passing subset. Both endpoints are included. | On |
+| `--remove-mhc` | Counts variants inside the build-specific chromosome 6 MHC interval and excludes them from the reported passing subset. Both endpoints are included. | Off |
+| `--qc-mhc-chrom CHROM` | Overrides the chromosome used by the MHC rule. Requires `--remove-mhc` or its YAML setting. | Build-specific YAML interval |
+| `--qc-mhc-start POSITION` | Overrides the one-based inclusive start of the MHC interval. Requires the MHC rule to be enabled. | Build-specific YAML interval |
+| `--qc-mhc-end POSITION` | Overrides the one-based inclusive end of the MHC interval. Requires the MHC rule to be enabled. | Build-specific YAML interval |
 | `--sample-size-reference-quantile VALUE` | Chooses which percentile of usable input effective sample sizes (Neff) supplies the benchmark. QC reports that percentile and its Neff value. | 0.90 |
 | `--sample-size-minimum-fraction VALUE` | Sets the low-Neff cutoff as a fraction of the benchmark. QC reports how many variants fall below it before and after QC. These variants can still pass. | Two-thirds |
 
@@ -127,13 +122,16 @@ postgwas config validate --config qc_summary.yaml
 ```
 
 Edit the exported YAML and add `--run-config qc_summary.yaml` to the run
-command. For example, set `modules.qc_summary.rules.remove_mhc: false` to
-allow variants in the MHC region to pass that check.
+command. MHC exclusion is off by default. Enable it with `--remove-mhc`
+or `modules.qc_summary.rules.remove_mhc: true`. QC-specific coordinate
+overrides apply to the build declared in the input VCF. Any coordinate you
+omit comes from that build's YAML interval. Use GRCh37 coordinates only
+with a GRCh37 VCF.
 
 ### Test every QC policy option
 
-This example turns on the P-value and palindromic checks and lets non-SNP
-variants reach the other checks. Use a reference tag declared in your VCF in
+This GRCh37 example turns on the P-value, palindromic, and MHC checks and
+lets non-SNP variants reach the other checks. Use a reference tag declared in your VCF in
 place of `EUR` if needed.
 
 ```console
@@ -144,8 +142,10 @@ postgwas pipeline \
   --output-directory results/qc_policy_test \
   --run-config qc_summary.yaml \
   --minimum-neglog10-p 6 \
+  --maximum-neglog10-p 8 \
   --missing-pvalue-action remove \
   --minimum-maf 0.01 \
+  --maximum-maf 0.40 \
   --reference-af-column EUR \
   --maximum-af-difference 0.20 \
   --missing-af-action remove \
@@ -157,6 +157,9 @@ postgwas pipeline \
   --palindromic-af-lower 0.40 \
   --palindromic-af-upper 0.60 \
   --remove-mhc \
+  --qc-mhc-chrom 6 \
+  --qc-mhc-start 28477797 \
+  --qc-mhc-end 33448354 \
   --sample-size-reference-quantile 0.90 \
   --sample-size-minimum-fraction 0.6666666666666666 \
   --threads 2 \
@@ -165,8 +168,8 @@ postgwas pipeline \
   --resume
 ```
 
-Look for **Association significance** to see how many variants have
-P > 0.000001 and how many have missing P values. Remove `--include-indels`
+Under **Association significance**, the report counts P > 0.000001,
+P < 0.00000001, and missing P values separately. Remove `--include-indels`
 when you want to test SNP-only QC with the unedited export. Repeat the same
 command to test resume. Replace `--resume` with `--overwrite` to test a fresh
 run in the same directory. Add `--hide-screen` for a run that logs to disk.
@@ -184,7 +187,7 @@ structured form. These reports contain no variant-by-variant list.
 | File | What it contains |
 |---|---|
 | `reports/<dataset>_<build>_qc_report.html` | A browser report with input and passing counts, individual rule results, overlap between failures, allele-frequency and imputation-score provenance, and links to the other reports. |
-| `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv` | One row per metric, with `stage`, `metric`, and `value` columns. The `raw` and `qc_passed` stages contain variant counts, mutation-type statistics, missing-frequency and score counts, and effective sample size summaries. Other stages cover validation, provenance, and overall accounting. |
+| `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv` | One row per metric, with `stage`, `metric`, and `value` columns. The `raw` and `qc_passed` stages contain variant counts, mutation-type statistics, missing-frequency and score counts, and effective sample size summaries. Other stages cover validation, provenance, counts by rule trigger, and overall accounting. |
 | `qc_summary/<dataset>_<build>_vcf_qc_rule_results.tsv` | A `rule` row gives the criterion and the number and fraction of input variants that fail, including how many fail that rule alone or also fail another rule. `detail` rows give individual trigger counts, such as P values above the cutoff and missing P values. `inactive_rule` rows explain why optional rules were off. |
 | `qc_summary/<dataset>_<build>_qc_summary.csv` | One spreadsheet-ready file with overall totals, input and passing metrics, rule and trigger counts, provenance, and report paths. The `record_type` column identifies the kind of row. |
 | `qc_summary/<dataset>_<build>_qc_assessment.json` | The full structured assessment, including `raw` and `qc_passed` metrics, `excluded_total`, per-rule details, inactive rules, the resolved QC policy, and VCF validation and provenance. |

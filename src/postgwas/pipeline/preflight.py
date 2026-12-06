@@ -86,8 +86,13 @@ def preflight_qc_summary(
     *,
     preflight_evidence=None,
 ) -> PipelinePreflightEvidence:
-    del args
-    return _vcf_only_preflight("qc_summary", preflight_evidence)
+    from postgwas.modules.qc_summary.service import resolve_qc_summary_configuration
+
+    evidence = _vcf_only_preflight("qc_summary", preflight_evidence)
+    qc = resolve_qc_summary_configuration(args).modules.qc_summary
+    if qc.rules.remove_mhc:
+        qc.mhc_region(evidence.input_vcf["indexed"].genome_build)
+    return evidence
 
 
 __all__ = [

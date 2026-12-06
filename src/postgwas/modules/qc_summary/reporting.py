@@ -1626,8 +1626,10 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
     policy = assessment.get("variant_qc_policy") or {}
     policy_rows = (
         ("Minimum −log10(P)", "Disabled" if policy.get("minimum_neglog10_p") is None else policy.get("minimum_neglog10_p")),
+        ("Maximum −log10(P)", policy.get("maximum_neglog10_p")),
         ("Missing P-value decision", _missing_policy_label(policy.get("missing_pvalue_action"))),
         ("Minimum MAF", policy.get("maf_min")),
+        ("Maximum MAF", policy.get("maf_max")),
         ("Missing AF decision", _missing_policy_label(policy.get("missing_af_action"))),
         ("Minimum imputation quality score", policy.get("info_min")),
         ("Maximum imputation quality score", policy.get("info_max")),

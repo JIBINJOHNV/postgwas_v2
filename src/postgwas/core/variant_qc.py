@@ -119,6 +119,8 @@ class VariantQCPolicy:
     mhc_chromosome: str | None = None
     mhc_start: int | None = None
     mhc_end: int | None = None
+    maximum_neglog10_p: float | None = None
+    maf_max: float | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -127,7 +129,9 @@ class VariantQCPolicy:
             if getattr(self, name) not in _MISSING_ACTIONS:
                 raise ValueError("%s must be either 'keep' or 'remove'" % name)
         self._bounded("minimum_neglog10_p", self.minimum_neglog10_p, 0.0, None)
+        self._bounded("maximum_neglog10_p", self.maximum_neglog10_p, 0.0, None)
         self._bounded("maf_min", self.maf_min, 0.0, 0.5)
+        self._bounded("maf_max", self.maf_max, 0.0, 0.5)
         self._bounded("info_min", self.info_min, 0.0, 1.0)
         self._bounded(
             "info_max", self.info_max, 0.0, MAXIMUM_SUPPORTED_INFO_SCORE,
@@ -173,9 +177,9 @@ class VariantQCPolicy:
     def active_rule_keys(self) -> tuple[str, ...]:
         """Return the common scientific rules active in either backend."""
         keys = []
-        if self.minimum_neglog10_p is not None:
+        if self.minimum_neglog10_p is not None or self.maximum_neglog10_p is not None:
             keys.append("significance")
-        if self.maf_min is not None:
+        if self.maf_min is not None or self.maf_max is not None:
             keys.append("allele_frequency")
         if self.info_min is not None or self.info_max is not None:
             keys.append("imputation_quality")
@@ -191,5 +195,8 @@ class VariantQCPolicy:
 
     def as_dict(self) -> dict[str, Any]:
         values = asdict(self)
+        for key in ("maximum_neglog10_p", "maf_max"):
+            if values[key] is None:
+                del values[key]
         values["active_rule_keys"] = list(self.active_rule_keys())
         return values

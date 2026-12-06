@@ -9,6 +9,7 @@ from pydantic import Field, field_validator, model_validator
 from postgwas.config.models.common import (
     GenomeBuild,
     GenomicRegion,
+    GenomicRegionOverride,
     ModuleConfig,
     StrictModel,
 )
@@ -39,8 +40,14 @@ class QCSummaryRulesConfig(StrictModel):
     minimum_neglog10_p: float | None = Field(
         default=None, ge=0, allow_inf_nan=False,
     )
+    maximum_neglog10_p: float | None = Field(
+        default=None, ge=0, allow_inf_nan=False,
+    )
     missing_pvalue_action: Literal["keep", "remove"]
     maf_min: float = Field(ge=0, le=0.5, allow_inf_nan=False)
+    maf_max: float | None = Field(
+        default=None, ge=0, le=0.5, allow_inf_nan=False,
+    )
     missing_af_action: Literal["keep", "remove"]
     info_min: float = Field(ge=0, le=1, allow_inf_nan=False)
     info_max: float = Field(
@@ -54,6 +61,7 @@ class QCSummaryRulesConfig(StrictModel):
     palindromic_upper: float = Field(ge=0.5, le=1, allow_inf_nan=False)
     remove_mhc: bool
     mhc_regions: dict[GenomeBuild, QCSummaryMHCRegionConfig]
+    mhc_region_override: GenomicRegionOverride
     sample_size_outlier_standard_deviations: float = Field(
         gt=0, allow_inf_nan=False,
     )
@@ -66,6 +74,19 @@ class QCSummaryRulesConfig(StrictModel):
 
     @model_validator(mode="after")
     def validate_intervals(self):
+        if (
+            self.minimum_neglog10_p is not None
+            and self.maximum_neglog10_p is not None
+            and self.maximum_neglog10_p < self.minimum_neglog10_p
+        ):
+            raise ValueError("--maximum-neglog10-p must be at least --minimum-neglog10-p")
+        if self.maf_max is not None and self.maf_max < self.maf_min:
+            raise ValueError("--maximum-maf must be at least --minimum-maf")
+        if not self.remove_mhc and self.mhc_region_override.model_dump(exclude_none=True):
+            raise ValueError(
+                "--qc-mhc-chrom, --qc-mhc-start and --qc-mhc-end require "
+                "--remove-mhc or rules.remove_mhc: true"
+            )
         if self.info_max < self.info_min:
             raise ValueError("info_max must be greater than or equal to info_min")
         if self.palindromic_upper <= self.palindromic_lower:
@@ -242,8 +263,18 @@ class QCSummaryConfig(ModuleConfig):
 
     def mhc_region(self, genome_build: str | GenomeBuild) -> QCSummaryMHCRegionConfig:
         try:
-            return self.rules.mhc_regions[GenomeBuild(genome_build)]
+            region = self.rules.mhc_regions[GenomeBuild(genome_build)]
         except (KeyError, ValueError) as exc:
             raise ValueError(
                 "No MHC region is configured for genome build %s" % genome_build
+            ) from exc
+        overrides = self.rules.mhc_region_override.model_dump(exclude_none=True)
+        try:
+            return QCSummaryMHCRegionConfig.model_validate(
+                {**region.model_dump(), **overrides}
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid MHC interval for {genome_build}. Check "
+                "--qc-mhc-start, --qc-mhc-end, and the configured build interval."
             ) from exc

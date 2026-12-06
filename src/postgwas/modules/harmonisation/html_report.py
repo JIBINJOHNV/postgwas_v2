@@ -7,6 +7,7 @@ file or VCF and it does not derive scientific metrics.
 
 from __future__ import annotations
 
+from functools import partial
 from html import escape
 import json
 import math
@@ -16,6 +17,7 @@ import re
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import quote, urlsplit
 
+from postgwas.core.values import chromosome_sort_key
 from postgwas.core.io.reports import write_html_report
 from postgwas.core.pipeline_logging import _elapsed
 from postgwas.modules.harmonisation.pvalue_stage_counts import (
@@ -35,6 +37,9 @@ from postgwas.modules.harmonisation.study_z_p_qc import (
 from postgwas.modules.harmonisation.study_reporting import (
     eaf_alignment_fields, frequency_summary_fields,
 )
+
+
+_chromosome_sort_key = partial(chromosome_sort_key, strip_chr_prefix=True)
 
 
 _STATUS_STYLES = {
@@ -484,13 +489,6 @@ def _statistical_section(record: Mapping[str, Any]) -> str:
         ),
         subtitle="Neff means effective sample size. Low-Neff and upper-tail findings are diagnostics unless an active rule explicitly excludes them; passing other QC rules does not remove these concerns. Low-Neff percentages use variants with available effective sample size.",
     )
-
-
-def _chromosome_sort_key(value: Any) -> tuple[int, int | str]:
-    text = str(value).upper().removeprefix("CHR")
-    if text.isdigit():
-        return (0, int(text))
-    return (1, text)
 
 
 def _data_table(

@@ -9,8 +9,10 @@ reference_af_column: EUR
 
 rules:
   minimum_neglog10_p: null
+  maximum_neglog10_p: null
   missing_pvalue_action: remove
   maf_min: 0.01
+  maf_max: null
   missing_af_action: remove
   info_min: 0.7
   info_max: 1.05
@@ -20,7 +22,11 @@ rules:
   remove_palindromic: false
   palindromic_lower: 0.4
   palindromic_upper: 0.6
-  remove_mhc: true
+  remove_mhc: false
+  mhc_region_override:
+    chromosome: null
+    start: null
+    end: null
   mhc_regions:
     GRCh37:
       chromosome: '6'

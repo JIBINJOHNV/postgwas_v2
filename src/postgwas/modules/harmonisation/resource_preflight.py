@@ -13,6 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from postgwas.core.values import chromosome_sort_key
 from postgwas.core.input_validation import (
     validate_once, record_file_validation, capture_preflight_file_identities,
     require_unchanged_preflight_files, PreflightFileIdentity,
@@ -88,11 +89,6 @@ class ResourcePreflightError(RuntimeError):
         super().__init__(format_resource_preflight_issues(self.issues))
 
 
-def _chromosome_sort_key(value: str) -> tuple[int, int | str]:
-    text = str(value)
-    return (0, int(text)) if text.isdigit() else (1, text)
-
-
 def _add_issue(
     issues: dict[tuple[str, str, str], set[str]],
     chromosome: str,
@@ -118,12 +114,12 @@ def _issue_records(
             "resource": resource,
             "path": path,
             "problem": problem,
-            "chromosomes": sorted(chromosomes, key=_chromosome_sort_key),
+            "chromosomes": sorted(chromosomes, key=chromosome_sort_key),
         })
     return sorted(
         records,
         key=lambda item: (
-            _chromosome_sort_key(item["chromosomes"][0]),
+            chromosome_sort_key(item["chromosomes"][0]),
             item["resource"],
             item["path"],
         ),
@@ -785,7 +781,7 @@ def validate_harmonisation_resource_maps(
             "chromosomes": csq_names,
         },
         "file_identities": [{**asdict(value), "path": str(value.path)} for value in identities.values()],
-        "chromosomes": sorted(resource_maps, key=_chromosome_sort_key),
+        "chromosomes": sorted(resource_maps, key=chromosome_sort_key),
         "require_default_eaf": bool(require_default_eaf),
         "unique_resource_files_checked": len(file_cache),
         "indexed_vcfs_checked": len(vcf_cache),

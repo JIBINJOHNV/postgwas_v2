@@ -13,6 +13,7 @@ import json
 import tempfile
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -547,8 +548,10 @@ def _resolved_qc_policy(
     )
     return VariantQCPolicy(
         minimum_neglog10_p=rules.minimum_neglog10_p,
+        maximum_neglog10_p=rules.maximum_neglog10_p,
         missing_pvalue_action=rules.missing_pvalue_action,
         maf_min=rules.maf_min,
+        maf_max=rules.maf_max,
         missing_af_action=rules.missing_af_action,
         info_min=rules.info_min,
         info_max=rules.info_max,
@@ -638,48 +641,58 @@ def build_qc_rules(
     })
 
     policy = policy or _resolved_qc_policy(configuration, genome_build)
-    lp_cutoff = policy.minimum_neglog10_p
-    if lp_cutoff is not None:
-        lp_missing = policy.missing_pvalue_action
+    lp_min = policy.minimum_neglog10_p
+    lp_max = policy.maximum_neglog10_p
+    if lp_min is not None or lp_max is not None:
+        remove_missing_lp = policy.missing_pvalue_action == "remove"
         missing_lp = _missing("FORMAT_LP")
-        below = _present("FORMAT_LP") & (lp < float(lp_cutoff))
+        lp_failure = missing_lp if remove_missing_lp else pl.lit(False)
+        lp_details = [{
+            "key": "missing", "label": "Missing %s" % format_lp_label,
+            "mask": missing_lp, "removes": remove_missing_lp,
+        }]
+        lp_criteria = []
+        for bound, comparison, key, direction in (
+            (lp_min, "≥", "below_minimum", "below"),
+            (lp_max, "≤", "above_maximum", "above"),
+        ):
+            if bound is None:
+                continue
+            outside = lp < bound if direction == "below" else lp > bound
+            mask = _present("FORMAT_LP") & outside
+            lp_failure = lp_failure | mask
+            lp_criteria.append(f"{format_lp_label} {comparison} {bound:.6g}")
+            lp_details.append({
+                "key": key, "label": f"{format_lp_label} {direction} {bound:.6g}",
+                "mask": mask, "removes": True,
+            })
         rules.append({
             "key": "significance",
             "label": "Association significance",
             "category": "Analysis scope",
-            "purpose": (
-                "Flags associations that fall short of the "
-                "configured significance threshold."
-            ),
-            "criterion": "%s ≥ %.6g; missing values %s"
-            % (format_lp_label, float(lp_cutoff), _missing_outcome(lp_missing)),
+            "purpose": "Checks association strength against the configured P-value bounds.",
+            "criterion": "; ".join([
+                *lp_criteria, "missing values %s" % _missing_outcome(policy.missing_pvalue_action),
+            ]),
             **rule_display_groups["significance"],
             "plan_items": [
-                {
-                    "label": "Missing %s" % format_lp_label,
-                    "removes": lp_missing == "remove",
-                },
-                {
-                    "label": "P-value evidence below %s %.6g"
-                    % (format_lp_label, float(lp_cutoff)),
-                    "removes": True,
-                },
+                {"label": detail["label"], "removes": detail["removes"]}
+                for detail in lp_details
             ],
-            "failure": below | (missing_lp if lp_missing == "remove" else pl.lit(False)),
-            "details": [
-                {"key": "missing", "label": "Missing %s" % format_lp_label, "mask": missing_lp,
-                 "removes": lp_missing == "remove"},
-                {"key": "below_minimum", "label": "Below the LP threshold", "mask": below, "removes": True},
-            ],
+            "failure": lp_failure,
+            "details": lp_details,
         })
 
     maf = float(policy.maf_min)
+    # Complement the configured decimal threshold before casting to Float64
+    # so the upper AF endpoint agrees with the decimal value in the VCF.
+    high_af = float(1 - Decimal(str(maf)))
     af_missing_action = policy.missing_af_action
     missing_format_af = _missing("FORMAT_AF")
     below_af = _present("FORMAT_AF") & (af < maf)
-    above_af = _present("FORMAT_AF") & (af > 1.0 - maf)
+    above_af = _present("FORMAT_AF") & (af > high_af)
     outside_maf = below_af | above_af
-    rules.append({
+    maf_rule = {
         "key": "allele_frequency",
         "label": "Study allele-frequency range",
         "category": "Frequency evidence",
@@ -688,7 +701,7 @@ def build_qc_rules(
             "allele frequency at or above the configured minimum."
         ),
         "criterion": "%.6g ≤ %s ≤ %.6g; missing values %s"
-        % (maf, format_af_label, 1.0 - maf, _missing_outcome(af_missing_action)),
+        % (maf, format_af_label, high_af, _missing_outcome(af_missing_action)),
         **rule_display_groups["allele_frequency"],
         "plan_items": [
             {
@@ -697,7 +710,7 @@ def build_qc_rules(
             },
             {
                 "label": "Minor allele frequency outside %.6g ≤ AF ≤ %.6g"
-                % (maf, 1.0 - maf),
+                % (maf, high_af),
                 "removes": True,
             },
         ],
@@ -709,10 +722,26 @@ def build_qc_rules(
              "removes": af_missing_action == "remove"},
             {"key": "below_minimum", "label": "%s below %.6g" % (format_af_label, maf),
              "mask": below_af, "removes": True},
-            {"key": "above_maximum", "label": "%s above %.6g" % (format_af_label, 1.0 - maf),
+            {"key": "above_maximum", "label": "%s above %.6g" % (format_af_label, high_af),
              "mask": above_af, "removes": True},
         ],
-    })
+    }
+    if policy.maf_max is not None:
+        maf_max = policy.maf_max
+        # MAF = min(AF, 1 - AF). Values above the maximum lie between the
+        # complementary AF bounds. Strict comparisons keep both endpoints.
+        high_af_for_max = float(1 - Decimal(str(maf_max)))
+        above_maf_max = _present("FORMAT_AF") & (af > maf_max) & (af < high_af_for_max)
+        upper_label = f"Minor allele frequency above {maf_max:.6g}"
+        maf_rule["purpose"] = "Checks study minor allele frequency against the configured bounds."
+        maf_rule["criterion"] += f"; minor allele frequency ≤ {maf_max:.6g}"
+        maf_rule["plan_items"].append({"label": upper_label, "removes": True})
+        maf_rule["details"].append({
+            "key": "above_maf_maximum", "label": upper_label,
+            "mask": above_maf_max, "removes": True,
+        })
+        maf_rule["failure"] = maf_rule["failure"] | above_maf_max
+    rules.append(maf_rule)
 
     info_min = float(policy.info_min)
     info_max = float(policy.info_max)
@@ -950,12 +979,12 @@ def _qc_decision_plan(rules: Sequence[Mapping[str, Any]]) -> list[dict[str, str]
 def inactive_qc_rules(policy: VariantQCPolicy) -> list[dict[str, str]]:
     """Explain configurable rules that do not contribute to the combined mask."""
     inactive = []
-    if policy.minimum_neglog10_p is None:
+    if policy.minimum_neglog10_p is None and policy.maximum_neglog10_p is None:
         inactive.append({
             "key": "significance",
             "label": "Association significance",
             "category": "Analysis scope",
-            "reason": "No minimum −log10(P) threshold is configured.",
+            "reason": "No −log10(P) bounds are configured.",
         })
     if policy.include_indels:
         inactive.append({
@@ -1541,6 +1570,12 @@ def _metric_report_records(
                 "metric": metric,
                 "value": null_output if value is None else value,
             })
+    for rule in assessment["rules"]:
+        stage = f'qc_rule.{rule["key"]}'
+        records.extend(
+            {"stage": stage, "metric": detail["key"], "value": detail["matched_raw"]}
+            for detail in rule["details"]
+        )
     for metric, value in assessment["aggregation"].items():
         records.append({
             "stage": "aggregation",

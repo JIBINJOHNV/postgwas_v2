@@ -7,6 +7,7 @@ from pydantic import Field, field_validator, model_validator
 from postgwas.config.models.common import (
     GenomeBuild,
     GenomicRegion,
+    GenomicRegionOverride,
     ModuleConfig,
     StrictModel,
 )
@@ -31,32 +32,6 @@ class FilteringInputsConfig(StrictModel):
 
 class FilteringMHCConfig(GenomicRegion):
     start: int = Field(ge=1)
-
-
-class FilteringMHCRegionOverrideConfig(StrictModel):
-    chromosome: str | None = None
-    start: int | None = Field(default=None, ge=1)
-    end: int | None = Field(default=None, gt=0)
-
-    @field_validator("chromosome")
-    @classmethod
-    def nonempty_chromosome(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = value.strip()
-        if not value:
-            raise ValueError("must not be empty")
-        return value
-
-    @model_validator(mode="after")
-    def valid_selected_interval(self):
-        if (
-            self.start is not None
-            and self.end is not None
-            and self.end <= self.start
-        ):
-            raise ValueError("end must be greater than start")
-        return self
 
 
 class FilteringVcfFieldsConfig(StrictModel):
@@ -245,7 +220,7 @@ class FilteringConfig(ModuleConfig):
     palindromic_upper: float = Field(ge=0.5, le=1, allow_inf_nan=False)
     remove_mhc: bool
     mhc_regions: dict[GenomeBuild, FilteringMHCConfig]
-    mhc_region_override: FilteringMHCRegionOverrideConfig
+    mhc_region_override: GenomicRegionOverride
     empty_expression_action: Literal["match_all", "match_none"]
     sort_output: bool
     write_soft_filter_vcf: bool

@@ -11,20 +11,41 @@ Harmonisation runs as a standalone command. Use its output VCF for
 [downstream analyses](../core/pipeline-workflow.md) after reviewing the
 harmonisation results.
 
-[Command examples](#command-examples) · [CLI options](#cli-options) ·
-[Allele-frequency references](#allele-frequency-references) ·
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Run every study using the defaults](#run-every-study-using-the-defaults)
+  - [Select reference panels and validate the result](#select-reference-panels-and-validate-the-result)
+  - [Tune zero-P recovery and raw-P output](#tune-zero-p-recovery-and-raw-p-output)
+  - [Exclude chromosome X from a run](#exclude-chromosome-x-from-a-run)
+  - [Overwrite previous results and run unattended](#overwrite-previous-results-and-run-unattended)
+  - [Assign a fixed INFO value when none is available](#assign-a-fixed-info-value-when-none-is-available)
+  - [Use a replacement frequency table when the input may be MAF](#use-a-replacement-frequency-table-when-the-input-may-be-maf)
+- [Allele-frequency references](#allele-frequency-references)
+- [CLI options](#cli-options)
+  - [Inputs, outputs, and run control](#inputs-outputs-and-run-control)
+  - [Computing resources](#computing-resources)
+  - [Frequency and INFO options](#frequency-and-info-options)
+  - [Reported zero P values and raw P-value output](#reported-zero-p-values-and-raw-p-value-output)
+- [Outputs](#outputs)
+- [Next steps](#next-steps)
+
 [Edit a YAML configuration](../../modules/harmonisation/configuration.md#create-a-run-configuration)
 
 ## Input requirements
 
 - A [reviewed sample sheet](sample-sheet.md) and the GWAS files it lists.
-  Each dataset needs exactly one EAF source and either an INFO source or an
-  explicitly assigned `--fixed-info` value.
+  Each dataset needs exactly one EAF source and an INFO source.
+  [Choose the EAF and INFO fields](sample-sheet.md#which-eaf-and-info-fields-to-fill-in).
+  When no INFO source is available, supply an
+  [explicit fixed INFO value](sample-sheet.md#when-info-is-unavailable).
 - The [harmonisation reference directory](../getting-started/resource-setup.md#harmonisation-resource-tree),
   including build-check tables, chromosome FASTA and dbSNP files, frequency
   panels, gene annotation, liftover chains, and the required indexes.
 - The [installed software](../getting-started/installation.md), including
   `bcftools`, `tabix`, and the configured `bcftools liftover` plugin.
+  [Verify the local installation](../getting-started/installation.md#verify-the-local-installation).
 
 The examples use absolute paths. Replace them with paths on your machine
 or with paths visible inside your container.
@@ -40,13 +61,17 @@ postgwas harmonisation \
   --output-directory /project/results/harmonisation
 ```
 
-### Set the options on the command line
+### Select reference panels and validate the result
 
-This example selects the `height` row, sets both reference panels explicitly,
-and runs an accuracy check against the final VCF in the study's genome
-build. It keeps the raw merged GWAS-to-VCF intermediate and uses the packaged
-P-value policies explicitly. Adjust the reference population and computing
-limits for your study and machine.
+This example selects the `height` row and uses ALFA EUR for both
+[reference panels](#allele-frequency-references). Choose a reference
+population that is comparable to the GWAS population. A poor match can
+affect frequency-based orientation evidence and post-merge comparisons.
+
+The command sets a [compute budget and seed](#computing-resources), keeps
+the raw merged GWAS-to-VCF intermediate after successful finalisation, and
+uses `--validate` to compare the input study with its same-build final VCF.
+[Read the concordance results](outputs-and-qc.md#optional-concordance-validation).
 
 ```console
 postgwas harmonisation \
@@ -61,28 +86,164 @@ postgwas harmonisation \
   --threads 8 \
   --memory-gb 32 \
   --seed 10 \
-  --zero-p-action recover \
-  --z-p-tolerance-log10 1.0 \
-  --zero-p-min-agreement-percent 95 \
-  --raw-p-output-action floor \
-  --raw-p-floor 1e-307 \
   --keep_gwas2vcf_intermediate \
   --validate \
   --resume
 ```
 
+### Tune zero-P recovery and raw-P output
+
+A raw P value of `0` can result from underflow or rounding in the software
+that produced the GWAS file. A small positive value such as `1e-320` can
+still be represented in Float64, with reduced precision in the subnormal
+range. Check the study metadata for its reporting limit. The
+[GWAS Catalog summary-statistics format](https://www.ebi.ac.uk/gwas/docs/summary-statistics-format/)
+asks submitters to document P-value precision when a raw P value is zero.
+
+PostGWAS can estimate a two-sided P value for a reported zero when the
+study supplies usable statistics and the agreement checks support recovery.
+The raw-P compatibility table has a separate output policy for small
+positive values.
+[Reported zero P values](../../modules/harmonisation/configuration.md#reported-raw-p--0) ·
+[Raw P-value compatibility output](../../modules/harmonisation/configuration.md#raw-p-value-compatibility-output)
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --dataset-id height \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --zero-p-action recover \
+  --z-p-tolerance-log10 1.0 \
+  --zero-p-min-agreement-percent 95 \
+  --raw-p-output-action floor \
+  --raw-p-floor 1e-307
+```
+
+- `--zero-p-action recover` — what to do with a reported `P = 0`. `recover`
+  reconstructs a two-sided P from the study's Z-score or beta/SE, provided
+  the study passes the agreement gate below, then caps the result at a
+  configured −log₁₀(P) ceiling — a separate, YAML-only policy
+  (`pvalue.clip_low`, packaged at `1e-300`). `reject` drops the variant.
+  `force-cap` assigns the same ceiling to each reported zero that reaches
+  this step, bypassing the agreement gate. The assigned value is a
+  placeholder. Standard-error checks and other variant QC still apply.
+  [Recovery and placeholder policies](../../modules/harmonisation/configuration.md#reported-raw-p--0).
+- `--z-p-tolerance-log10 1.0` — how closely a reported P and its Z-implied P
+  must agree to count as "agreeing," for the gate below. `1.0` on the
+  −log₁₀(P) scale accepts up to a tenfold difference between the two. This
+  same tolerance also sets the threshold for a separate, chromosome-level
+  Z/P concordance check that runs on every other eligible variant with both
+  Z and P (excluding rows the zero-P policy already handled) — raising it to
+  make zero-P recovery easier also loosens that separate check.
+- `--zero-p-min-agreement-percent 95` — the agreement gate itself: recovery
+  requires at least this share of valid positive-P rows to agree with their
+  Z-implied values within the tolerance above. Rows with no usable comparison
+  remain in the denominator. Recovery requires sufficient evidence overall
+  and in the strongest applicable P-value band, with support for the
+  statistic used and the magnitude of the estimate.
+  [Agreement and recovery requirements](../../modules/harmonisation/configuration.md#reported-raw-p--0).
+- `--raw-p-output-action floor` — separately from recovery, how very small
+  *positive* (non-zero) P-values — including a recovered or force-capped
+  value, once expressed on the raw-P scale — get written into the raw-P
+  compatibility table. `floor` raises anything below `--raw-p-floor` up to
+  that floor. `preserve` writes the canonical decimal value used by the
+  converter. This setting affects only the compatibility column. The
+  harmonised values used for GWAS-VCF conversion are unchanged.
+- `--raw-p-floor 1e-307` — the floor value `floor` mode uses.
+  Use a positive probability below 1 whose half remains in the normal
+  Float64 range. The lower bound is about `4.45e-308`.
+  [Floor limits and output examples](../../modules/harmonisation/configuration.md#raw-p-value-compatibility-output).
+
+Start from these values and adjust them for your study. See
+[Reported zero P values and raw P-value output](#reported-zero-p-values-and-raw-p-value-output)
+for the full option reference.
+
 See [Create and edit `harmonisation.yaml`](../../modules/harmonisation/configuration.md#create-a-run-configuration)
-when you want to save these settings or change an option available only in
-YAML.
+when you want to save either example's settings or change an option
+available only in YAML.
+
+### Exclude chromosome X from a run
+
+Ploidy and dosage coding differ between the pseudoautosomal and
+non-pseudoautosomal regions of chromosome X. A pooled EAF and effective
+sample size alone cannot recover sex-specific information for Z-only effect
+reconstruction. [Chromosome X and Z-based recovery](../../modules/harmonisation/configuration.md#effect-scale-before-z-based-recovery).
+
+Use `--exclude-chr-x` when your downstream analysis excludes X or your
+references lack X-specific resources. PostGWAS excludes chromosome X before
+study-wide QC and decisions, counts the excluded rows, and skips requirements
+for X-specific reference files.
+[Review the exclusion evidence](outputs-and-qc.md#rejections-and-duplicate-evidence).
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --dataset-id height \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --exclude-chr-x
+```
+
+### Overwrite previous results and run unattended
+
+By default, PostGWAS reuses work only after validating its checkpoints.
+Use `--overwrite` when you intend to replace the previous outputs covered
+by the overwrite policy and start again. Add `--hide-screen` to suppress
+terminal progress while retaining the screen log.
+[Checkpoint audit](../core/logging-and-reproducibility.md#global-checkpoint-audit) ·
+[Run-control options](#inputs-outputs-and-run-control).
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --overwrite \
+  --hide-screen
+```
+
+### Assign a fixed INFO value when none is available
+
+Imputation quality (INFO) tells downstream analyses how reliably each
+variant was imputed, and some files have no way to supply it — a directly
+genotyped study, or summary statistics released without per-variant quality
+metadata, may lack a study INFO column. If you also lack a suitable
+external INFO source, leave the INFO mappings blank and supply
+`--fixed-info` only when a constant is appropriate for your analysis.
+PostGWAS records the value as user-assigned.
+[When INFO is unavailable](sample-sheet.md#when-info-is-unavailable).
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --dataset-id height \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --fixed-info 0.90
+```
 
 ### Use a replacement frequency table when the input may be MAF
 
-Supply both replacement options for a dataset whose selected study or
-external frequency source may represent minor-allele frequency (MAF). PostGWAS
-uses the replacement only when its reference checks support the MAF
-interpretation and the replacement passes its own checks. This is separate
-from supplying the dataset's initial frequency source in the sample sheet.
-[Optional EAF replacement](../../modules/harmonisation/eaf_replacement.md)
+A frequency column labelled EAF can contain minor-allele frequencies (MAF).
+This matters because the effect and frequency fields in
+[GWAS-SSF](https://www.ebi.ac.uk/gwas/docs/summary-statistics-format/) and
+[GWAS-VCF](https://github.com/MRCIEU/gwas-vcf-specification) are defined
+relative to a named allele.
+
+PostGWAS first screens the initial study or external frequency source for a
+MAF-like distribution. If the screen flags the input, PostGWAS uses the
+[orientation panel](#allele-frequency-references) to distinguish MAF from
+EAF. When the initial source is an external table, this check requires a
+separate reference file. Using a different population column from the same
+physical file still leaves the check without independent reference evidence.
+[Initially selected external AF](../../modules/harmonisation/eaf_replacement.md#initially-selected-external-af-when-study-af-is-absent).
+
+When the evidence supports MAF, an explicitly supplied replacement must pass
+its own screen and consistency checks before adoption. If no usable
+replacement is available, the dataset stops. Replacement frequencies are
+reference-derived EAF.
+[Replacement decisions and validation](../../modules/harmonisation/eaf_replacement.md#whole-study-replacement-validation).
 
 ```console
 postgwas harmonisation \
@@ -96,8 +257,11 @@ postgwas harmonisation \
 
 The replacement file can also be a single table. Quote a path with
 `{build}` or `{chromosome}` so PostGWAS can expand those placeholders. The
-value column must contain the frequency of the allele declared by
-`external_eaf_mapping.effect_allele`, which is `ALT` by default.
+expanded path must point to an existing file for the study build and, where
+specified, the chromosome. The value column must contain the frequency of
+the allele declared by `external_eaf_mapping.effect_allele`, which is
+`ALT` by default.
+[File layouts and build placeholders](sample-sheet.md#external-frequency-and-info-files).
 
 ## Allele-frequency references
 
@@ -111,11 +275,10 @@ default to **ALFA EUR** when you use the packaged settings.
 
 Select the panel with `--orientation-af-source` or `--comparison-af-source`.
 Then give the exact population column or VCF INFO field using the corresponding
-column option. For
-example, `--comparison-af-source ALFA --comparison-af-column EUR` selects the
-ALFA comparison VCF and its `EUR` field. The path belongs in
-`--resource-directory`. With the standard layout, the chromosome 1 files
-for GRCh37 are:
+column option. For example, `--comparison-af-source ALFA --comparison-af-column EUR`
+selects the ALFA comparison VCF and its `EUR` field. Pass the reference
+root to `--resource-directory`. The standard layout resolves the GRCh37
+chromosome 1 files to these paths:
 
 ```text
 /project/references/harmonisation/GRCh37/default_af/tab_files/GRCh37_ALFA_freq_chr1.tsv.gz
@@ -128,6 +291,34 @@ still supplies the study's initial allele-frequency source. For ALFA downloads
 and preparation, see [Acquire harmonisation source data](../getting-started/resource-setup.md#acquire-harmonisation-source-data).
 For custom file locations under the resource root, see
 [Configure reference file paths](../../modules/harmonisation/configuration.md#configure-reference-file-paths).
+
+**Why the orientation table is required.** EAF refers to the effect allele.
+At a biallelic site, EAF equals MAF when the effect allele is the less
+frequent allele, or when both allele frequencies are 0.5. PostGWAS compares
+the study frequency and its complement (`1 − EAF`) with the aligned
+reference frequency to assess the reported allele direction. This can also
+support the orientation of palindromic SNVs (A/T or C/G), where the unordered
+allele pair is the same after strand complementation and the study's base
+letters alone cannot determine the orientation.
+
+When more than 95% of usable input frequencies are at or below 0.5 under
+the packaged settings, PostGWAS flags the input as MAF-like and uses the
+orientation panel to evaluate that interpretation.
+[Possible allele-orientation results](processing-order.md#possible-allele-orientation-results) ·
+[How PostGWAS distinguishes EAF and MAF](../../modules/harmonisation/eaf_replacement.md)
+
+**Why the comparison panel is required.** PostGWAS annotates each chromosome
+VCF with the chosen population's allele frequency before the chromosomes are
+merged, then, once the merge is complete, compares that annotation with the
+study's own harmonised frequency at the same variants — optionally against
+more than one configured population field at once. This is a descriptive
+compatibility check, not ancestry inference: it never filters variants,
+changes a declared population, or feeds back into orientation, which is
+selected independently. A variant whose frequency disagrees with a chosen
+population is worth reviewing, but disagreement can also reflect a genuine
+difference between the GWAS study's population and the comparison panel's
+population, not only a residual strand, allele, or input error. See
+[Frequency QC](outputs-and-qc.md#frequency-qc) for how to read the result.
 
 ## CLI options
 
@@ -144,13 +335,29 @@ values.
 | `--resource-directory PATH` | Sets the reference root. Required unless `resources.root` is set in the run YAML. |
 | `--output-directory PATH` | Sets the destination for results, logs, and the resolved configuration. The packaged default is `results`. |
 | `--run-config PATH` | Loads a YAML file for this run. See [Create a run configuration](../../modules/harmonisation/configuration.md#create-a-run-configuration). |
-| `--resume` | Reuses completed work after validating its checkpoint. Enabled by default. |
-| `--overwrite` | Starts again and replaces previous run outputs covered by the overwrite policy. Takes precedence over resume. |
-| `--hide-screen` | Hides PostGWAS progress in the terminal and keeps the saved screen log. |
+| `--resume` | Reuses completed work after validating its checkpoint. Enabled by default. Mutually exclusive with `--overwrite` as command-line flags — pass at most one. |
+| `--overwrite` | Starts again and replaces previous run outputs covered by the overwrite policy. Mutually exclusive with `--resume` as command-line flags — pass at most one. In the run YAML, set `run.overwrite` to `true` to restart and replace the covered outputs, even when `run.resume` is `true`. |
+| `--hide-screen` | Hides PostGWAS progress in the terminal and keeps the saved screen log. See [Two output audiences](../core/logging-and-reproducibility.md#two-output-audiences). |
 | `--keep_gwas2vcf_intermediate` | Keeps the merged raw converter VCF and its index after successful validation. The final build-specific VCFs are retained either way. |
-| `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. |
-| `--validate` | Compares each original study with its automatically selected same-build final VCF. Off by default. |
+| `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
+| `--validate` | Compares each original study with its automatically selected same-build final VCF. Off by default. See [concordance validation](outputs-and-qc.md#optional-concordance-validation). |
 | `-h`, `--help` | Prints command help. |
+
+Save shared settings in a YAML file and load them with `--run-config`; a
+flag passed alongside it always overrides the matching YAML value for that
+run:
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --run-config /project/configs/harmonisation.yaml \
+  --dataset-id height
+```
+
+See [Create a run configuration](../../modules/harmonisation/configuration.md#create-a-run-configuration)
+for what the file can hold.
 
 ### Computing resources
 
@@ -164,23 +371,23 @@ values.
 
 | Option | What it does |
 | --- | --- |
-| `--orientation-af-source SOURCE` | Selects the named tabular orientation panel, such as `ALFA`. |
-| `--orientation-af-column COLUMN` | Selects its ALT-frequency column, such as `EUR`. |
-| `--comparison-af-source SOURCE` | Selects the named comparison VCF panel, such as `ALFA` or `1000G`. |
-| `--comparison-af-column COLUMN` | Selects its ALT-frequency INFO field, such as `EUR`. |
-| `--eaf-replacement-file PATH` | Supplies the replacement frequency table or path template for an input supported as MAF by the reference comparison. |
-| `--eaf-replacement-column COLUMN` | Names the frequency column in that replacement table. Supply it with the file option. |
-| `--fixed-info VALUE` | Assigns one INFO value from 0 to 1 to variants in datasets with neither study nor external INFO. The run records it as user-assigned. For example, add `--fixed-info 0.90` only when that constant is appropriate. |
+| `--orientation-af-source SOURCE` | Selects the named tabular orientation panel. Choices: `ALFA` (default), `wgs_ukb`, `panukb`, `1000G`, `fingen`. |
+| `--orientation-af-column COLUMN` | Selects its ALT-frequency column, such as `EUR`, `AFR`, or `EAS` — whichever columns the chosen source's files provide. Default `EUR`. |
+| `--comparison-af-source SOURCE` | Selects the named comparison VCF panel. Choices: `ALFA` (default), `1000G`. |
+| `--comparison-af-column COLUMN` | Selects its ALT-frequency INFO field, such as `EUR`, `AFR`, or `EAS`. Default `EUR`. |
+| `--eaf-replacement-file PATH` | Supplies the replacement frequency table or path template for an input supported as MAF by the reference comparison. No default — omit it to leave replacement off. |
+| `--eaf-replacement-column COLUMN` | Names the frequency column in that replacement table. Supply it with the file option. No default. |
+| `--fixed-info VALUE` | Assigns one INFO value from 0 to 1 to variants in datasets with neither study nor external INFO. The run records it as user-assigned. No default — omit it unless the dataset needs it. See [When INFO is unavailable](sample-sheet.md#when-info-is-unavailable) for when to use it. |
 
 ### Reported zero P values and raw P-value output
 
 | Option | What it does |
 | --- | --- |
-| `--zero-p-action ACTION` | Handles reported raw P = 0. `recover` uses supplied Z or beta and SE when the study's agreement checks support recovery. `reject` drops those variants. `force-cap` assigns the configured −log₁₀(P) ceiling without the agreement gate. |
-| `--z-p-tolerance-log10 LP` | Sets the largest allowed difference between reported and Z-based −log₁₀(P) for a pair to agree. A difference of 1 means a tenfold difference in P. |
-| `--zero-p-min-agreement-percent PERCENT` | Sets the required agreement percentage for recovery. Enter a number greater than 0 and at most 100. The denominator includes valid positive P rows even when they lack usable Z. The study and the relevant strong-signal band are checked. |
-| `--raw-p-output-action ACTION` | Controls the raw-P compatibility table. `floor` raises very small positive P values to the configured cutoff, while `preserve` writes the canonical decimal values. GWAS-VCF conversion uses the canonical harmonised values. |
-| `--raw-p-floor P` | Sets the cutoff for `floor` mode. Use a positive probability below 1 whose half remains within the normal Float64 range. The packaged value is `1e-307`. |
+| `--zero-p-action ACTION` | Handles reported raw P = 0. Choices: `recover` (default) uses supplied Z or beta and SE when the study's agreement checks support recovery, then caps the result at a configured −log₁₀(P) ceiling (YAML-only policy `pvalue.clip_low`, packaged at `1e-300`). `reject` drops those variants. `force-cap` assigns the same ceiling as a placeholder to each reported zero that reaches the zero-P step, bypassing the agreement gate. Standard-error checks and other variant QC still apply. |
+| `--z-p-tolerance-log10 LP` | Sets the largest allowed difference between reported and Z-based −log₁₀(P) for a pair to agree. Default `1.0`. A difference of 1 means a tenfold difference in P. This same tolerance also sets the separate, chromosome-level Z/P concordance check (`validation.z_pval_concordance`, `warn` by default), run on every other eligible variant with both Z and P — it excludes rows the zero-P policy already handled. |
+| `--zero-p-min-agreement-percent PERCENT` | Sets the required agreement percentage for recovery. Default `95`. Enter a number greater than 0 and at most 100. The denominator includes valid positive P rows even when they lack usable Z. The study and the relevant strong-signal band are checked. |
+| `--raw-p-output-action ACTION` | Controls the raw-P compatibility table. Choices: `floor` (default) raises very small positive P values up to `--raw-p-floor`. `preserve` writes the canonical decimal values through unchanged. The internal harmonised values and GWAS-VCF conversion are unaffected either way. |
+| `--raw-p-floor P` | Sets the cutoff for `floor` mode. Default `1e-307`. Must be below 1 and at least twice the smallest normal Float64 value (about `4.45e-308`). See [raw P-value compatibility output](../../modules/harmonisation/configuration.md#raw-p-value-compatibility-output). |
 
 ## Outputs
 
@@ -194,6 +401,6 @@ rejected variants, then choose the VCF that matches your downstream references. 
 
 The [processing guide](processing-order.md) explains the sequence and where
 each decision is recorded. The [troubleshooting guide](../help/troubleshooting.md)
-covers sample-sheet, resource, and execution errors.
-
-See [scientific references](../reference/scientific-references.md) for the methods and formats used by PostGWAS.
+covers sample-sheet, resource, and execution errors. See
+[scientific references](../reference/scientific-references.md) for the
+methods and formats used by PostGWAS.

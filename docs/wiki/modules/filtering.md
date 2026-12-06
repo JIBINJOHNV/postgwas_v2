@@ -140,8 +140,7 @@ Filtering and QC summary consume the same validated scientific-policy contract
 and have parity regression coverage when the same values are selected. Their
 packaged upper-INFO defaults differ: filtering keeps `info_max: null`, whereas
 the QC assessment uses `info_max: 1.05`. Both leave the palindromic rule
-off by default. The QC assessment flags MHC variants by default, while filtering
-leaves its MHC rule off.
+off by default. Both leave the MHC rule off by default.
 
 ## Pipeline mode
 

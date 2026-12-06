@@ -112,6 +112,32 @@ class GenomicRegion(StrictModel):
         return self
 
 
+class GenomicRegionOverride(StrictModel):
+    chromosome: str | None = None
+    start: int | None = Field(default=None, ge=1)
+    end: int | None = Field(default=None, gt=0)
+
+    @field_validator("chromosome")
+    @classmethod
+    def nonempty_chromosome(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be empty")
+        return value
+
+    @model_validator(mode="after")
+    def valid_selected_interval(self):
+        if (
+            self.start is not None
+            and self.end is not None
+            and self.end <= self.start
+        ):
+            raise ValueError("end must be greater than start")
+        return self
+
+
 class MHCAnalysisScopeConfig(StrictModel):
     """Shared policy for excluding MHC variants and coordinate-defined units."""
 

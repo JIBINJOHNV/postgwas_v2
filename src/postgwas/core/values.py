@@ -124,8 +124,19 @@ def format_fraction_percentage(
     return format_percentage(fraction, 1, places=places, missing=missing)
 
 
+def chromosome_sort_key(value, *, strip_chr_prefix=False) -> tuple[int, str]:
+    """Order canonical chromosome labels for reports without remapping them."""
+    text = str(value).strip().upper()
+    if strip_chr_prefix:
+        text = text.removeprefix("CHR")
+    if text.isdigit():
+        return int(text), ""
+    return {"X": 100, "Y": 101, "XY": 102, "MT": 103}.get(text, 200), text
+
+
 __all__ = [
     "MISSING_TEXT",
+    "chromosome_sort_key",
     "format_count",
     "format_fraction_percentage",
     "format_number",

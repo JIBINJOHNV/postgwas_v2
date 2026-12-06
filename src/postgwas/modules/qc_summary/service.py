@@ -66,6 +66,11 @@ MODULE_CLI_OVERRIDES = {
     "output_directory": "output_directory",
     "reference_af_column": "reference_af_column",
     **variant_qc_policy_override_paths(prefix="rules."),
+    "maximum_neglog10_p": "rules.maximum_neglog10_p",
+    "maximum_maf": "rules.maf_max",
+    "qc_mhc_chrom": "rules.mhc_region_override.chromosome",
+    "qc_mhc_start": "rules.mhc_region_override.start",
+    "qc_mhc_end": "rules.mhc_region_override.end",
     "sample_size_reference_quantile": "rules.sample_size_reference_quantile",
     "sample_size_minimum_fraction": (
         "rules.sample_size_minimum_fraction_of_reference"

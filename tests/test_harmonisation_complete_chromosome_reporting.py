@@ -151,6 +151,18 @@ def test_empty_reject_summary_has_only_zero_total(tmp_path):
     assert sum(totals.values()) == 0
 
 
+def test_harmonisation_reports_use_the_service_chromosome_order():
+    from postgwas.modules.harmonisation import html_report, resource_preflight, service
+
+    chromosomes = {"MT", "XY", "Y", "X", "10", "2"}
+    expected = ["2", "10", "X", "Y", "XY", "MT"]
+    issue, = resource_preflight._issue_records({("panel", "path", "issue"): chromosomes})
+    assert issue["chromosomes"] == expected
+    assert sorted(chromosomes, key=service.chromosome_sort_key) == expected
+    assert sorted(chromosomes, key=html_report._chromosome_sort_key) == expected
+    assert sorted(["chr10", "chr2"], key=html_report._chromosome_sort_key) == ["chr2", "chr10"]
+
+
 @pytest.mark.parametrize("invalid", [None, "", ".", "..", "a/b", "a\\b", "a\x00b"])
 def test_retry_cleanup_refuses_invalid_filename_components(tmp_path, invalid):
     from postgwas.modules.harmonisation.cleanup import remove_partial_chromosome_outputs

@@ -164,3 +164,86 @@ def test_vcf_projection_publishes_only_complete_output(tmp_path, monkeypatch, fa
         assert extract() == str(destination)
         assert destination.read_bytes() == b"CHROM\tPOS\n1\t100\n"
     assert set(tmp_path.iterdir()) == {source, destination}
+
+
+@pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
+@pytest.mark.parametrize("minimum_lp", [None, 6.0])
+@pytest.mark.parametrize("missing_pvalue_action", ["remove", "keep"])
+def test_qc_optional_bounds_and_mhc_override(tmp_path, build, minimum_lp, missing_pvalue_action):
+    from postgwas.modules.qc_summary.assessment import assess_variant_table
+
+    qc = load_configuration(cli_overrides={
+        "modules.qc_summary.rules.minimum_neglog10_p": minimum_lp,
+        "modules.qc_summary.rules.maximum_neglog10_p": 8.0,
+        "modules.qc_summary.rules.maf_max": 0.43,
+        "modules.qc_summary.rules.missing_pvalue_action": missing_pvalue_action,
+        "modules.qc_summary.rules.remove_mhc": True,
+        "modules.qc_summary.rules.mhc_region_override.chromosome": "chr6",
+        "modules.qc_summary.rules.mhc_region_override.start": 100,
+        "modules.qc_summary.rules.mhc_region_override.end": 102,
+    }).modules.qc_summary
+    table = tmp_path / "qc.tsv"
+    rows = [
+        ("6", 99, "0.57", "6"),
+        ("6", 100, "0.43", "8"),
+        ("6", 102, "0.5", "9"),
+        ("6", 103, "0.2", "5"),
+        ("1", 100, "0.2", "."),
+        ("1", 101, "0.005", "8"),
+        ("1", 102, "0.995", "8"),
+    ]
+    table.write_text(
+        "CHROM\tPOS\tREF\tALT\tINFO_AF\tINFO_EXTERNAL_AF\tFORMAT_AF\t"
+        "FORMAT_SI\tFORMAT_LP\tFORMAT_NEF\n"
+        + "".join(
+            f"{chrom}\t{pos}\tA\tG\t{af}\t{af}\t{af}\t0.9\t{lp}\t1000\n"
+            for chrom, pos, af, lp in rows
+        ),
+        encoding="utf-8",
+    )
+    assessment = assess_variant_table(
+        table, qc, build, qc.reference_af_column, qc.vcf_fields.model_dump(),
+        delimiter=qc.table.delimiter, null_values=qc.table.null_values,
+    )
+    rules = {
+        rule["key"]: {item["key"]: item["matched_raw"] for item in rule["details"]}
+        for rule in assessment["rules"]
+    }
+    expected_lp = {"missing": 1, "above_maximum": 1}
+    if minimum_lp is not None:
+        expected_lp["below_minimum"] = 1
+    assert rules["significance"] == expected_lp
+    assert rules["allele_frequency"]["above_maf_maximum"] == 1
+    assert rules["allele_frequency"]["below_minimum"] == 1
+    assert rules["allele_frequency"]["above_maximum"] == 1
+    assert rules["mhc_region"]["inside_region"] == 2
+    expected_passed = 2 if minimum_lp is None else 1
+    if missing_pvalue_action == "keep":
+        expected_passed += 1
+    assert assessment["qc_passed"]["num_records"] == expected_passed
+
+
+@pytest.mark.parametrize(("overrides", "message"), [
+    ({"minimum_neglog10_p": 8, "maximum_neglog10_p": 6}, "--maximum-neglog10-p"),
+    ({"maf_min": 0.1, "maf_max": 0.05}, "--maximum-maf"),
+    ({"maf_max": 0.51}, "maf_max"),
+    ({"maximum_neglog10_p": -1}, "maximum_neglog10_p"),
+    ({"mhc_region_override.start": 100}, "--remove-mhc"),
+    ({"remove_mhc": True, "mhc_region_override.start": 102,
+      "mhc_region_override.end": 100}, "end must be greater than start"),
+])
+def test_qc_optional_bounds_reject_invalid_configuration(overrides, message):
+    from postgwas.core.errors import ConfigurationError
+
+    with pytest.raises(ConfigurationError, match=message):
+        load_configuration(cli_overrides={
+            f"modules.qc_summary.rules.{key}": value for key, value in overrides.items()
+        })
+
+
+def test_qc_optional_policy_defaults():
+    modules = load_configuration().modules
+    assert modules.qc_summary.rules.maximum_neglog10_p is None
+    assert modules.qc_summary.rules.maf_max is None
+    assert not modules.qc_summary.rules.remove_mhc
+    assert not modules.filtering.remove_mhc

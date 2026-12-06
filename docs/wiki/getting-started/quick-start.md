@@ -100,6 +100,9 @@ or configured exclusions after a successful lift.
 The optional `--validate` used here compares the original study with its
 same-build final VCF and records concordance evidence after harmonisation.
 
+See [Run harmonisation](../harmonisation/run-harmonisation.md#command-examples)
+for additional command examples and options.
+
 ### Review the decisions used by this example
 
 The commands use packaged policies unless you explicitly override them. The

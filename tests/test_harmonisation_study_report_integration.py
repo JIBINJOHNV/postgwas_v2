@@ -164,6 +164,40 @@ def test_protected_tail_overlaps_only_if_memory_allows():
     assert queue.admit() == "2"
 
 
+def test_external_eaf_admits_one_protected_chromosome_while_regular_jobs_remain(tmp_path, monkeypatch):
+    from postgwas.modules.harmonisation import allele_frequency as af
+    from postgwas.modules.harmonisation.scheduling import chromosome_resource_queue
+
+    paths = {chromosome: tmp_path / f"chr{chromosome}.parquet"
+             for chromosome in ("1", "2", "10", "22")}
+    for path in paths.values():
+        path.touch()
+    rows = {"1": 400, "2": 300, "10": 200, "22": 100}
+    policies = default_policies().with_overrides({
+        "execution.total_cpu_budget": 3,
+        "execution.memory_budget_gb": 16.0,
+    })
+
+    def run_queue(_jobs, workers, _policies, _emit, _progress, *,
+                  reservations, available_memory, exclusive, workloads, **_):
+        queue = chromosome_resource_queue(
+            reservations, available_memory, workers, exclusive, workloads=workloads,
+        )
+        assert queue.admit() == ("1",)
+        assert queue.admit() == ("22",)
+        queue.complete(("22",))
+        assert queue.admit() == ("10",)
+        queue.complete(("10",))
+        assert queue.admit() == ("2",)
+
+    monkeypatch.setattr(af, "_run_orientation_reference_jobs", run_queue)
+    af._run_selected_frequency_jobs(
+        {(chromosome,): () for chromosome in paths}, rows, paths,
+        {chromosome: {} for chromosome in paths}, policies, None, {},
+        initial_external=True, progress=None, notify_progress=None,
+    )
+
+
 @pytest.mark.parametrize("failure_kind", ["memory", "worker"])
 def test_orientation_workers_drain_before_retrying_only_unfinished_jobs(monkeypatch, failure_kind):
     from concurrent.futures import Future

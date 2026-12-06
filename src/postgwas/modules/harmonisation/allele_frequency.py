@@ -1275,7 +1275,9 @@ def _run_selected_frequency_jobs(jobs, rows, paths, resource_maps, pol, logger, 
             _run_orientation_reference_jobs(
                 jobs, workers, pol, emit, report, notify_retry=notify_progress,
                 reservations=reservations, available_memory=available,
-                exclusive=large_chromosome_jobs(reservations, pol), workloads=workloads,
+                exclusive=large_chromosome_jobs(
+                    reservations, pol, chromosome_groups={key: key for key in jobs},
+                ), workloads=workloads,
                 worker=_frequency_worker, label=label, completion_label="chromosomes prepared",
                 completed=completed,
             )
