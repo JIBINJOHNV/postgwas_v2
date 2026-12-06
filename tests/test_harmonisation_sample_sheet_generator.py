@@ -192,8 +192,8 @@ def test_generator_maps_alt_aligned_sequencing_headers(
 
 
 def test_cli_groups_attention_for_ten_input_files(tmp_path, capsys):
-    for index in range(9):
-        _summary_statistics(tmp_path / ("ready_%02d.tsv" % index))
+    for letter in "abcdefghi":
+        _summary_statistics(tmp_path / f"ready_{letter}.tsv")
     _summary_statistics(
         tmp_path / "missing_sample_size.tsv",
         sample_columns=(),
@@ -377,7 +377,11 @@ def test_default_policy_fails_when_no_candidate_can_be_mapped(tmp_path):
     assert (tmp_path / "manifest.csv.rejected_files.tsv").exists()
 
 
-@pytest.mark.parametrize("name", ["study?invalid", "study with spaces", "_study"])
+@pytest.mark.parametrize(
+    "name",
+    ["study?invalid", "study with spaces", "_study", "-study", "study2",
+     "study+tag", "study.v", "study.", "study ", "étude", "Ｓtudy"],
+)
 @pytest.mark.parametrize("frequency", ["EAF", None])
 def test_invalid_generated_ids_follow_per_file_rejection_policy(tmp_path, name, frequency):
     source = _summary_statistics(tmp_path / f"{name}.tsv", frequency=frequency)
@@ -393,7 +397,7 @@ def test_invalid_generated_ids_follow_per_file_rejection_policy(tmp_path, name, 
     assert len(result.rejected_files) == 1
     assert result.rejected_files[0].input_file == source.resolve()
     assert "dataset_id" in result.rejected_files[0].reason
-    assert "use only letters" in result.rejected_files[0].reason
+    assert "use only ASCII letters" in result.rejected_files[0].reason
     assert "pydantic" not in result.rejected_files[0].reason
     assert source.read_bytes() == original
     assert str(source.resolve()) in result.rejection_report_file.read_text()
@@ -425,11 +429,27 @@ def test_invalid_generated_ids_produce_actionable_cli_failure(tmp_path, policy, 
     assert (tmp_path / "manifest.csv.rejected_files.tsv").exists()
 
 
+@pytest.mark.parametrize("dataset_id", ["study2", "study.tag", "study+tag", " Study", "Study ", "Ｓtudy"])
+def test_manual_sample_sheet_rejects_invalid_dataset_ids(tmp_path, dataset_id):
+    _summary_statistics(tmp_path / "valid_source.tsv")
+    output = tmp_path / "manifest.csv"
+    generate_sample_sheet(tmp_path, output)
+    fields, row = _read_row(output)
+    row["dataset_id"] = dataset_id
+    with output.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow(row)
+
+    with pytest.raises(ConfigurationError, match="dataset_id must start with an ASCII letter"):
+        load_harmonisation_sample_sheet(output)
+
+
 @pytest.mark.parametrize("frequency", ["EAF", None])
-def test_plus_in_dataset_id_is_preserved_in_generated_and_loaded_rows(tmp_path, frequency):
+def test_valid_dataset_id_is_preserved_in_generated_and_loaded_rows(tmp_path, frequency):
     from postgwas.modules.harmonisation.sample_sheet import to_harmonisation_input
 
-    name = "EVER_SMOKER_GWAS_MA_UKB+TAG"
+    name = "Ever_SMOKER_GWAS_UKB-TAG"
     source = _summary_statistics(tmp_path / f"{name}.tsv", frequency=frequency)
     original = source.read_bytes()
     output = tmp_path / "manifest.csv"
@@ -546,7 +566,7 @@ def test_public_short_command_matches_direct_module(tmp_path):
     import sys
     source = tmp_path / 'inputs'
     source.mkdir()
-    _summary_statistics(source / 'UKB+TAG.tsv', frequency='MAF')
+    _summary_statistics(source / 'UKB-TAG.tsv', frequency='MAF')
     outputs = [tmp_path / 'short.csv', tmp_path / 'direct.csv']
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     for command, output in zip(
@@ -559,7 +579,7 @@ def test_public_short_command_matches_direct_module(tmp_path):
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert 'Rows written      : 1' in result.stdout
-        assert 'UKB+TAG.tsv' not in result.stdout
+        assert 'UKB-TAG.tsv' not in result.stdout
     assert outputs[0].read_bytes() == outputs[1].read_bytes()
     assert not (tmp_path / 'postgwas_output').exists()
 

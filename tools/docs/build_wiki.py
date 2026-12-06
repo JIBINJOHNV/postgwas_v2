@@ -332,7 +332,11 @@ def validate_readme_navigation(site: WikiSite) -> None:
         if page.section != "Analysis Modules" and page.slug != "Harmonisation":
             continue
         source = page.source.read_text(encoding="utf-8")
-        for heading in ("Input requirements", "Direct mode", "Pipeline mode", "Outputs"):
+        if page.slug == "Harmonisation":
+            headings = ("Input requirements", "Command examples", "CLI options", "Outputs")
+        else:
+            headings = ("Input requirements", "Direct mode", "Pipeline mode", "Outputs")
+        for heading in headings:
             if f"## {heading}" not in source.splitlines():
                 raise WikiBuildError(f"Missing module navigation heading in {page.source_relative}: {heading}")
 

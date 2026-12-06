@@ -1,5 +1,105 @@
 # Harmonisation configuration
 
+## Create a run configuration
+
+Use a YAML file to save settings for repeat runs or to change a policy that
+isn't exposed as a CLI option. The [Run harmonisation guide](../../wiki/harmonisation/run-harmonisation.md)
+shows how to run entirely from the command line.
+
+1. Export a run configuration with the common harmonisation settings:
+
+   ```console
+   postgwas config export \
+     --module harmonisation \
+     --scope common \
+     --style full \
+     --output /project/config/harmonisation.yaml
+   ```
+
+2. Open the file and set `resources.root` to the absolute path of the prepared
+   references. Set `run.output_directory` to the results path. In the
+   `modules.harmonisation` section, edit `default_eaf` for the orientation table
+   and `comparison_af` for the comparison VCF. Keep dataset IDs, study file
+   paths, and study column mappings in the sample sheet.
+
+   For example, these are the corresponding settings in a run YAML:
+
+   ```yaml
+   config_version: 1
+   run:
+     output_directory: /project/results/harmonisation
+   resources:
+     root: /project/references/harmonisation
+   execution:
+     threads: 8
+     memory_gb: 32
+     random_seed: 10
+   modules:
+     harmonisation:
+       default_eaf:
+         source: ALFA
+         column: EUR
+       comparison_af:
+         source: ALFA
+         column: EUR
+       concordance_validation:
+         enabled: true
+   ```
+
+3. Validate the YAML, then pass it to the same harmonisation command:
+
+   ```console
+   postgwas config validate --config /project/config/harmonisation.yaml
+   postgwas harmonisation \
+     --sample-sheet /project/studies.csv \
+     --run-config /project/config/harmonisation.yaml
+   ```
+
+   Explicit CLI values take precedence over the run YAML. Values omitted from
+   both use the installed defaults. Check the resolved configuration saved
+   with the run to confirm the settings actually used.
+
+### Inspect all harmonisation settings
+
+To look up advanced module settings, export the complete **module reference**
+separately:
+
+```console
+postgwas config export \
+  --module harmonisation \
+  --scope all \
+  --style full \
+  --output /project/config/harmonisation-module-reference.yaml
+```
+
+The module reference lists settings at the top level. To use a setting in a
+full run file, put it under `modules.harmonisation`. For a module-only YAML,
+validate it with `postgwas config validate --module harmonisation --config PATH`.
+Use the common run configuration above when you also want to save run-wide
+settings such as paths, compute limits, and logging.
+
+### Configure reference file paths
+
+The absolute reference root goes in `resources.root` or
+`--resource-directory`. Set `modules.harmonisation.resource_layout.default_eaf`
+and `modules.harmonisation.resource_layout.comparison_af` to relative
+templates beneath that root when your files use a different directory or
+filename convention. For example, this section would resolve comparison
+files under `/project/references/harmonisation/` when used with the run YAML
+above:
+
+```yaml
+modules:
+  harmonisation:
+    resource_layout:
+      default_eaf: "orientation/{build}/{source}_chr{chromosome}.tsv.gz"
+      comparison_af: "comparison/{build}/{source}_chr{chromosome}.vcf.gz"
+```
+
+Keep the actual panel selection in `default_eaf.source` and
+`comparison_af.source`. The templates control where PostGWAS looks for the
+selected panel. Keep the corresponding indexes with the files.
+
 ## Separate analysis and GWAS-to-VCF environments
 
 The Python analysis extra uses Polars 2.2.0 on Python 3.11 and newer. The
@@ -20,20 +120,6 @@ resources:
 Use the same `bcftools` executable, plugins, sample sheet, reference files,
 and compute settings for a comparison. Compare the rejected rows, QC counts,
 and parsed GRCh37 and GRCh38 VCF records before adopting the new environment.
-
-## Canonical command
-
-```console
-postgwas harmonisation \
-  --sample-sheet studies.csv \
-  --run-config postgwas.yaml
-```
-
-Explicit CLI values override the user YAML, which overrides packaged YAML.
-Argparse does not own configurable defaults.
-
-For a selected study or external frequency input supported as MAF, see the paired
-[optional EAF replacement options](eaf_replacement.md).
 
 ## Sample sheet
 
@@ -84,8 +170,8 @@ Known values and aliases are case-insensitive and normalized to lowercase.
 An unknown provided declaration fails during sample-sheet input validation,
 with its row, field, original value and accepted choices. The CSV loader,
 direct model and generated drafts share that validation. See the
-[2026-10-31 behavior-change note](../../wiki/harmonisation/sample-sheet.md#behavior-change--2026-10-31)
-when updating a sheet that previously relied on invalid values becoming `auto`.
+[sample-sheet declarations](../../wiki/harmonisation/sample-sheet.md#optional-columns-and-declarations)
+for the accepted values.
 Scientific inference and comparison with valid explicit values remain a later
 preflight stage.
 
@@ -1995,8 +2081,8 @@ harmonisation result can be audited independently:
 ```console
 postgwas --validate \
   --sample-sheet studies.csv \
-  --dataset-id study1 \
-  --vcf study1_GRCh37_merged.vcf.gz \
+  --dataset-id study-alpha \
+  --vcf study-alpha_GRCh37_merged.vcf.gz \
   --run-config harmonisation.yaml \
   --output-directory results
 ```

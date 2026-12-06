@@ -58,7 +58,7 @@ Use the sample-sheet column names shown below. Do not add unsupported columns.
 | Sample-sheet column | Requirement | Meaning and accepted values |
 |---|---|---|
 | `config_version` | Required | Sample-sheet schema version. It must be `2`. |
-| `dataset_id` | Required | Unique output/study identifier. It must begin with a letter or number and may contain letters, numbers, `.`, `_`, and `-`. |
+| `dataset_id` | Required | Unique study identifier, ignoring case. Start with an ASCII letter and use only ASCII letters, underscores (`_`), and hyphens (`-`). |
 | `input_file` | Required | Raw summary-statistics file. A relative path is resolved from the sample-sheet directory; the file must exist and be non-empty. |
 | `trait_type` | Optional/inferred | `quantitative`, `case_control`, or `auto`. Aliases include `continuous` and `binary`. Use an explicit type whenever it is known. |
 | `chromosome_column` | Conditionally required | Name of the input chromosome column. Supply it together with `position_column`, unless using `chromosome_position_column`. |

@@ -42,7 +42,7 @@ For a case-control example with `N_CASE` and `N_CONTROL`, see the [complete case
    | `studies.draft.csv.mapping_review.tsv` | Read `review_notes` and check the missing-mapping, frequency, INFO, and sample-size flags. Review rows marked `ready` too. That status means the header screen found no mapping issue. |
    | `studies.draft.csv.rejected_files.tsv` | Check why any file was excluded. Correct the input or add a verified row manually if you intend to include that study. |
 
-4. Set `trait_type`, `effect_type`, and `p_value_type` from the study documentation when you know them. When a concept is missing or a candidate is ambiguous, confirm the meaning before filling the field. In particular, check any proposed `Weight`, MAF, or ALT-frequency mapping. Save the reviewed draft as `studies.csv` in the same folder.
+4. If a filename produces an invalid dataset ID, add that study manually with a valid ID and keep its original `input_file` path. Set `trait_type`, `effect_type`, and `p_value_type` from the study documentation when you know them. When a concept is missing or a candidate is ambiguous, confirm the meaning before filling the field. In particular, check any proposed `Weight`, MAF, or ALT-frequency mapping. Save the reviewed draft as `studies.csv` in the same folder.
 
 The generator matches headers and proposes a draft. The review checklist below is where you confirm whether those columns actually describe the required statistics. See the [generator reference](../../../docs/wiki/harmonisation/sample-sheet.md#generate-a-draft-from-gwas-headers) for supported files and external EAF or INFO options.
 
@@ -55,7 +55,7 @@ In these tables, **Example entry** is what you type into the sample sheet. For e
 | Sample-sheet column | What to enter and when | Example entry |
 | --- | --- | --- |
 | `config_version` | **Required.** Enter `2` to select the current sample-sheet format. | `2` |
-| `dataset_id` | **Required.** Enter a unique dataset label, ignoring case. Start with an ASCII letter or digit and use only ASCII letters, digits, `.`, `_`, `+`, and `-`. This label appears in reports and is used by `--dataset-id`. | `height` |
+| `dataset_id` | **Required.** Enter a unique dataset label, ignoring case. Start with an ASCII letter and use only `A–Z`, `a–z`, underscores (`_`), and hyphens (`-`). This label appears in reports and is used by `--dataset-id`. | `height` |
 | `input_file` | **Required.** Enter the path to a readable, non-empty GWAS file. Resolve relative paths from the sheet’s folder. Use a distinct file for each row. | `raw/height.tsv.gz` |
 | `trait_type` | **Optional.** Enter the documented design. Use `quantitative` for a measured trait, `case_control` for a study with cases and controls, or `auto` to allow inference. | `quantitative` |
 | `delimiter` | **Optional.** Enter the separator used inside the **GWAS file**. Choose `tab`, `comma`, `semicolon`, `space`, `whitespace`, or `auto`. | `tab` |

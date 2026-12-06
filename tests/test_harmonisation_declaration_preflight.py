@@ -156,7 +156,7 @@ def test_invalid_declaration_is_reported_before_scientific_preparation(
     failures = [item for item in observations if item["stage"] == "sample sheet" and item["status"] == "failed"]
     assert failures
     message = "\n".join(item["problem"] for item in failures)
-    for expected in ("row 2", "study0", field, original, *choices):
+    for expected in ("row 2", "study-a", field, original, *choices):
         assert expected in message
         assert expected in canonical_log
         assert expected in terminal
@@ -176,7 +176,7 @@ def test_all_invalid_rows_and_declarations_are_preserved_in_hidden_preflight_rep
 
     failures = [item for item in observations if item["stage"] == "sample sheet" and item["status"] == "failed"]
     assert {item["row"] for item in failures} == {"2", "3"}
-    assert {item["dataset_id"] for item in failures} == {"study0", "study1"}
+    assert {item["dataset_id"] for item in failures} == {"study-a", "study-b"}
     message = "\n".join(item["problem"] for item in failures)
     for field, original, choices in INVALID_DECLARATIONS:
         for expected in (field, original, *choices):
@@ -195,6 +195,6 @@ def test_invalid_row_does_not_block_reporting_of_independently_valid_rows(
     )
 
     failures = [item for item in observations if item["stage"] == "sample sheet" and item["status"] == "failed"]
-    assert failures and {item["dataset_id"] for item in failures} == {"study0"}
+    assert failures and {item["dataset_id"] for item in failures} == {"study-a"}
     assert "betaa" in canonical_log
-    assert any(item["dataset_id"] == "study1" and item["status"] == "passed" for item in observations)
+    assert any(item["dataset_id"] == "study-b" and item["status"] == "passed" for item in observations)

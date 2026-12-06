@@ -1245,7 +1245,7 @@ recorded reasons and available logs.
 
 ## Related pages
 
-- [Harmonisation Overview](overview.md) — what the command is for and how to run
+- [Run Harmonisation](run-harmonisation.md) — what the command is for and how to run
   it.
 - [Harmonisation Sample Sheet](sample-sheet.md) — how to declare your study's
   columns.

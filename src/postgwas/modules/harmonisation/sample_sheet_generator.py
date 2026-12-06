@@ -135,7 +135,7 @@ def _dataset_id(path: Path, suffixes: Sequence[str]) -> str:
     lowered = path.name.lower()
     for suffix in sorted(suffixes, key=len, reverse=True):
         if lowered.endswith(suffix):
-            return path.name[: -len(suffix)].rstrip(".")
+            return path.name[: -len(suffix)]
     return path.stem
 
 

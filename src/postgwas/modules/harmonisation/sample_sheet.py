@@ -202,13 +202,18 @@ class HarmonisationSampleSheetRow(BaseModel):
             )
         if _missing(value):
             return None
+        if info.field_name == "dataset_id":
+            return value
         return _unicode(value)
 
     @field_validator("dataset_id")
     @classmethod
     def validate_dataset_id(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", value):
-            raise ValueError("use only letters, numbers, '.', '_', '+' and '-'")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z_-]*", value):
+            raise ValueError(
+                "dataset_id must start with an ASCII letter and use only ASCII letters "
+                "(A-Z or a-z), underscores (_), and hyphens (-)"
+            )
         return value
 
     @model_validator(mode="after")

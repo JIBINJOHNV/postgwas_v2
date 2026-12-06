@@ -10,7 +10,7 @@ GitHub Wiki deployment.
 
 | What you have | Where to go |
 |---|---|
-| Raw summary statistics | [Quick start](getting-started/quick-start.md), then [sample-sheet preparation](harmonisation/sample-sheet.md) and [harmonisation](harmonisation/overview.md) |
+| Raw summary statistics | [Quick start](getting-started/quick-start.md), then [sample-sheet preparation](harmonisation/sample-sheet.md) and [run harmonisation](harmonisation/run-harmonisation.md) |
 | A PostGWAS-harmonised VCF | [Pipeline workflow](core/pipeline-workflow.md) or a VCF-consuming module in the index below |
 | Compatible tool-specific results | [Running modules independently](core/running-modules-independently.md), then the selected module's input requirements |
 | A prespecified gene list | [Pathway enrichment](modules/pathway-enrichment.md#direct-mode), including provider resources and background assumptions |
@@ -85,7 +85,7 @@ branches, conditional dependencies and current limitations.
 
 ### Harmonisation
 
-- [Harmonisation Overview](harmonisation/overview.md)
+- [Run Harmonisation](harmonisation/run-harmonisation.md)
 - [Harmonisation Sample Sheet](harmonisation/sample-sheet.md)
 - [Harmonisation Configuration](../modules/harmonisation/configuration.md)
 - [Optional EAF Replacement Source](../modules/harmonisation/eaf_replacement.md)

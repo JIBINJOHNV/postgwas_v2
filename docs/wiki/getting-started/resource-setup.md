@@ -29,17 +29,8 @@ Record each file's source, build, population, release, and checksum.
 
 ## Acquire harmonisation source data
 
-Export the installed schema-backed defaults before preparing files:
-
-```console
-postgwas config export \
-  --module harmonisation \
-  --style full \
-  --output harmonisation.yaml
-```
-
-Review `modules.harmonisation.resource_layout`, the resource column mappings,
-the selected population and build coverage. The following sources supply
+Before preparing files, see [Configure reference file paths](../../modules/harmonisation/configuration.md#configure-reference-file-paths)
+for the resource root, layout, and frequency panel settings. The following sources supply
 ingredients, not a ready-to-use PostGWAS tree:
 
 | Required ingredient | Authoritative acquisition route | Preparation still required |

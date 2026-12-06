@@ -140,10 +140,10 @@ Both the effect size and the reported effect-allele frequency refer to `ALT`.
    [Set up the harmonisation references](docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree)
 3. **Run harmonisation.** Provide the reviewed sample sheet and reference
    directory, then check the QC reports and variant exclusions before
-   proceeding. [Run the harmonisation module](docs/wiki/harmonisation/overview.md#direct-mode)
+   proceeding. [Run the harmonisation module](docs/wiki/harmonisation/run-harmonisation.md#command-examples)
    · [Review the outputs and QC](docs/wiki/harmonisation/outputs-and-qc.md#what-to-review-before-downstream-use)
 
-[Harmonisation guide](docs/wiki/harmonisation/overview.md) ·
+[Harmonisation guide](docs/wiki/harmonisation/run-harmonisation.md) ·
 [Validation and policy reference](docs/wiki/harmonisation/policies.md)
 
 ### Downstream analyses
@@ -181,7 +181,7 @@ Click an analysis or tool to open its guide for input requirements, commands, an
      --output studies.draft.csv
    ```
 
-   **Open `studies.draft.csv` and `studies.draft.csv.mapping_review.tsv` straight away.** The generator suggests mappings from the file headers, so they can be wrong or incomplete, and the mapped source columns can still contain missing values. Check every row against the GWAS file and study documentation, and complete all required fields: dataset ID and file path, coordinates, effect and other alleles, effect estimate or signed Z, P value, frequency source, INFO source or documented alternative, and sample size. Use total analysed N for a quantitative study and provide both the documented case and control counts for a case-control study, either as source columns or fixed counts. Save the reviewed draft as `studies.csv`. [Required sample-sheet fields and examples](docs/wiki/harmonisation/sample-sheet.md#required-choices)
+   **Open `studies.draft.csv` and `studies.draft.csv.mapping_review.tsv` straight away.** The generator suggests mappings from the file headers, so they can be wrong or incomplete, and the mapped source columns can still contain missing values. Check every row against the GWAS file and study documentation, and complete all required fields: dataset ID and file path, coordinates, effect and other alleles, effect estimate or signed Z, P value, frequency source, INFO source or documented alternative, and sample size. Use total analysed N for a quantitative study and provide both the documented case and control counts for a case-control study, either as source columns or fixed counts. Dataset IDs must start with an ASCII letter and use only `A–Z`, `a–z`, underscores (`_`), and hyphens (`-`). Save the reviewed draft as `studies.csv`. [Required sample-sheet fields and examples](docs/wiki/harmonisation/sample-sheet.md#required-choices)
 
 2. **Prepare the harmonisation references.** Assemble the reference files and indexes expected in the resource directory. [Harmonisation reference setup](docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree)
 
@@ -194,7 +194,7 @@ Click an analysis or tool to open its guide for input requirements, commands, an
      --output-directory results/harmonisation
    ```
 
-   See [additional command options](docs/wiki/harmonisation/overview.md#direct-mode) for dataset selection, concordance validation and run configuration. The [step-by-step processing guide](docs/wiki/harmonisation/processing-order.md) explains what harmonisation does internally and why variants may be excluded.
+   See [additional command options](docs/wiki/harmonisation/run-harmonisation.md#cli-options) for dataset selection, concordance validation and run configuration. The [step-by-step processing guide](docs/wiki/harmonisation/processing-order.md) explains what harmonisation does internally and why variants may be excluded.
 
 4. **Review the harmonisation outputs.** A successful run produces:
 

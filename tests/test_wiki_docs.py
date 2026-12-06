@@ -84,7 +84,7 @@ def test_module_template_preserves_the_researcher_user_journey():
 
 def test_every_analysis_module_follows_the_standard_page_structure():
     for page in _wiki_pages():
-        if page.get("section") != "Analysis Modules" and page["slug"] != "Harmonisation":
+        if page.get("section") != "Analysis Modules":
             continue
         path = REPOSITORY_ROOT / page["source"]
         text = path.read_text(encoding="utf-8")
@@ -94,10 +94,28 @@ def test_every_analysis_module_follows_the_standard_page_structure():
         direct = text.split("## Direct mode", 1)[1].split("\n## ", 1)[0]
         pipeline = text.split("## Pipeline mode", 1)[1].split("\n## ", 1)[0]
         assert "```" in direct and "postgwas " in direct, path
-        if page["slug"] in {"Harmonisation", "Pathway-Enrichment"}:
+        if page["slug"] == "Pathway-Enrichment":
             assert "standalone" in pipeline.lower(), path
         else:
             assert re.search(r"postgwas pipeline\s+\\?\s*--modules", pipeline), path
+
+
+def test_harmonisation_guide_shows_standalone_cli_and_separate_run_configuration():
+    page = next(page for page in _wiki_pages() if page["slug"] == "Harmonisation")
+    guide = (REPOSITORY_ROOT / page["source"]).read_text(encoding="utf-8")
+    headings = ["## Input requirements", "## Command examples", "## CLI options", "## Outputs"]
+    positions = [guide.index(heading) for heading in headings]
+    assert positions == sorted(positions)
+    assert "## Direct mode" not in guide
+    assert "## Pipeline mode" not in guide
+    examples = guide.split("## Command examples", 1)[1].split("## Allele-frequency references", 1)[0]
+    assert "postgwas harmonisation" in examples
+    assert "--run-config" not in examples
+    assert "configuration.md#create-a-run-configuration" in guide
+
+    configuration = HARMONISATION_CONFIGURATION_SOURCE.read_text(encoding="utf-8")
+    assert "--scope common" in configuration
+    assert "postgwas config validate --config /project/config/harmonisation.yaml" in configuration
 
 
 def test_wiki_sources_validate_without_writing(tmp_path):
@@ -208,6 +226,14 @@ def test_harmonisation_policy_guide_preserves_the_complete_runtime_order():
     assert numbered_rows(stage_headings[1], stage_headings[2]) == list(range(1, 9))
     assert numbered_rows(stage_headings[2], stage_headings[3]) == list(range(1, 17))
     assert numbered_rows(stage_headings[4], stage_headings[5]) == list(range(1, 6))
+
+
+def test_sample_sheet_guide_lists_every_column_in_schema_order():
+    text = HARMONISATION_SAMPLE_SHEET_SOURCE.read_text(encoding="utf-8")
+    reference = text.split("## Sample-sheet columns", 1)[1].split("## Worked examples", 1)[0]
+    fields = re.findall(r"^\| `([a-z_]+)` \|", reference, flags=re.MULTILINE)
+
+    assert fields == list(HarmonisationSampleSheetRow.model_fields)
 
 
 def test_harmonisation_policy_guide_preserves_every_sample_sheet_field():

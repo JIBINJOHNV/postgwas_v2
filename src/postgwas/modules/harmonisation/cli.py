@@ -570,10 +570,10 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         metavar="PATH",
         help=help_with_default(
-            "Optional ALT-frequency table used only after the selected internal "
-            "frequency column is confirmed as MAF against default_eaf. Accepts "
+            "Optional ALT-frequency table used when the orientation reference supports "
+            "a MAF interpretation for the selected study or external frequency. Accepts "
             "{build} and {chromosome}; supply --eaf-replacement-column together. "
-            "Accepted study EAF and ordinary sample-sheet external EAF stay unchanged",
+            "The replacement must pass its own frequency checks",
             defaults.modules.harmonisation.eaf_replacement_file,
         ),
     )
@@ -2598,7 +2598,6 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                 "postgwas harmonisation",
                 (
                     "--sample-sheet studies.csv",
-                    "--run-config harmonisation.yaml",
                     "--resource-directory resources",
                     "--output-directory results",
                 ),
@@ -2638,7 +2637,7 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                 ),
             ),
             (
-                "Replace confirmed internal MAF using a declared ALT-frequency table:",
+                "Supply a replacement ALT-frequency table for an input that may be MAF:",
                 "postgwas harmonisation",
                 (
                     "--sample-sheet studies.csv",
@@ -2653,6 +2652,7 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                 "postgwas config export",
                 (
                     "--module harmonisation",
+                    "--scope common",
                     "--style full",
                     "--output harmonisation.yaml",
                 ),

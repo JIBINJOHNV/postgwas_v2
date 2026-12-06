@@ -30,7 +30,7 @@ and any filters. A directory name such as `EUR` is not sufficient provenance.
 
 | Consumer | External data or access to prepare | Detailed requirements |
 |---|---|---|
-| Harmonisation | Build-check tables, FASTA/index, dbSNP and frequency resources/indexes, annotation, and build-conversion chains | [Harmonisation overview](../harmonisation/overview.md), [resource tree](../getting-started/resource-setup.md#harmonisation-resource-tree) |
+| Harmonisation | Build-check tables, FASTA/index, dbSNP and frequency resources/indexes, annotation, and build-conversion chains | [Run harmonisation](../harmonisation/run-harmonisation.md), [resource tree](../getting-started/resource-setup.md#harmonisation-resource-tree) |
 | LD annotation | Population- and build-specific LD-block BED files | [LD annotation](../modules/ld-annotation.md#input-requirements) |
 | Standard LD clumping | Prepared manifest, forward/reverse indexed pairwise LD, and allele-aware variant inventories; not just a PLINK prefix | [LD clumping](../modules/ld-clumping.md#input-requirements) |
 | Region pruning | LD-block annotations already present in the direct input VCF, or BED files for the pipeline annotation step | [LD clumping](../modules/ld-clumping.md#input-requirements) |

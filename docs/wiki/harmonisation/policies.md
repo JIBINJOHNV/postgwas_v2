@@ -71,7 +71,7 @@ the complete study and passed unchanged to every chromosome worker.
 | Field | Required/default | Accepted value and decision |
 |---|---|---|
 | `config_version` | Required | Exactly `2`. |
-| `dataset_id` | Required and unique | Letters, numbers, `.`, `_` and `-`, beginning with a letter or number. |
+| `dataset_id` | Required and unique | ASCII letters, underscores (`_`), and hyphens (`-`). The ID must start with a letter and is checked for uniqueness ignoring case. |
 | `input_file` | Required and unique | Existing, non-empty regular file; a relative path is resolved from the sample-sheet directory. |
 | `trait_type` | Default `auto` | `auto`, `quantitative`, `case_control`. |
 | `chromosome_column` | Conditional | Exact study header; provide with `position_column`, or leave both absent and provide `chromosome_position_column`. |

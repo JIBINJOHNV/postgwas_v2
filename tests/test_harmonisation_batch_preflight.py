@@ -6,6 +6,7 @@ import subprocess
 import sys
 from argparse import Namespace
 from pathlib import Path
+from string import ascii_lowercase
 from unittest.mock import Mock
 
 import pytest
@@ -55,11 +56,12 @@ def sheet(tmp_path, count=3):
     }
     records = []
     for index in range(count):
-        source = tmp_path / ('study%d.tsv' % index)
+        dataset_id = f'study-{ascii_lowercase[index]}'
+        source = tmp_path / f'{dataset_id}.tsv'
         source.write_text('CHR\tPOS\tEA\tOA\tEAF\tBETA\tSE\tP\tINFO\n'
             '1\t101\tC\tA\t0.2\t0.1\t0.1\t0.3173105079\t0.95\n'
             '1\t202\tG\tA\t0.7\t-0.2\t0.1\t0.0455002639\t0.9\n', encoding='utf-8')
-        records.append({**baseline, 'dataset_id': 'study%d' % index, 'input_file': str(source)})
+        records.append({**baseline, 'dataset_id': dataset_id, 'input_file': str(source)})
     return records
 
 
@@ -284,7 +286,7 @@ def test_all_schema_rows_and_independent_fields_are_reported(tmp_path):
     path = write_sheet(tmp_path / 'studies.csv', records)
     issues = []
     rows = load_harmonisation_sample_sheet(path, issues=issues)
-    assert [row.dataset_id for row in rows] == ['study1']
+    assert [row.dataset_id for row in rows] == ['study-b']
     text = '\n'.join(item['problem'] for item in issues)
     for expected in ('row 2', 'row 4', 'positive whole number', 'effect_column', 'no allele-frequency source', 'missing.tsv'):
         assert expected in text
@@ -320,14 +322,14 @@ def test_bad_csv_dispatches_only_valid_rows_with_failed_row_evidence(tmp_path, m
     assert cli.run_harmonisation(Namespace(sample_sheet=path), configuration=cfg, resolved_executables={}) == {'dispatched': True}
     assert events == []
     launch.assert_called_once()
-    assert [r.dataset_id for r in launch.call_args.args[2]] == ['study1', 'study2', 'study3']
-    assert set(launch.call_args.kwargs['preflight_failures']) == {'study0'}
+    assert [r.dataset_id for r in launch.call_args.args[2]] == ['study-b', 'study-c', 'study-d']
+    assert set(launch.call_args.kwargs['preflight_failures']) == {'study-a'}
     assert (cfg.run.output_directory / 'run_metadata' / cfg.modules.harmonisation.runtime.resolved_config_file).is_file()
     rows = report(cfg)
-    assert {row['dataset_id'] for row in rows if row['status']=='failed'} == {'study0'}
-    assert next(row for row in rows if row['dataset_id']=='study2')['status']=='passed'
+    assert {row['dataset_id'] for row in rows if row['status']=='failed'} == {'study-a'}
+    assert next(row for row in rows if row['dataset_id']=='study-c')['status']=='passed'
     log = (cfg.run.output_directory / 'run_metadata' / cfg.logging.filename).read_text()
-    assert 'study0' in log
+    assert 'study-a' in log
 
 
 def test_startup_dispatches_rows_without_preparing_all_studies(tmp_path, monkeypatch):
@@ -342,7 +344,7 @@ def test_startup_dispatches_rows_without_preparing_all_studies(tmp_path, monkeyp
     def execute(*args, **kwargs):
         assert events == []
         assert 'prepared_runs' not in kwargs
-        assert [row.dataset_id for row in args[2]] == ['study0', 'study1', 'study2']
+        assert [row.dataset_id for row in args[2]] == ['study-a', 'study-b', 'study-c']
         return {'ok': True}
     monkeypatch.setattr(cli, 'run_harmonisation_pipeline', engine)
     monkeypatch.setattr(cli, '_run_validated_rows', execute)
@@ -467,7 +469,7 @@ def test_invalid_path_does_not_hide_later_row_errors(tmp_path):
     path = write_sheet(tmp_path / 'paths.csv', records)
     issues = []
     rows = load_harmonisation_sample_sheet(path, issues=issues)
-    assert [row.dataset_id for row in rows] == ['study1']
+    assert [row.dataset_id for row in rows] == ['study-b']
     assert {item['row'] for item in issues} == {2, 4}
 
 

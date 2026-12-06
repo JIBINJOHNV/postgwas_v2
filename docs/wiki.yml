@@ -49,9 +49,9 @@ wiki:
       slug: Running-Modules-Independently
       source: docs/wiki/core/running-modules-independently.md
       section: Core Concepts
-    - title: Harmonisation Overview
+    - title: Run Harmonisation
       slug: Harmonisation
-      source: docs/wiki/harmonisation/overview.md
+      source: docs/wiki/harmonisation/run-harmonisation.md
       section: Harmonisation
     - title: Harmonisation Sample Sheet
       slug: Harmonisation-Sample-Sheet
