@@ -3,9 +3,7 @@
 [![Validate installation](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/installation.yml/badge.svg)](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/installation.yml)
 [![Validate user documentation](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/wiki-docs.yml/badge.svg)](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/wiki-docs.yml)
 
-PostGWAS is a command-line toolkit for preparing and analysing GWAS summary statistics. Harmonisation standardises variant coordinates, alleles and statistics, checks them against references, and converts between genome builds. In the resulting GWAS-VCFs, the alternative allele (`ALT`) is the effect allele. The reported frequency and effect size refer to `ALT`, and the signed Z score follows the same direction. PostGWAS writes indexed GRCh37 and GRCh38 GWAS-VCFs with QC reports and records of variant exclusions. [How harmonisation processes your data](docs/wiki/harmonisation/processing-order.md)
-
-[Downstream analyses](#downstream-analyses) include variant filtering, fine-mapping, gene and gene-set tests, cell-type analyses, gene prioritisation, SNP heritability, polygenicity and plotting. Gene lists can also be analysed with standalone pathway enrichment.
+PostGWAS is a command-line toolkit that harmonises GWAS summary statistics into GWAS-VCFs. In each GWAS-VCF, the alternate allele (`ALT`) is the effect allele, so the reported allele frequency and effect size both refer to it. Learn more about the [harmonisation step](docs/wiki/harmonisation/run-harmonisation.md). With harmonised data, you can filter variants, fine-map association signals, test genes and gene sets for association, link GWAS signals to cell types, prioritise candidate genes, estimate SNP heritability and polygenicity, and plot your results. If you’re starting with a gene list, you can run pathway enrichment on its own. For details on each method, [browse the analysis modules](#analysis-modules).
 
 ## Contents
 
@@ -23,7 +21,6 @@ PostGWAS is a command-line toolkit for preparing and analysing GWAS summary stat
   - [Start from raw GWAS summary statistics](#start-from-raw-gwas-summary-statistics)
   - [Start from harmonised GWAS summary statistics](#start-from-harmonised-gwas-summary-statistics)
   - [Inspect a workflow or export its YAML](#inspect-a-workflow-or-export-its-yaml)
-- [Documentation](#documentation)
 - [Citing PostGWAS](#citing-postgwas)
 - [License](#license)
 
@@ -33,34 +30,35 @@ PostGWAS is a command-line toolkit for preparing and analysing GWAS summary stat
 
 ## Requirements
 
-- **Local install:** an Apple-silicon Mac (with Command Line Tools and Rosetta 2) or a glibc-based x86-64 Linux system, plus [Miniforge with Mamba](https://github.com/conda-forge/miniforge).
-- **Container install:** [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) (macOS, Intel or Apple silicon) or [Docker Engine](https://docs.docker.com/engine/install/) (Linux). This is the supported route for Intel Macs.
-- **Reference data:** build-, population- and method-matched resources for each analysis you plan to run, prepared separately from the software. See [Resource setup](docs/wiki/getting-started/resource-setup.md).
-- **Storage and compute:** a writable output location with room for results, intermediates and logs, and thread/memory settings matched to the host or container.
+- **Local install:** Use [Miniforge with Mamba](https://github.com/conda-forge/miniforge) on an Apple-silicon Mac with Command Line Tools and Rosetta 2, or on a glibc-based x86-64 Linux system.
+- **Container install:** Use [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) on macOS or [Docker Engine](https://docs.docker.com/engine/install/) on Linux. Docker Desktop works on both Apple-silicon and Intel Macs, and is the only supported route on Intel ones.
+- **Reference data:** Prepare the reference files separately from the software. Choose files that match the genome build, population, and method for each analysis. See [Resource setup](docs/wiki/getting-started/resource-setup.md).
+- **Storage and compute:** Choose an output folder you can write to with room for results, intermediate files, and logs. Set the thread count and memory limit to fit your computer or container.
 
 ## Installation
 
-Choose a local Mamba installation or build the Linux Docker image. Both routes
-require the reference data for your selected analyses separately.
+You can install PostGWAS locally with Mamba or build the Linux Docker image.
+Whichever route you choose, prepare the reference data for your analyses separately.
 
 ### Install locally with Mamba
 
-The installer sets up PostGWAS and all supported analysis tools by default on
-Apple-silicon Macs and glibc-based x86-64 Linux systems. Before running it, install and
-initialise [Miniforge with Mamba](https://github.com/conda-forge/miniforge).
-Apple-silicon Macs also require Apple Command Line Tools and Rosetta 2.
+On Apple-silicon Macs and glibc-based x86-64 Linux systems, the installer sets
+up PostGWAS and all supported analysis tools by default. Before you start,
+install and initialise [Miniforge with Mamba](https://github.com/conda-forge/miniforge).
+On an Apple-silicon Mac, also install Apple Command Line Tools and Rosetta 2.
 
 ```bash
 git clone https://github.com/JIBINJOHNV/postgwas_v2.git
 cd postgwas_v2
-bash tools/setup/install_postgwas.sh --name postgwas
+bash tools/setup/install_postgwas.sh --name postgwas --jobs 2
 conda activate postgwas
 ```
 
-To use more parallel jobs when building software from source, add `--jobs 4`
-(or another value within your CPU allocation). The default is two jobs.
+Source builds use two parallel jobs by default. If more CPUs are available to
+you, change `--jobs 2` to `--jobs 4` or another value within your CPU allocation.
 
-For later updates, keep the same environment and run from the repository:
+To update PostGWAS later, run these commands from the repository folder and
+use the Conda environment where you installed it.
 
 ```bash
 git pull --ff-only origin main
@@ -68,15 +66,15 @@ bash tools/setup/install_postgwas.sh --update --name postgwas --jobs 2
 conda activate postgwas
 ```
 
-Stop running analyses before updating. Replace `postgwas` with your existing
-environment name. [Update details](docs/wiki/getting-started/installation.md#update-an-existing-installation)
+Let active PostGWAS jobs finish before updating. If your Conda environment has a
+different name, replace `postgwas` after `--name` with that name. [Update details](docs/wiki/getting-started/installation.md#update-an-existing-installation)
 
 Intel Mac users can use the Linux Docker image. [Supported platforms](docs/wiki/getting-started/installation.md#supported-platforms)
 
 ### Verify the local installation
 
-The installer verifies PostGWAS and its tools before reporting success. Run
-these checks in the activated environment.
+The installer checks PostGWAS and its tools before reporting success. To run
+a few checks yourself, activate the environment and use these commands.
 
 ```bash
 postgwas --help
@@ -90,26 +88,26 @@ For the full set of software checks, see [Verify the local installation](docs/wi
 ### Build and run with Docker
 
 Install and start [Docker Desktop on macOS](https://docs.docker.com/desktop/setup/install/mac-install/)
-or [Docker Engine on Linux](https://docs.docker.com/engine/install/). From a
-clean checkout of this repository, build the supplied [Dockerfile](Dockerfile):
+or [Docker Engine on Linux](https://docs.docker.com/engine/install/). Then use
+the [Dockerfile](Dockerfile) in a clean checkout to build the image.
 
 ```bash
 docker build --platform linux/amd64 --load --tag postgwas:local .
 docker run --rm --platform linux/amd64 postgwas:local postgwas --help
 ```
 
-No host Mamba environment is needed for this route. The image targets Linux
-x86-64; Apple-silicon Macs require amd64 emulation, which can be slower. It is
-not a native ARM64 image. See [Docker's platform guidance](https://docs.docker.com/build/building/multi-platform/).
-The Dockerfile runs software checks during the build; these are not end-to-end
-analysis tests, and current CI does not build or test the Docker image.
+Docker runs without a Mamba environment on the host. The image targets
+x86-64 Linux, so Docker falls back to amd64 emulation on Apple-silicon Macs,
+which can be slower — see [Docker’s platform guidance](https://docs.docker.com/build/building/multi-platform/).
+Building the image runs software checks, but not end-to-end analysis tests,
+and the current CI workflow skips the Docker image entirely.
 
-Mount input/reference folders and a writable output folder when running an
-analysis. Paths in commands, sample sheets and YAML must refer to locations
-inside the container. The guide explains persistent results, permissions,
-build-context privacy and third-party image redistribution restrictions:
-
-[Docker setup and running analyses](docs/wiki/getting-started/installation.md#docker-installation)
+When you run an analysis, mount your input and reference folders and a writable
+output folder. Use paths as they appear inside the container in commands, sample
+sheets, and YAML. The [Docker setup and running analyses](docs/wiki/getting-started/installation.md#docker-installation)
+guide explains how to keep results, manage permissions, protect files in the
+build context, and check restrictions on redistributing third-party software
+in the image.
 
 [Installation guide](docs/wiki/getting-started/installation.md) ·
 [Resource setup](docs/wiki/getting-started/resource-setup.md) ·
@@ -117,71 +115,75 @@ build-context privacy and third-party image redistribution restrictions:
 
 ### Before your first analysis
 
-- **Software:** complete one installation route and its software checks.
-- **Study inputs:** keep the original statistics and study documentation; review
-  a sample sheet for raw inputs, or check the existing VCF's provenance and index.
-- **References:** prepare the build-, population- and method-matched resources
-  listed in the selected module guides. They are separate from the software.
-- **Storage and compute:** use a writable output location with room for results,
-  intermediates and logs, and fit thread/memory settings to the host or container.
-
-The [resource checklist](docs/wiki/getting-started/resource-setup.md#preflight-checklist)
-and [connected tutorial](docs/wiki/getting-started/quick-start.md) take you from
-installation to a first analysis using your own data.
+- **Software:** Finish installing PostGWAS and run the checks for the installation
+  method you chose.
+- **Study inputs:** Keep your original summary statistics and study documentation.
+  Review the sample sheet if you’re starting with raw files. If you already have
+  a GWAS-VCF, check its provenance and index.
+- **Reference data:** Download the files listed in each module’s guide
+  separately. Choose the files that match your GWAS genome build, study
+  population, and analysis method.
+- **Storage and compute:** Choose an output folder you can write to, with enough
+  free space for results, temporary files, and logs. Set the thread count and
+  memory limit to fit what your system or container has available.
 
 ## Analysis Modules
 
 ### Harmonisation
 
-If you have raw GWAS summary statistics, **harmonise them before running
-downstream analyses**. PostGWAS aligns variants to the reference genome and uses
-the **alternate allele (`ALT`) as the effect allele** in the output GWAS-VCF.
-Both the effect size and the reported effect-allele frequency refer to `ALT`.
+If you’re starting with raw GWAS summary statistics, **harmonise them before
+running downstream analyses**: PostGWAS aligns variants to the reference genome,
+and in the output GWAS-VCF the **alternate allele (`ALT`) is the effect allele**,
+so the reported effect size and effect-allele frequency both refer to `ALT`.
 
 1. **Prepare the sample sheet.** Create a CSV with one row per study dataset.
-   Include the summary-statistics file path, column mappings, and study
-   metadata, including total sample size for quantitative traits or case and
-   control counts for case-control traits.
+   Include the path to the summary statistics, the column mappings, and the
+   study details. Give the total sample size for a quantitative trait or the
+   number of cases and controls for a case-control trait.
    [Prepare and verify the sample sheet](docs/wiki/harmonisation/sample-sheet.md)
-2. **Prepare the harmonisation references.** Set up the reference files and
-   indexes required by the module.
-   [Set up the harmonisation references](docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree)
-3. **Run harmonisation.** Provide the reviewed sample sheet and reference
-   directory, then check the QC reports and variant exclusions before
-   proceeding. [Run the harmonisation module](docs/wiki/harmonisation/run-harmonisation.md#command-examples)
-   · [Review the outputs and QC](docs/wiki/harmonisation/outputs-and-qc.md#what-to-review-before-downstream-use)
+2. **Prepare the harmonisation references.** Use the
+   [harmonisation reference guide](docs/wiki/harmonisation/references.md) to check
+   which files and indexes you need and where to put them.
+3. **Run harmonisation and review the results.** Run PostGWAS with your reviewed
+   sample sheet and reference directory. Before starting downstream analyses,
+   check the QC reports and review which variants were excluded and why.
+   [Learn more about running harmonisation](docs/wiki/harmonisation/run-harmonisation.md#command-examples)
+   · [Understand and review the outputs and QC reports](docs/wiki/harmonisation/outputs-and-qc.md#what-to-review-before-downstream-use)
 
-[Harmonisation guide](docs/wiki/harmonisation/run-harmonisation.md) ·
-[Validation and policy reference](docs/wiki/harmonisation/policies.md)
+Read [how PostGWAS harmonises your data internally](docs/wiki/harmonisation/processing-order.md).
+See the [validation and policy reference](docs/wiki/harmonisation/policies.md)
+for harmonisation rules and configuration options.
 
 ### Downstream analyses
 
-Click an analysis or tool to open its guide for input requirements, commands, and examples.
+Find the analysis you want below, then open its guide for the inputs you need, example commands, and help interpreting the results.
 
-| Module | What it does |
+| Analysis | Purpose and output |
 | --- | --- |
-| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses PRED-LD to estimate missing associations. PostGWAS verifies both alleles on each side of a TOP-LD link before donor selection, so alleles that share a position receive only their own links. [Why the check is needed](docs/wiki/modules/imputation.md#top-ld-pair-validation) |
-| [Quality-control summary](docs/wiki/modules/qc-summary.md) | Check an indexed, harmonised GWAS-VCF in the pipeline. Set P-value and minor allele frequency bounds, optionally flag variants in the MHC, and review counts by rule. |
-| [Variant filtering](docs/wiki/modules/filtering.md) | Applies the selected variant-level rules, such as minor allele frequency and imputation quality, and writes a new indexed GWAS-VCF containing the passing variants. |
-| [Manhattan plot visualization](docs/wiki/modules/manhattan.md) | Plots GWAS association strength across chromosomes and saves the figure as PNG or PDF. |
-| [Tool-specific input preparation](docs/wiki/modules/formatting.md) | Exports harmonised summary statistics in formats used by **MAGMA, GCTA gene analysis, SuSiE, FINEMAP, PRED-LD, LDSC,** and **MiXeR**. |
-| [LD-block annotation](docs/wiki/modules/ld-annotation.md) | Uses **bcftools** and population-specific LD-block intervals to label each GWAS-VCF variant that falls within a block with that block’s identifier. |
-| [SNP heritability](docs/wiki/modules/ldsc.md) and [polygenic architecture](docs/wiki/modules/mixer.md) | **LDSC** estimates the proportion of trait variance explained by SNPs. **Univariate MiXeR** models the polygenicity and discoverability of a trait’s genetic associations. |
-| [Locus discovery](docs/wiki/modules/ld-clumping.md) and [conditional association analysis](docs/modules/gcta_cojo/README.md) | Three methods identify signals and loci. **Region** selects the most significant variant in each annotated population-specific LD block. **Standard** uses two LD r² clumping passes and merges nearby LD boundaries into risk loci. **COJO selection** uses **GCTA-COJO** to select signals stepwise and then groups nearby selected signals into loci. GCTA-COJO also estimates conditional and joint SNP effects. |
-| [Fine-mapping](docs/wiki/modules/fine-mapping.md) | Uses **SuSiE-RSS** or **FINEMAP** to estimate variant posterior inclusion probabilities and identify credible sets within associated loci. |
-| [Gene-based association testing](docs/wiki/modules/magma.md#positional-gene-association) | Combines evidence from variants assigned to a gene to test whether the gene is associated with the trait. Uses **MAGMA**, [**GCTA fastBAT** in gene-based mode](docs/wiki/modules/gcta-gene.md#gene-based-fastbat), or [**GCTA mBAT-combo**](docs/wiki/modules/gcta-gene.md#gene-based-mbat-combo). |
-| [Gene-set and pathway association testing](docs/wiki/modules/magma.md#positional-gene-and-gene-set-association) | **MAGMA** uses gene-level association results to test whether genes in a set are more strongly associated than other genes. [**GCTA fastBAT**](docs/wiki/modules/gcta-gene.md#pathway-fastbat-from-a-gmt) tests SNP sets defined by pathways. [**GSA-MiXeR**](docs/wiki/modules/mixer.md#gsa-gene-set-analysis-1) estimates heritability enrichment for gene sets. Native GCTA also supports [**mBAT-combo** for pathway SNP sets](https://github.com/JianYang-Lab/GCTA/blob/master/main/option.cpp#L978-L989) via `--mBAT-set-list`. PostGWAS currently exposes mBAT-combo for gene-based testing. |
-| [Gene property analysis](docs/wiki/modules/magmacovar.md) | Runs **MAGMA gene-property analysis** (`postgwas magmacovar`) to test whether continuous properties such as tissue expression are associated with gene-level GWAS signals, accounting for gene–gene correlation. |
-| [Cell-type analysis](docs/wiki/modules/single-cell.md) | **MAGMA cell typing** tests whether genes with higher expression in a cell type show stronger GWAS association. **scDRS** scores individual cells for trait relevance. **LDSC-SEG** tests SNP heritability enrichment in annotations derived from specifically expressed genes. |
-| [Genome-wide candidate gene prioritisation](docs/wiki/modules/pops.md) | Ranks genes using patterns in genome-wide association results. **PoPS** learns which gene features predict stronger association. [**K-POPS**](docs/modules/kpops.md) models similarities between genes with kernel ridge regression. |
-| [Effector gene prioritisation within loci](docs/modules/caldera.md) | **CALDERA** combines evidence from fine-mapped credible sets with PoPS scores, distance, and coding evidence. [**FLAMES**](docs/wiki/modules/flames.md) integrates fine-mapping, variant-to-gene annotations, MAGMA gene and tissue evidence, and PoPS scores. |
-| [Gene-list pathway enrichment](docs/wiki/modules/pathway-enrichment.md) | Uses a list of human gene symbols for enrichment with **Enrichr, g:Profiler, DAVID, ToppGene, STRING,** and **DSigDB** (via **WebGestaltR**, with a GMT file). Also queries **OmniPath, BioGRID, STRING,** and **DGIdb** for interaction evidence. |
+| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses [PRED-LD](https://github.com/pbagos/PRED-LD) and an LD reference to estimate GWAS association statistics for variants missing from the input. |
+| [Quality-control summary](docs/wiki/modules/qc-summary.md) | Reports how many variants pass or fail each rule, such as a P-value or minor allele frequency cutoff. The input GWAS-VCF stays intact. |
+| [Variant filtering](docs/wiki/modules/filtering.md) | Creates a new indexed GWAS-VCF containing the variants that pass all selected filters. |
+| [Manhattan plots](docs/wiki/modules/manhattan.md) | Plots GWAS association strength across chromosomes and saves the figure as a PNG or PDF. |
+| [Input preparation for analysis tools](docs/wiki/modules/formatting.md) | Converts a harmonised GWAS-VCF into the input formats required by tools such as [MAGMA](https://cncr.nl/research/magma/), [GCTA](https://github.com/JianYang-Lab/GCTA), [SuSiE-RSS](https://stephenslab.github.io/susieR/reference/susie_rss.html), [FINEMAP](https://www.christianbenner.com/), [PRED-LD](https://github.com/pbagos/PRED-LD), [LDSC](https://github.com/bulik/ldsc), and [MiXeR](https://github.com/precimed/mixer). |
+| [LD-block annotation](docs/wiki/modules/ld-annotation.md) | Uses [bcftools](https://samtools.github.io/bcftools/bcftools.html#annotate) to label variants with the population-specific linkage disequilibrium (LD) blocks they fall within. |
+| [SNP heritability](docs/wiki/modules/ldsc.md) | Uses [LDSC](https://github.com/bulik/ldsc) to estimate the proportion of trait variation attributable to the SNPs represented in the analysis. |
+| [Polygenic architecture](docs/wiki/modules/mixer.md) | Uses [MiXeR](https://github.com/precimed/mixer) to estimate how many variants influence a trait and how large their effects tend to be. |
+| [Association signals and loci](docs/wiki/modules/ld-clumping.md) | Identifies representative association signals and groups them into genomic loci. Available methods use LD blocks, LD r² clumping, or [GCTA-COJO](https://github.com/JianYang-Lab/GCTA) selection. |
+| [Conditional and joint association analysis](docs/modules/gcta_cojo/README.md) | Uses [GCTA-COJO](https://github.com/JianYang-Lab/GCTA) to assess each SNP’s association while accounting for other selected SNPs and to estimate their effects jointly. |
+| [Fine-mapping](docs/wiki/modules/fine-mapping.md) | Uses [SuSiE-RSS](https://stephenslab.github.io/susieR/reference/susie_rss.html) or [FINEMAP](https://www.christianbenner.com/) to estimate posterior probabilities for candidate causal variants and identify credible sets within associated loci. |
+| [Gene-based association testing](docs/wiki/modules/magma.md#positional-gene-association) | Combines GWAS evidence across variants assigned to each gene. Methods include [MAGMA](https://cncr.nl/research/magma/), [GCTA fastBAT](docs/wiki/modules/gcta-gene.md#gene-based-fastbat), and [GCTA mBAT-combo](docs/wiki/modules/gcta-gene.md#gene-based-mbat-combo). |
+| [Gene-set and pathway association testing](docs/wiki/modules/magma.md#positional-gene-and-gene-set-association) | [MAGMA](https://cncr.nl/research/magma/) tests whether genes in a set show stronger GWAS association than other genes. [GCTA fastBAT](docs/wiki/modules/gcta-gene.md#pathway-fastbat-from-a-gmt) tests variants mapped to a pathway as a set. [GSA-MiXeR](docs/wiki/modules/mixer.md#gsa-gene-set-analysis-1) estimates heritability enrichment in gene sets. Native GCTA also supports `--mBAT-set-list` for pathway-level mBAT-combo testing (see [GCTA's option parser](https://github.com/JianYang-Lab/GCTA/blob/master/main/option.cpp)), but PostGWAS currently exposes mBAT-combo for gene-based testing only. |
+| [Gene property analysis](docs/wiki/modules/magmacovar.md) | Uses [MAGMA](https://cncr.nl/research/magma/) to test whether gene properties, such as expression in a tissue, are related to the strength of gene-level GWAS associations. |
+| [Cell-type and single-cell analysis](docs/wiki/modules/single-cell.md) | [MAGMA cell typing](https://fuma.ctglab.nl/tutorial#cell-type) tests whether genes expressed more highly in a cell type show stronger GWAS associations. [scDRS](https://martinjzhang.github.io/scDRS/) scores individual cells for trait relevance. [LDSC-SEG](https://github.com/bulik/ldsc/wiki/Cell-type-specific-analyses) tests whether SNP heritability is enriched in annotations around genes specifically expressed in a cell type or tissue. |
+| [Genome-wide gene prioritisation](docs/wiki/modules/pops.md) | [PoPS](https://github.com/FinucaneLab/pops) and [K-POPS](docs/modules/kpops.md) use genome-wide GWAS results and gene features to rank candidate genes for a trait. |
+| [Gene prioritisation within loci](docs/modules/caldera.md) | [CALDERA](https://github.com/kheilbron/caldera) and [FLAMES](docs/wiki/modules/flames.md) combine fine-mapping with evidence such as gene proximity, functional annotations, and gene-level scores to rank candidate genes within associated loci. |
+| [Pathway enrichment from a gene list](docs/wiki/modules/pathway-enrichment.md) | Takes a list of human gene symbols and tests for enriched pathways and biological processes using [Enrichr](https://maayanlab.cloud/Enrichr/), [g:Profiler](https://biit.cs.ut.ee/gprofiler/), [DAVID](https://davidbioinformatics.nih.gov/), [ToppGene](https://toppgene.cchmc.org/), and [STRING](https://string-db.org/). It can also test [DSigDB](https://dsigdb.tanlab.org/) drug-related gene sets with [WebGestaltR](https://github.com/bzhanglab/WebGestaltR) when you provide a GMT file. It retrieves interaction evidence from [OmniPath](https://omnipathdb.org/), [BioGRID](https://thebiogrid.org/), [STRING](https://string-db.org/), and [DGIdb](https://dgidb.org/). |
 
 ## Quick Start
 
 ### Start from raw GWAS summary statistics
 
-1. **Prepare the sample sheet.** Point the generator at the folder containing your GWAS files.
+1. **Prepare the sample sheet.** Run the generator on the folder that contains your GWAS files.
 
    ```bash
    postgwas sample_sheet_generator \
@@ -189,11 +191,24 @@ Click an analysis or tool to open its guide for input requirements, commands, an
      --output studies.draft.csv
    ```
 
-   **Open `studies.draft.csv` and `studies.draft.csv.mapping_review.tsv` straight away.** The generator suggests mappings from the file headers, so they can be wrong or incomplete, and the mapped source columns can still contain missing values. Check every row against the GWAS file and study documentation, and complete all required fields: dataset ID and file path, coordinates, effect and other alleles, effect estimate or signed Z, P value, frequency source, INFO source or documented alternative, and sample size. Use total analysed N for a quantitative study and provide both the documented case and control counts for a case-control study, either as source columns or fixed counts. Use only ASCII letters, digits, underscores (`_`), and hyphens (`-`) in dataset IDs. Save the reviewed draft as `studies.csv`. [Sample-sheet guide and column requirements](docs/wiki/harmonisation/sample-sheet.md#sample-sheet-column-requirements)
+   **Review `studies.draft.csv` and `studies.draft.csv.mapping_review.tsv` before continuing.**
+   The generator uses file headers to suggest column mappings. Check each mapping
+   against the original GWAS file and study documentation, and check the mapped
+   columns for missing values. Complete the dataset ID, file path, coordinates,
+   effect and other alleles, effect estimate or signed Z, P-value, frequency
+   source, INFO source or documented alternative, and sample size.
 
-2. **Prepare the harmonisation references.** Assemble the reference files and indexes expected in the resource directory. [Harmonisation reference setup](docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree)
+   For quantitative traits, use the total number of participants analysed. For
+   case-control traits, provide the documented numbers of cases and controls,
+   either as columns in the input file or as fixed counts. Use only ASCII
+   letters, digits, underscores (`_`), and hyphens (`-`) in dataset IDs.
+   Save the reviewed sheet as `studies.csv`. [Sample-sheet guide and column requirements](docs/wiki/harmonisation/sample-sheet.md#sample-sheet-column-requirements)
 
-3. **Run harmonisation.** Replace the example paths with your own.
+2. **Prepare the harmonisation references.** Follow the folder layout in the
+   [Harmonisation reference guide](docs/wiki/harmonisation/references.md)
+   to organise the required reference files and indexes.
+
+3. **Run harmonisation.** Replace the paths in this example with your own, then run the command.
 
    ```bash
    postgwas harmonisation \
@@ -204,23 +219,49 @@ Click an analysis or tool to open its guide for input requirements, commands, an
 
    See [harmonisation options](docs/wiki/harmonisation/run-harmonisation.md#cli-options) for dataset selection, concordance validation and run configuration. The [step-by-step processing guide](docs/wiki/harmonisation/processing-order.md) explains what harmonisation does internally and why variants may be excluded.
 
-4. **Review the harmonisation outputs.** A successful run produces:
+4. **Review the harmonisation outputs.** Start with
+   `run_metadata/harmonisation_run_report.html`. It brings all selected datasets
+   together in one report. Check each dataset’s status, genome-build and allele
+   decisions, variant exclusions, liftover results, and final VCF quality checks.
+   Open **Dataset audit details** in the same report for the full breakdown.
 
-   - **Indexed GWAS-VCFs:** `<dataset>_GRCh37_merged.vcf.gz` and `<dataset>_GRCh38_merged.vcf.gz`, with their index files.
-   - **Reports:** `run_metadata/harmonisation_run_report.html`, the run summary CSV, and a dataset HTML report. Check status, QC, and liftover results.
-   - **Rejection and provenance files:** The per-dataset rejected-variants table, the rejection-reason summary, logs, and the run manifest. [Output paths and interpretation](docs/wiki/harmonisation/outputs-and-qc.md)
+   - **Analysis files:** A successfully harmonised dataset has
+     `<dataset>_GRCh37_merged.vcf.gz` and `<dataset>_GRCh38_merged.vcf.gz`,
+     each with an index.
+   - **Other report formats:** Use the run summary CSV for a spreadsheet view
+     or open the standalone HTML report for an individual dataset.
+   - **Audit files:** The rejected-variants table lists individual exclusions,
+     and the rejection-reason summary gives their counts. The logs and dataset
+     manifest record the run and its outputs.
 
-5. **Run the downstream analysis.** Choose the indexed GWAS-VCF whose build matches your downstream references. Follow your [analysis module’s guide](#downstream-analyses), or use the [connected tutorial](docs/wiki/getting-started/quick-start.md) for a complete MAGMA example.
+   For details on what each output file contains, where it is saved, and which
+   settings affect it, see the [harmonisation outputs and QC guide](docs/wiki/harmonisation/outputs-and-qc.md).
+
+5. **Run a downstream analysis.** Browse the [downstream analyses](#downstream-analyses)
+   to find a module that fits your research question and see what it produces.
+   The module’s guide shows which reference files you’ll need and how to run
+   the analysis. Use the harmonised GWAS-VCF that matches the genome build of
+   those reference files, and keep its index in the same folder.
 
 ### Start from harmonised GWAS summary statistics
 
-If you already have an indexed PostGWAS-harmonised GWAS-VCF, choose an [analysis module](#downstream-analyses) and follow the [pipeline guide](docs/wiki/core/pipeline-workflow.md#how-the-execution-order-is-decided). If you have the files required by a particular tool, see [running modules independently](docs/wiki/core/running-modules-independently.md).
+If you already have an indexed PostGWAS-harmonised GWAS-VCF, browse the
+[downstream analyses](#downstream-analyses) to choose a module and find out which
+reference files it needs. The [pipeline guide](docs/wiki/core/pipeline-workflow.md)
+explains how PostGWAS runs the required steps and passes files between them.
+
+If you’ve already prepared the input files for a specific tool, you can run just
+that module in **direct mode**. The
+[guide to running modules independently](docs/wiki/core/running-modules-independently.md)
+lists which modules support direct mode and shows what files to provide and
+which commands to run.
 
 ### Inspect a workflow or export its YAML
 
-Choose the analysis and method before opening pipeline help to see which
-reference inputs and options apply. The pipeline schedules prerequisites and
-supplies the intermediate files they generate.
+Select your analysis and method when you request pipeline help, and you’ll see
+the options and reference files that workflow requires. When you run it,
+PostGWAS schedules the required steps and passes the files they produce on to
+later steps.
 
 ```bash
 postgwas harmonisation --help
@@ -229,18 +270,10 @@ postgwas config export --pipeline finemap --style full --output finemap.yaml
 postgwas config validate --config finemap.yaml
 ```
 
-## Documentation
-
-- [Documentation index](docs/wiki/home.md) — the complete user guide, organised by topic
-- [Configuration](docs/wiki/core/configuration.md) — how settings resolve across packaged defaults, run YAML and CLI options
-- [FAQ](docs/wiki/help/faq.md)
-
-All guides remain available as ordinary repository Markdown under [`docs/wiki/`](docs/wiki/), without a separate GitHub Wiki deployment.
-
 ## Citing PostGWAS
 
-Cite the methods, software, and data used in your analysis. [Methods and software references](docs/wiki/reference/scientific-references.md)
+Please cite the methods, software, and data you used in your analysis. [Methods and software references](docs/wiki/reference/scientific-references.md)
 
 ## License
 
-PostGWAS is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) — free for academic, research and other noncommercial use; commercial use requires a separate agreement with the author. Third-party tools and datasets have their own terms.
+The [PolyForm Noncommercial License 1.0.0](LICENSE) allows academic, research, and other noncommercial use of PostGWAS. For commercial use, arrange a separate agreement with the author. Third-party tools and datasets have their own terms.
