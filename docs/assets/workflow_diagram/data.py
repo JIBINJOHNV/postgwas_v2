@@ -42,20 +42,20 @@ BOXES = [
          desc=["Assemble the harmonisation references,",
                "then produce indexed GRCh37/38 VCFs."],
          tools=["bcftools", "tabix"]),
-    # QC assessment now sits in this row too, directly after harmonisation,
-    # rather than a row below it.
-    dict(id="qc_assessment", x=109, y=111, w=49, h=13, style=GREEN,
-         title="QC assessment",
+    # QC assessment and variant filtering are ONE box, not two linked by an
+    # arrow: both are steps applied to the harmonised VCF before it goes to
+    # a downstream analysis, so merging them is what keeps them visually
+    # inseparable. Filtering is explicitly "optional" in the title; QC
+    # assessment itself is not -- that distinction no longer needs its own
+    # arrow label now that there is no separate filtering box to label.
+    dict(id="qc_filter", x=109, y=111, w=49, h=13, style=GREEN,
+         title="QC assessment &\noptional filtering",
          href=wiki("docs/wiki/modules/qc-summary.md"),
          desc=["Review harmonisation outputs and VCF QC.",
-               "Match the indexed VCF to your reference build."],
-         tools=["bcftools"]),
+               "Filter by MAF / INFO / MHC; writes new VCF."],
+         tools=["bcftools", "tabix"]),
 
-    # --- Imputation / Visualization / Variant filtering ---
-    # Variant filtering sits directly under QC assessment (same column), so
-    # QC's own "optional" link to it is a plain vertical line -- the two
-    # stay visually together rather than QC's review step and its filtering
-    # step being split apart by Visualization sitting between them.
+    # --- Imputation / Visualization ---
     dict(id="imputation", x=2, y=89, w=49, h=17, style=BLUE,
          title="Optional GWAS summary-statistics\nimputation",
          href=wiki("docs/wiki/modules/imputation.md"),
@@ -66,12 +66,6 @@ BOXES = [
          title="Visualization",
          href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
          desc=["Manhattan plot"]),
-    dict(id="filtering", x=109, y=89, w=49, h=17, style=GREEN,
-         title="Variant filtering (optional)",
-         href=wiki("docs/wiki/modules/filtering.md#filtering-options"),
-         desc=["Apply explicit MAF / INFO / significance /",
-               "variant-type / MHC rules; writes a new VCF."],
-         tools=["bcftools", "tabix"]),
 
     # --- Downstream bar ---
     dict(id="downstream", x=2, y=72, w=156, h=9, style=BLUE,
@@ -180,25 +174,30 @@ ARROWS = [
     # is gone (folded into "Run harmonisation"'s own description), so each
     # box now has a single direct same-row neighbour -- no arch needed.
     dict(src="sample_sheet", dst="harmonisation", style="straight"),
-    dict(src="harmonisation", dst="qc_assessment", style="straight"),
-    # QC assessment is now in the row ABOVE imputation/visualization, not
-    # beside them, so this feedback loop crosses rows rather than running
-    # within one. Each leg is an elbow: out of QC's bottom edge, one bend
-    # in the gap between the two rows, into imputation's top edge. The two
-    # legs bend at different heights (110 and 107, within the 106-111 gap)
-    # so their short drop-stubs never cross the other leg's horizontal run.
-    dict(src="qc_assessment", dst="imputation", label="VCF for imputation",
+    dict(src="harmonisation", dst="qc_filter", style="straight"),
+    # The merged QC+filtering box is in the row ABOVE imputation, not
+    # beside it, so this feedback loop crosses rows rather than running
+    # within one. Each leg is an elbow: out of the near edge, one bend
+    # in the gap between the two rows, into the near edge of the other
+    # box. The two legs bend at different heights (110 and 107, within
+    # the 106-111 gap) so their short drop-stubs never cross each other.
+    dict(src="qc_filter", dst="imputation", label="VCF for imputation",
          style="elbow", src_x=120, dst_x=15, bend_frac=0.2),
-    dict(src="imputation", dst="qc_assessment", label="Re-harmonised VCF",
+    dict(src="imputation", dst="qc_filter", label="Re-harmonised VCF",
          style="elbow", src_x=40, dst_x=130, bend_frac=0.2, bold=True),
-    # QC's other optional branch: the reviewed VCF can go on to filtering,
-    # directly below it in the same column -- a plain vertical line, so QC
-    # assessment and Variant filtering stay visually together.
-    dict(src="qc_assessment", dst="filtering", label="optional", style="straight"),
-    # Visualization follows filtering (same row, adjacent): a view of the
-    # reviewed, optionally filtered VCF.
-    dict(src="filtering", dst="visualization", style="straight"),
-    dict(src="filtering", dst="downstream", style="straight"),
+    # Visualization is a view of the reviewed (optionally filtered) VCF.
+    # The imputation feedback loop (above) fills the ENTIRE gap between
+    # this row and the next with its two horizontal legs (x=15 to 130), and
+    # visualization sits inside that x-range -- so a top-edge approach would
+    # always cross one of those two lines. Instead: straight out of
+    # qc_filter's bottom at src_x=150 (clear of the loop's x<=130 span),
+    # straight down past the gap to dst_y=100 (below both loop legs, inside
+    # visualization's own height), then straight across into its right edge.
+    dict(src="qc_filter", dst="visualization", style="elbow",
+         src_x=150, dst_edge="right", dst_y=100),
+    # x=155 (not the default center, 133.5) keeps this clear of the
+    # visualization arrow's own horizontal leg just above (x=104 to 150).
+    dict(src="qc_filter", dst="downstream", style="straight", x=155),
     dict(src="geneset", dst="pathway_enrichment", style="direct", dashed=True),
     dict(src="geneassoc", dst="gene_prioritisation", style="direct", dashed=True),
     dict(src="geneassoc", dst="magmacovar", style="direct"),
