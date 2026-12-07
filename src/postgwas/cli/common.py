@@ -24,6 +24,7 @@ def add_variant_qc_policy_arguments(
     maximum_af_difference,
     group_title: str,
     paired_defaults=None,
+    mhc_help: str | None = None,
 ):
     """Add the policy options shared by QC assessment and VCF filtering."""
     from postgwas.core.ui import help_with_default
@@ -197,7 +198,7 @@ def add_variant_qc_policy_arguments(
         "--remove-mhc",
         action="store_true",
         default=argparse.SUPPRESS,
-        help=help_with_default(
+        help=mhc_help or help_with_default(
             "Fail variants in the MHC region for the VCF's genome build",
             default_for("remove_mhc", (
                 "MHC variants are removed"
@@ -1441,14 +1442,6 @@ def get_common_sumstat_filter_parser(add_help=False, *, configuration=None, pair
     from postgwas.core.ui import help_with_default
 
     module = (configuration or load_configuration()).modules.filtering
-    mhc_defaults = {
-        field: ", ".join(
-            "%s=%s" % (build.value, getattr(region, field))
-            for build, region in module.mhc_regions.items()
-        )
-        for field in ("chromosome", "start", "end")
-    }
-    mhc_defaults.update(module.mhc_region_override.model_dump(exclude_none=True))
     parser = argparse.ArgumentParser(
         formatter_class=RawTextRichHelpFormatter,
         add_help=add_help,
@@ -1462,6 +1455,7 @@ def get_common_sumstat_filter_parser(add_help=False, *, configuration=None, pair
         maximum_af_difference=module.frequency_difference_max,
         group_title="Quality-control filters",
         paired_defaults=paired_defaults,
+        mhc_help="Exclude variants in the MHC region.",
     )
 
     group.description = (
@@ -1473,11 +1467,7 @@ def get_common_sumstat_filter_parser(add_help=False, *, configuration=None, pair
         "--mhc-chrom",
         default=argparse.SUPPRESS,
         metavar="CHROM",
-        help=help_with_default(
-            "Override the MHC chromosome for the genome build inferred from the "
-            "input VCF; otherwise use mhc_regions",
-            mhc_defaults["chromosome"],
-        ),
+        help="Set the MHC chromosome when --remove-mhc is enabled.",
     )
 
     group.add_argument(
@@ -1485,11 +1475,7 @@ def get_common_sumstat_filter_parser(add_help=False, *, configuration=None, pair
         type=int,
         default=argparse.SUPPRESS,
         metavar="POSITION",
-        help=help_with_default(
-            "Override the one-based inclusive MHC start for the genome build "
-            "inferred from the input VCF; otherwise use mhc_regions",
-            mhc_defaults["start"],
-        ),
+        help="Set the first MHC position to exclude (1-based, inclusive).",
     )
 
     group.add_argument(
@@ -1497,11 +1483,7 @@ def get_common_sumstat_filter_parser(add_help=False, *, configuration=None, pair
         type=int,
         default=argparse.SUPPRESS,
         metavar="POSITION",
-        help=help_with_default(
-            "Override the one-based inclusive MHC end for the genome build "
-            "inferred from the input VCF; otherwise use mhc_regions",
-            mhc_defaults["end"],
-        ),
+        help="Set the last MHC position to exclude (1-based, inclusive).",
     )
 
     group.add_argument(

@@ -491,3 +491,22 @@ def test_filtering_and_clumping_help_explains_mhc_scope(validator, target):
     normalized = " ".join(help_text.split())
     assert "Filtering coordinate overrides apply to filtering only" in normalized
     assert "Default: filtering false; LD clumping true" in normalized
+
+
+@pytest.mark.parametrize("width", ["80", "120"])
+def test_filtering_mhc_help_shows_inputs_without_build_defaults(validator, monkeypatch, width):
+    import sys
+
+    monkeypatch.setenv("COLUMNS", width)
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", "pipeline", "--modules", "sumstat_filter", "--help"],
+    )
+    for text in (
+        "Exclude variants in the MHC region.",
+        "Set the MHC chromosome when --remove-mhc is enabled.",
+        "Set the first MHC position to exclude (1-based, inclusive).",
+        "Set the last MHC position to exclude (1-based, inclusive).",
+    ):
+        assert text in " ".join(help_text.split())
+    assert "GRCh37=" not in help_text
+    assert "GRCh38=" not in help_text
