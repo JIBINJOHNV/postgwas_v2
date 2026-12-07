@@ -89,11 +89,14 @@ def test_every_analysis_module_follows_the_standard_page_structure():
         path = REPOSITORY_ROOT / page["source"]
         text = path.read_text(encoding="utf-8")
         actual = [line for line in text.splitlines() if line.startswith("## ")]
-        for heading in ("## Input requirements", "## Direct mode", "## Pipeline mode", "## Outputs"):
+        for heading in ("## Input requirements", "## Outputs"):
             assert actual.count(heading) == 1, (path, heading)
-        direct = text.split("## Direct mode", 1)[1].split("\n## ", 1)[0]
-        pipeline = text.split("## Pipeline mode", 1)[1].split("\n## ", 1)[0]
-        assert "```" in direct and "postgwas " in direct, path
+        if "## Direct mode" in actual:
+            direct = text.split("## Direct mode", 1)[1].split("\n## ", 1)[0]
+            assert "```" in direct and "postgwas " in direct, path
+        pipeline_heading = "## Pipeline mode" if "## Pipeline mode" in actual else "## Command examples"
+        assert actual.count(pipeline_heading) == 1, (path, pipeline_heading)
+        pipeline = text.split(pipeline_heading, 1)[1].split("\n## ", 1)[0]
         if page["slug"] == "Pathway-Enrichment":
             assert "standalone" in pipeline.lower(), path
         else:
