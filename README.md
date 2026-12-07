@@ -28,6 +28,8 @@ PostGWAS is a command-line toolkit that harmonises GWAS summary statistics into 
 
 [![PostGWAS workflow at a glance](docs/assets/postgwas-workflow-at-a-glance.png)](#analysis-modules)
 
+[Open the interactive version](docs/assets/postgwas-workflow.html) to click through from each box straight to its guide.
+
 ## Requirements
 
 - **Local install:** Use [Miniforge with Mamba](https://github.com/conda-forge/miniforge) on an Apple-silicon Mac with Command Line Tools and Rosetta 2, or on a glibc-based x86-64 Linux system.
