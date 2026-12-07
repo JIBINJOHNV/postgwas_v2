@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import os
 from pathlib import Path
 import re
@@ -239,6 +240,15 @@ def test_sample_sheet_guide_lists_every_column_in_schema_order():
     assert fields == list(HarmonisationSampleSheetRow.model_fields)
 
 
+def test_example_sample_sheets_use_the_current_schema():
+    directory = REPOSITORY_ROOT / "examples" / "configs" / "harmonisation"
+    for name in ("sample_sheet_case_control.csv", "sample_sheet_quantitative.csv"):
+        with (directory / name).open(encoding="utf-8", newline="") as handle:
+            fields = next(csv.reader(handle))
+        assert fields == list(HarmonisationSampleSheetRow.model_fields), name
+        assert "config_version" not in fields, name
+
+
 def test_harmonisation_policy_guide_preserves_every_sample_sheet_field():
     text = HARMONISATION_POLICY_SOURCE.read_text(encoding="utf-8")
     start = text.index("<summary>Complete sample-sheet field contract</summary>")
@@ -361,9 +371,9 @@ def test_readme_sample_sheet_summary_preserves_source_requirements():
     assert "--input-directory raw" in text
     assert "--output studies.draft.csv" in text
     assert "studies.draft.csv.mapping_review.tsv" in text
-    assert "mappings from the file headers, so they can be wrong or incomplete" in text
-    assert "Use total analysed N for a quantitative study" in text
-    assert "both the documented case and control counts" in text
+    assert "Check each mapping against the original GWAS file and study documentation" in text
+    assert "For quantitative traits, use the total number of participants analysed" in text
+    assert "case-control traits, provide the documented numbers of cases and controls" in text
 
 
 def test_readme_dependency_table_matches_method_aware_planner():

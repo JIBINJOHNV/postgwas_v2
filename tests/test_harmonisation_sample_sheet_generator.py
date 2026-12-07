@@ -1,4 +1,4 @@
-"""Regression tests for v2 harmonisation sample-sheet generation."""
+"""Regression tests for harmonisation sample-sheet generation."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def _read_row(path: Path) -> tuple[list[str], dict[str, str]]:
         return list(reader.fieldnames or ()), next(reader)
 
 
-def test_generator_writes_exact_v2_schema_and_validates_output(tmp_path):
+def test_generator_writes_current_schema_and_validates_output(tmp_path):
     _summary_statistics(tmp_path / "study.meta")
     output = tmp_path / "manifest.csv"
 
@@ -66,6 +66,7 @@ def test_generator_writes_exact_v2_schema_and_validates_output(tmp_path):
     loaded = load_harmonisation_sample_sheet(output)[0]
 
     assert fields == list(HarmonisationSampleSheetRow.model_fields)
+    assert "config_version" not in fields
     assert result.dataset_count == 1
     assert result.candidate_count == 1
     assert result.rejected_files == ()
