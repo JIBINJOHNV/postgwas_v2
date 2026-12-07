@@ -28,27 +28,27 @@ BOXES = [
     # --- Setup / harmonisation row ---
     # Rows 1-2 match the structure already published in the README's own
     # "Workflow at a Glance" figure (github.com/.../tree/main#analysis-modules):
-    # three numbered setup steps, then imputation / QC+filtering / Manhattan
-    # plots as one row, keeping the imputation feedback loop and QC+filtering
-    # within a single row rather than crossing rows. Only the visual style
-    # (colors, the "Tools:" row) is this figure's own; content, titles,
-    # hrefs and wiring follow the published original.
-    dict(id="sample_sheet", x=2, y=111, w=49, h=13, style=SETUP, number=1,
+    # three setup steps, then imputation / QC+filtering / visualization as
+    # one row, keeping the imputation feedback loop and QC+filtering within
+    # a single row rather than crossing rows. No step-number badges: these
+    # three flow left to right with single arrows already showing the
+    # order, so a 1/2/3 checklist would be redundant with the arrows.
+    dict(id="sample_sheet", x=2, y=111, w=49, h=13, style=SETUP,
          title="Prepare the sample sheet",
          href=wiki("docs/wiki/harmonisation/sample-sheet.md"),
          desc=["Map study files and columns.", "Verify the study metadata."]),
-    dict(id="references", x=55, y=111, w=49, h=13, style=SETUP, number=2,
+    dict(id="references", x=55, y=111, w=49, h=13, style=SETUP,
          title="Prepare the references",
          href=wiki("docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree"),
          desc=["Assemble the harmonisation references",
                "and required indexes."]),
-    dict(id="harmonisation", x=109, y=111, w=49, h=13, style=SETUP, number=3,
+    dict(id="harmonisation", x=109, y=111, w=49, h=13, style=SETUP,
          title="Run harmonisation",
          href=wiki("docs/wiki/harmonisation/run-harmonisation.md#command-examples"),
          desc=["Produce indexed GRCh37 and",
                "GRCh38 GWAS-VCFs."]),
 
-    # --- Imputation / QC+filtering / Manhattan plots row ---
+    # --- Imputation / QC+filtering / Visualization row ---
     dict(id="imputation", x=2, y=89, w=49, h=17, style=BLUE,
          title="Optional GWAS summary-statistics\nimputation",
          href=wiki("docs/wiki/modules/imputation.md"),
@@ -64,7 +64,7 @@ BOXES = [
     # Smaller than its row neighbours: just a title, no description, so it
     # doesn't need their width. Right-aligned with row 1's right edge (158).
     dict(id="visualization", x=123, y=89, w=35, h=17, style=GREEN,
-         title="Manhattan plots",
+         title="Visualization",
          href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
          desc=[]),
 
