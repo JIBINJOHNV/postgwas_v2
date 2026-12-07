@@ -399,6 +399,8 @@ variants pass or are flagged by its rules. Flagged variants remain in the
 delivered VCFs. Start with the run summary, review the dataset status and
 rejected variants, then choose the VCF that matches your downstream references. [Review outputs and QC](outputs-and-qc.md#what-to-review-before-downstream-use)
 
+## Next steps
+
 The [processing guide](processing-order.md) explains the sequence and where
 each decision is recorded. The [troubleshooting guide](../help/troubleshooting.md)
 covers sample-sheet, resource, and execution errors. See
