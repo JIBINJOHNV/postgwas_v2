@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -37,7 +38,9 @@ from postgwas.modules.harmonisation.resource_preflight import (
 )
 from postgwas.modules.imputation.allele_frequency import SignedFrequencyReference
 from postgwas.modules.imputation.reference_identifiers import inspect_top_ld_identifier_type
+from postgwas.modules.imputation.reporting import write_imputation_run_report
 from postgwas.modules.imputation.engines.pred_ld.pred_ld_runner import (
+    pred_ld_report_sources,
     pred_ld_script_path,
     process_pred_ld_results_all_parallel,
     run_pred_ld_parallel,
@@ -414,7 +417,7 @@ def run_sumstat_imputation_direct(
         "Consolidate PRED-LD chromosome results",
         "PRED-LD results ready for re-harmonisation",
     ):
-        _, _, sample_sheet_path = process_pred_ld_results_all_parallel(
+        combined, correlations, sample_sheet_path = process_pred_ld_results_all_parallel(
             folder_path=str(output_directory),
             output_path=str(output_directory),
             output_prefix=dataset_id,
@@ -460,6 +463,37 @@ def run_sumstat_imputation_direct(
             "Post-imputation harmonisation did not return results for dataset %r"
             % imputed_dataset_id
         )
+    with Path(sample_sheet_path).open(encoding="utf-8", newline="") as stream:
+        sample = next(csv.DictReader(stream))
+    files = pred_ld_report_sources(output_directory, dataset_id)
+    files["Re-harmonisation handoff"] = Path(sample["input_file"])
+    files["Generated sample sheet"] = Path(sample_sheet_path)
+    with elapsed_progress("Prepare imputation run report", "Imputation HTML and CSV reports ready"):
+        reports = write_imputation_run_report(
+            output_directory=output_directory,
+            basename=module.report_basename,
+            dataset_id=dataset_id,
+            input_build=module.genome_build.value,
+            target_builds=configuration.modules.harmonisation.vcf_processing.target_builds,
+            combined=combined,
+            correlations=correlations,
+            outputs=outputs,
+            files=files,
+            case_control=sample["trait_type"] == "case_control",
+            settings={
+                "Engine": module.engine, "Reference mode": pred_ld.mode,
+                "LD reference": str(resources.reference_directory),
+                "AF reference": resources.signed_frequency_reference.source,
+                "Population": resources.signed_frequency_reference.column,
+                "Maximum AF difference": resources.signed_frequency_reference.maximum_difference,
+                "Minimum LD r²": pred_ld.minimum_r2, "Minimum reference MAF": pred_ld.minimum_maf,
+                "AF method": module.allele_frequency.method,
+                "Sample count method": module.sample_counts.method,
+                "INFO method": module.info_score.method,
+                "Correlation method": pred_ld.correlation_method,
+            },
+        )
+    outputs.update(reports)
     if ctx is not None:
         ctx["imputation"] = outputs
     return outputs

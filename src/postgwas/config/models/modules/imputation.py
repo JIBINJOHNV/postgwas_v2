@@ -10,6 +10,7 @@ from postgwas.config.models.common import (
     Population,
     StrictModel,
 )
+from postgwas.core.paths import validate_filename_component
 
 
 class PredLDConfig(StrictModel):
@@ -167,11 +168,17 @@ class ImputationConfig(ModuleConfig):
     ld_reference_directory: Path | None = None
     genome_build: GenomeBuild | None = None
     population: Population
+    report_basename: str
     post_harmonisation_directory: str
     allele_frequency: ImputationAlleleFrequencyConfig
     sample_counts: ImputationMetadataConfig
     info_score: ImputationMetadataConfig
     engines: ImputationEnginesConfig
+
+    @field_validator("report_basename")
+    @classmethod
+    def safe_report_basename(cls, value: str) -> str:
+        return validate_filename_component(value, "report_basename")
 
     @field_validator("post_harmonisation_directory")
     @classmethod

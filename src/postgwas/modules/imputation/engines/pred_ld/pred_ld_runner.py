@@ -158,6 +158,15 @@ def pred_ld_script_path() -> Path:
     return script
 
 
+def pred_ld_report_sources(directory: Path, dataset_id: str) -> dict[str, Path]:
+    """Paths shared by the PRED-LD writers and imputation report."""
+    return {
+        "PRED-LD run log": directory / f"{dataset_id}_predld_combined.log",
+        "Combined imputation table": directory / f"{dataset_id}_PREDLD_allchr.tsv.gz",
+        "Chromosome correlations": directory / f"{dataset_id}_PREDLD_correlations.tsv",
+    }
+
+
 def validate_pred_ld_reference(
     reference_directory: str | Path,
     *,
@@ -494,7 +503,7 @@ def run_pred_ld_parallel(
         )
 
         elapsed_min = (time.time() - t0) / 60.0
-        merged_log = output_folder / f"{output_prefix}_predld_combined.log"
+        merged_log = pred_ld_report_sources(output_folder, output_prefix)["PRED-LD run log"]
         failed_ids = sorted(
             (str(chromosome) for chromosome, _reason in failed),
             key=lambda value: (
@@ -875,7 +884,7 @@ def process_pred_ld_results_all_parallel(
         postprocessing_failures.sort(
             key=lambda item: _chr_sort_key(str(item[0])),
         )
-        combined_log = folder_path / f"{output_prefix}_predld_combined.log"
+        combined_log = pred_ld_report_sources(folder_path, output_prefix)["PRED-LD run log"]
         with combined_log.open("a", encoding="utf-8") as handle:
             handle.write("\nPRED-LD post-processing failed:\n")
             for chromosome, reason in postprocessing_failures:
@@ -902,13 +911,14 @@ def process_pred_ld_results_all_parallel(
     output_folder = Path(output_path).expanduser().resolve()
     output_folder.mkdir(parents=True, exist_ok=True)
 
-    combined_path = output_folder / f"{output_prefix}_PREDLD_allchr.tsv"
-    corr_path = output_folder / f"{output_prefix}_PREDLD_correlations.tsv"
+    sources = pred_ld_report_sources(output_folder, output_prefix)
+    combined_gzip = sources["Combined imputation table"]
+    combined_path = combined_gzip.with_suffix("")
+    corr_path = sources["Chromosome correlations"]
     sample_sheet_path = output_folder / f"{output_prefix}_harmonisation_sample_sheet.csv"
 
     combined_df.write_csv(combined_path, separator="\t")
     corr_df.write_csv(corr_path, separator="\t")
-    combined_gzip = Path(str(combined_path) + ".gz")
     write_gzip(combined_path, combined_gzip)
     combined_path.unlink()
 
@@ -941,7 +951,7 @@ def process_pred_ld_results_all_parallel(
         .group_by("af_qc", "af_harmonisation_handoff").len()
         .sort("af_qc", "af_harmonisation_handoff")
     )
-    combined_log = output_folder / f"{output_prefix}_predld_combined.log"
+    combined_log = sources["PRED-LD run log"]
     with combined_log.open("a", encoding="utf-8") as log:
         log.write(
             f"\nAF method: signed_ld_{af_method}; sample count method: {sample_count_method}; "

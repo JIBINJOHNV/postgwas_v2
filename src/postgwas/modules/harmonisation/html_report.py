@@ -1316,7 +1316,19 @@ details>.table-wrap,details>.stage-card,details>details,details>p{margin:12px}de
 """
 
 
-def _document(title: str, header: str, body: str) -> str:
+def _document(
+    title: str, header: str, body: str, *, provenance: str | None = None,
+    footer: str | None = None,
+) -> str:
+    provenance = provenance or (
+        "<strong>Evidence reuse:</strong> this report is rendered from the existing harmonisation "
+        "run summary, dataset manifest, and QC report references. It does not reread summary "
+        "statistics or VCFs and does not calculate new scientific metrics."
+    )
+    footer = footer or (
+        "PostGWAS harmonisation report · review the linked canonical manifest and QC tables "
+        "for machine-readable provenance."
+    )
     return """<!doctype html>
 <html lang="en">
 <head>
@@ -1328,13 +1340,13 @@ def _document(title: str, header: str, body: str) -> str:
 <body>
 %s
 <main class="container">
-<div class="provenance-note"><strong>Evidence reuse:</strong> this report is rendered from the existing harmonisation run summary, dataset manifest, and QC report references. It does not reread summary statistics or VCFs and does not calculate new scientific metrics.</div>
+<div class="provenance-note">%s</div>
 %s
 </main>
-<footer class="footer">PostGWAS harmonisation report · review the linked canonical manifest and QC tables for machine-readable provenance.</footer>
+<footer class="footer">%s</footer>
 </body>
 </html>
-""" % (escape(title), _STYLES, header, body)
+""" % (escape(title), _STYLES, header, provenance, body, escape(footer))
 
 
 def render_dataset_report(
