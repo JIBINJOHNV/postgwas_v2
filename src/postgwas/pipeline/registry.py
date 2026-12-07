@@ -311,7 +311,7 @@ MODULES = (
     ),
     ModuleSpec(
         "imputation",
-        "Impute missing summary statistics.",
+        "Impute associations for unobserved variants and re-harmonise results.",
         cli_entrypoint="postgwas.modules.imputation.cli:main",
         dependencies=("formatter",),
         parser_factories=COMMON + (

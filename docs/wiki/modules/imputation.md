@@ -77,11 +77,19 @@ postgwas pipeline \
 `--imputation-ld-reference` points to the directory containing
 `TOP_LD/EUR/SNV/` in this example. `--resource-directory` points to the
 PostGWAS `gwas2vcf` resource root used for re-harmonisation. Match the study
-and panel genome builds and use `--variant-id-type unique` when the panel
-uses matching chromosome-position-REF-ALT identifiers. The default ID type is
-`rsid`.
+and panel genome builds. During preflight, PostGWAS automatically samples the identifiers in
+the `rsID` column of every selected TOP-LD chromosome annotation and chooses
+`rsid` or `unique` for the PRED-LD formatter. For `rsid`, the formatter extracts
+rsIDs already present in the VCF. For `unique`, it builds the configured
+identifier from chromosome, position, REF, and ALT. Mixed or unrecognised
+samples stop preflight.
 
-This command uses the default `donor_mean` frequency method. Subsequent
+Identifier matching and allele orientation are separate checks. The formatter
+uses the input VCF's REF and ALT, while PRED-LD checks the alleles of linked
+variants after matching. An identifier match alone supplies no evidence for
+the orientation of an ambiguous allele pair.
+
+By default, this command takes the mean of the signed-LD-aligned frequencies. Subsequent
 pipeline analyses consume the validated re-harmonised GWAS-VCF. Review the
 imputation and re-harmonisation QC before using the added variants.
 
@@ -147,9 +155,11 @@ selected workflow to inspect those requirements.
 | `--imputation-r2-threshold R2` | Set the minimum LD r² for tagging with linked variants. |
 | `--imputation-minimum-maf MAF` | Set the minimum reference minor allele frequency for PRED-LD. |
 | `--correlation-method METHOD` | Select `pearson` or `spearman` for the beta and Z correlations in post-processing QC. |
-| `--variant-id-type TYPE` | Use `rsid` to extract an rsID from the VCF or `unique` to construct a chromosome-position-REF-ALT ID. Match the panel's identifier convention. |
+| `--imputation-af-method METHOD` | Mean or median of allele frequencies from LD-linked input variants. Frequencies are aligned using the LD sign before calculation. Default is `mean`. |
+| `--imputation-sample-count-method METHOD` | Mean or median of sample counts from LD-linked input variants. Default is `mean`. |
+| `--imputation-info-score-method METHOD` | Mean or median of INFO scores from LD-linked input variants. Default is `mean`. |
 | `--duplicate-id-policy POLICY` | Resolve conflicting formatter IDs after exact repeats are collapsed. `exclude_all` removes all conflicting rows and `error` stops. `lowest_p` selects the smallest P and keeps the first input row when all ranks are missing or the best rank is tied. `most_significant`, `highest_maf`, and `highest_info` require a unique best rank and exclude groups with missing ranks or tied winners. |
-| `--run-config PATH` | Read a run YAML for the selected analyses. Explicit CLI values override matching YAML settings. Use YAML to select the allele-frequency estimator. |
+| `--run-config PATH` | Read a run YAML for the selected analyses. Explicit CLI values override matching YAML settings. The metadata methods can be set in YAML or overridden on the CLI. |
 | `--threads N` | Set the total CPU-thread budget across concurrent tasks. PostGWAS resolves it automatically when omitted. |
 | `--memory-gb GB` | Set the total memory budget. The scheduler uses it to limit concurrent chromosome workers. |
 | `--seed N` | Set the shared random seed used by pipeline steps with randomised operations. |
@@ -190,76 +200,79 @@ the preferred chromosome schedule are controlled under
 `modules.imputation.engines.pred_ld` in YAML. These scheduling settings affect
 resource use and execution order, not the statistical model. The same section's
 `reference_subdirectory_template`, `reference_file_template`, and
-`reference_file_kinds` describe the installed PRED-LD release layout, so the
-resource path convention is validated configuration rather than Python logic.
+`reference_file_kinds` describe the installed PRED-LD release layout.
+`reference_identifier_sample_rows` controls the maximum number of annotation
+rows read per chromosome for the identifier decision. The input-validation
+audit records the inferred convention and the number of rows inspected.
 
 ## Processing steps
 
+### TOP-LD pair validation
+
+After PRED-LD attaches annotations by position, PostGWAS compares each
+joined donor and target (`Position:REF:ALT`) with the original TOP-LD
+`Uniq_ID_1` and `Uniq_ID_2`. Both IDs must match before PRED-LD selects
+the donor with the highest LD r². This prevents an LD value for one
+allele pair from being assigned to another at the same position. The
+reference files and observed summary statistics are unchanged.
+
+The chromosome log reports the numbers of accepted and rejected links.
+The LD output archive contains the accepted links and their original IDs,
+which also supply the links for donor metadata. A target without an
+accepted link receives no imputed estimate. A chromosome with no accepted
+links fails with its chromosome number in the log.
+[TOP-LD methods](https://pubmed.ncbi.nlm.nih.gov/35504290/)
+
+For example, the chr22 TOP-LD file recorded an LD link with r² 0.993 from
+`17519945:C:T` to `17523010:G:A`. The annotation file also listed
+`17523010:GA:G` at the same position. The position join returned both
+target rows. The allele check accepts the link to `G:A` and rejects its
+copy attached to `GA:G`. Both variants remain in the reference panel.
+
 ### Allele frequency
 
-The canonical setting `modules.imputation.allele_frequency.method` defaults to
-`donor_mean`, which averages donor frequencies as supplied. To enable the
-LD-aligned method, save the following as
-`imputation.yaml` and append `--run-config imputation.yaml` to the pipeline
-command above.
+LD-linked input variants have summary statistics in the input file and a
+verified TOP-LD link to the variant being imputed. AF, counts and INFO each
+support `mean` or `median`. The canonical defaults are:
 
 ```yaml
 modules:
   imputation:
     allele_frequency:
-      method: signed_ld_donor_mean
+      method: mean
+    sample_counts:
+      method: mean
+    info_score:
+      method: mean
 ```
 
-The LD-aligned method requires TOP-LD files containing `Uniq_ID_1` and
-`Uniq_ID_2` and an indexed harmonisation comparison AF VCF for every
-configured chromosome. The imputation population, harmonisation comparison
-AF column, and QC reference AF column must agree.
+PostGWAS aligns each contributing frequency to the target ALT before
+calculating the selected statistic. It uses the frequency for positive LD
+and its complement for negative LD after checking the counted alleles. An
+indexed comparison AF VCF is required for every configured chromosome.
+The LD panel population and the two configured comparison AF columns must
+agree. [TOP-LD methods](https://pubmed.ncbi.nlm.nih.gov/35504290/)
 
-PostGWAS verifies both LD endpoints and resolves the TOP-LD REF-to-REF sign
-for the donor's counted allele and the target ALT. It averages donor AF on
-positive links and its complement on negative links. The estimate is a
-donor-derived target ALT frequency. The combined TSV records the original
-donor mean, aligned estimate, usable and excluded link counts, and exact-allele
-reference QC. Observed rows carry their study AF through the combined table.
-Re-harmonisation puts the frequency for the final ALT allele in `FORMAT/AF`.
-
-The signed-LD handoff TSV carries per-variant AF provenance. Candidates
-with unavailable estimates, unverified association LD, or unverified
-imputed palindromic orientation remain in the combined TSV with their
-handoff status. A discordant reference AF produces a QC flag at the handoff
-and existing harmonisation QC still applies downstream. Keep the combined and
-handoff TSVs alongside the final VCF. The estimator remains opt-in.
+Candidates with unavailable estimates, a discordant reference AF, unverified
+association LD or unverified palindromic orientation remain in the combined
+TSV with the reason they were withheld from re-harmonisation.
 
 ### Sample size and case-control counts
 
-For each imputed variant, PostGWAS joins its LD links to **observed donor
-variants with per-variant counts**. It averages the donors' control counts
-(`NC` in the PRED-LD table) and total sample sizes (`SS`) separately, giving each
-matched link equal weight. It rounds both means and records the case count as
-`max(0, rounded SS − rounded NC)` in `ncase_col`. Each calculation uses the
-links for that target variant.
-
-The generated sample sheet maps those control and case columns into
-re-harmonisation. In the final GWAS-VCF, `FORMAT/NC` means **cases**,
-`FORMAT/NCO` means **controls**, and `FORMAT/SS` is the total. For valid case
-and control counts, re-harmonisation computes the effective sample size
-`FORMAT/NEF` as the rounded value of `4 / (1 / cases + 1 / controls)`.
+For case-control studies, PostGWAS takes the mean or median of control counts
+and total sample sizes across the same LD-linked input variants with valid
+paired counts. It rounds the two results and subtracts controls from total N
+to obtain cases. For quantitative studies, the handoff supplies total N.
+In case-control GWAS-VCF output, `FORMAT/NC` is cases, `FORMAT/NCO` is controls,
+and `FORMAT/SS` is total N. Re-harmonisation computes `FORMAT/NEF` from
+the resulting case and control counts.
 
 ### Imputation quality score (INFO)
 
-Observed rows retain their existing `SI` in the combined table. For an imputed
-row, `SI` is the mean of the available INFO scores from the same linked donor
-records used for sample counts. Re-harmonisation reads that column as the
-imputation-quality score and exports it as `FORMAT/SI`. A target
-with no usable donor INFO score has missing `SI` in the combined table. The
-configured harmonisation rules determine how missing values are handled.
-The LD archive separately records the pairwise tagging statistic `R2`.
-
-The signed-LD allele checks control which donor frequencies contribute to
-`AF`. The sample counts and INFO use their existing donor means in either
-frequency mode. For example, two linked donors with 800 and 1,000 controls,
-total sample sizes of 1,000 and 1,400, and INFO scores of 0.90 and 0.80 give
-900 controls, 300 cases, total N of 1,200, effective N of 900, and INFO of 0.85.
+PostGWAS takes the mean or median of available INFO scores from LD-linked
+input variants. The combined table records how many linked input variants
+contributed to sample counts and INFO. The LD archive records pairwise
+`R2` separately. Observed study values are carried through.
 
 ### Re-harmonise and validate the imputed results
 
@@ -268,8 +281,7 @@ automatically after the chromosome results have been combined.
 
 1. **Prepare the harmonisation inputs.** PostGWAS writes a sample sheet that
    maps the merged results' positions, alleles, effect sizes, P values, AF,
-   INFO, and sample counts. With `donor_mean` the sheet points to the
-   all-chromosome TSV. With signed LD it points to the handoff TSV containing
+   INFO, and sample counts. The sheet points to the handoff TSV containing
    observed rows and imputed rows eligible for re-harmonisation.
 2. **Run harmonisation on the augmented dataset.** PostGWAS assigns the
    configured imputed dataset suffix, `_imputed` by default, and uses the
@@ -291,13 +303,13 @@ numbered step directories.
 | File or directory | What it contains and how to use it |
 | --- | --- |
 | `01_formatter/pred_ld/<dataset>_chr<chromosome>_pred_ld_input.tsv` | One formatter input table per chromosome. It contains study variant IDs and alleles, association statistics, ALT frequency, sample counts, and INFO passed to PRED-LD. |
-| `02_imputation/<dataset>_PREDLD_allchr.tsv.gz` | Main table for auditing both observed and imputed variants before re-harmonisation. Filter `imputed` to `yes` for imputed-only rows. It includes alleles, beta, SE, Z, P, AF, INFO, and sample counts. Signed-LD mode adds donor-frequency, reference-comparison, and handoff-status columns. |
-| `02_imputation/<dataset>_PREDLD_signed_ld_handoff.tsv.gz` | Written with `signed_ld_donor_mean` using the default filename. It contains observed rows and imputed candidates eligible for re-harmonisation, with the AF column named `signed_ld_estimated_or_observed_alt_af` by default. Review the all-chromosome table to see candidates omitted from the handoff. |
-| `02_imputation/<dataset>_harmonisation_sample_sheet.csv` | Generated input map for re-harmonisation. It names the combined table, or the signed-LD handoff table when enabled, and maps the allele, statistic, frequency, INFO, and count columns. |
+| `02_imputation/<dataset>_PREDLD_allchr.tsv.gz` | Main table for auditing both observed and imputed variants before re-harmonisation. Filter `imputed` to `yes` for imputed-only rows. It includes alleles, beta, SE, Z, P, AF, INFO, and sample counts. Includes aligned frequencies, contributor counts, reference comparison, and handoff status. |
+| `02_imputation/<dataset>_PREDLD_signed_ld_handoff.tsv.gz` | Contains observed rows and imputed candidates eligible for re-harmonisation, with the AF column named `signed_ld_estimated_or_observed_alt_af` by default. Review the all-chromosome table to see candidates omitted from the handoff. |
+| `02_imputation/<dataset>_harmonisation_sample_sheet.csv` | Generated input map for re-harmonisation. It names the signed-LD handoff table and maps the allele, statistic, frequency, INFO, and count columns. |
 | `02_imputation/<dataset>_PREDLD_correlations.tsv` | Per-chromosome counts and beta and Z correlations for variants represented in both the raw imputed and observed results. Correlations require enough matched pairs. |
 | `02_imputation/<dataset>_imputation_results.txt.gz` | Archive of the raw per-chromosome `imputation_results_chr<chromosome>.txt` outputs, including PRED-LD association estimates and imputation flags before PostGWAS consolidation. |
-| `02_imputation/<dataset>_LD_info_TOP_LD.txt.gz` | Archive of the raw `LD_info_TOP_LD_chr<chromosome>.txt` files. Inspect the donor and target IDs (`rsID1` and `rsID2`), `R2`, and signed correlation here when tracing an imputed variant to its links. |
-| `02_imputation/<dataset>_master.log` and `<dataset>_predld_combined.log` | PRED-LD scheduling, chromosome execution, and consolidation records. The combined log also records signed-LD handoff and frequency QC counts when enabled. |
+| `02_imputation/<dataset>_LD_info_TOP_LD.txt.gz` | Archive of validated links per chromosome. Inspect the input and target variant IDs (`rsID1`, `rsID2`), original TOP-LD IDs (`Uniq_ID_1`, `Uniq_ID_2`), `R2`, and signed correlation to trace an imputed variant to its links. |
+| `02_imputation/<dataset>_master.log` and `<dataset>_predld_combined.log` | PRED-LD scheduling, chromosome execution, and consolidation records. The combined log also records the selected methods and signed-LD handoff and frequency QC counts. |
 | `imputed_harmonised/<dataset>_imputed/harmonisation/` | Final indexed `<dataset>_imputed_GRCh37_merged.vcf.gz` and `<dataset>_imputed_GRCh38_merged.vcf.gz`, plus the dataset manifest, report, and QC files. Use the VCF in the genome build required downstream. |
 | `run_metadata/screen.log`, `input_validation.yaml`, and `checkpoints/` | Pipeline transcript, input and resource validation audit, and stage checkpoint records under `run_metadata/`. |
 

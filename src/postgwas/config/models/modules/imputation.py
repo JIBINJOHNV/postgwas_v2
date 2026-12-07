@@ -30,6 +30,7 @@ class PredLDConfig(StrictModel):
     reference_subdirectory_template: str
     reference_file_template: str
     reference_file_kinds: list[str] = Field(min_length=1)
+    reference_identifier_sample_rows: int = Field(gt=0)
 
     @field_validator("imputed_dataset_suffix")
     @classmethod
@@ -137,8 +138,14 @@ class ImputationEnginesConfig(StrictModel):
     pred_ld: PredLDConfig
 
 
-class ImputationAlleleFrequencyConfig(StrictModel):
-    method: Literal["donor_mean", "signed_ld_donor_mean"]
+ImputationSummaryMethod = Literal["mean", "median"]
+
+
+class ImputationMetadataConfig(StrictModel):
+    method: ImputationSummaryMethod
+
+
+class ImputationAlleleFrequencyConfig(ImputationMetadataConfig):
     signed_ld_handoff_file: str
     signed_ld_handoff_af_column: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -162,6 +169,8 @@ class ImputationConfig(ModuleConfig):
     population: Population
     post_harmonisation_directory: str
     allele_frequency: ImputationAlleleFrequencyConfig
+    sample_counts: ImputationMetadataConfig
+    info_score: ImputationMetadataConfig
     engines: ImputationEnginesConfig
 
     @field_validator("post_harmonisation_directory")

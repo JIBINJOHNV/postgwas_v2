@@ -1603,12 +1603,33 @@ def get_flames_common_parser(add_help=False):
 
 def get_common_imputation_parser(add_help: bool = False) -> argparse.ArgumentParser:
     from postgwas.config import load_configuration
+    from postgwas.config.models.modules.imputation import ImputationSummaryMethod
     from postgwas.core.ui import help_with_default
 
     module = load_configuration().modules.imputation
     pred_ld = module.engines.pred_ld
     parser = argparse.ArgumentParser(add_help=add_help)
-    grp = parser.add_argument_group("Imputation settings")
+    grp = parser.add_argument_group(
+        "Imputation settings",
+        "Variant IDs are detected automatically from the TOP-LD reference.",
+    )
+
+    for option, default, description in (
+        ("af", module.allele_frequency.method,
+         "Mean or median of allele frequencies from LD-linked input variants. "
+         "Frequencies are aligned using the LD sign before calculation"),
+        ("sample-count", module.sample_counts.method,
+         "Mean or median of sample counts from LD-linked input variants"),
+        ("info-score", module.info_score.method,
+         "Mean or median of INFO scores from LD-linked input variants"),
+    ):
+        grp.add_argument(
+            f"--imputation-{option}-method",
+            metavar="METHOD",
+            choices=get_args(ImputationSummaryMethod),
+            default=argparse.SUPPRESS,
+            help=help_with_default(description, default),
+        )
 
     grp.add_argument(
         "--imputation-engine",

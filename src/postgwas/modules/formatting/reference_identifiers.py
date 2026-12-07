@@ -113,10 +113,11 @@ def configure_required_variant_identifier_type(
     consumer: str,
     formatter_target: str,
     required_type: str,
+    respect_global: bool = True,
 ) -> None:
     """Set one protocol-required target identifier type or reject conflicts."""
     requested_type = getattr(args, "variant_id_type", None)
-    if requested_type is not None and requested_type != required_type:
+    if respect_global and requested_type is not None and requested_type != required_type:
         raise ValueError(
             "--variant-id-type %s conflicts with the %s requirement for %s."
             % (requested_type, consumer, required_type)

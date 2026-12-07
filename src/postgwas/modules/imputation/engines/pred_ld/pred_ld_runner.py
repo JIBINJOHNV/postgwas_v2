@@ -22,7 +22,7 @@ from scipy.stats import norm, spearmanr
 
 from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.core.paths import configured_output_path
-from postgwas.core.reference_resources import require_file_inventory
+from postgwas.core.reference_resources import require_file_inventory, validate_table_header
 from postgwas.core.validation_reporting import register_file_availability_bundle
 from postgwas.modules.imputation.allele_frequency import (
     SignedFrequencyReference,
@@ -152,7 +152,7 @@ def build_interleaved_chr_order(
 # ============================================================================
 def pred_ld_script_path() -> Path:
     """Return the bundled PRED-LD entry point or fail before analysis output."""
-    script = Path(__file__).resolve().parent / "pred_ld.py"
+    script = Path(__file__).resolve().with_name("pred_ld_validated.py")
     if not script.is_file() or script.stat().st_size <= 0:
         raise FileNotFoundError("PRED-LD entry point is missing or empty: %s" % script)
     return script
@@ -195,6 +195,16 @@ def validate_pred_ld_reference(
         missing_message="PRED-LD TOP_LD reference files are missing or empty",
         error_type=FileNotFoundError,
     )
+    required_columns = {
+        "LD": ("SNP1", "SNP2", "Uniq_ID_1", "Uniq_ID_2", "R2", "Dprime", "+/-corr"),
+        "info_annotation": ("Position", "rsID", "MAF", "REF", "ALT"),
+    }
+    for path, kind in zip(files, tuple(file_kinds) * len(chromosomes)):
+        if kind in required_columns:
+            validate_table_header(
+                path, delimiter=",", required_columns=required_columns[kind],
+                label=f"PRED-LD TOP-LD {kind}",
+            )
     register_file_availability_bundle(
         files,
         "PRED-LD chromosome reference bundle",
@@ -235,7 +245,6 @@ def run_pred_ld_parallel(
     worker_poll_seconds: float,
     large_chromosomes: Sequence[str],
     preferred_chromosome_order: Sequence[str],
-    retain_ld_endpoints: bool = False,
 ) -> bool:
     """
     Parallel PRED-LD runner with logging to files.
@@ -388,9 +397,6 @@ def run_pred_ld_parallel(
                 "--maf", str(maf),
                 "--out_dir", str(output_folder),
             ]
-            if retain_ld_endpoints:
-                cmd.append("--retain-ld-endpoints")
-
             with log_file.open("a") as log_f:
                 log_f.write("\n--- SUBPROCESS OUTPUT START ---\n")
                 log_f.flush()
@@ -530,7 +536,11 @@ def process_pred_ld_results_all_parallel(
     harmonised_dataset_id: str,
     corr_method: str,
     threads: int,
-    signed_frequency_reference: SignedFrequencyReference | None = None,
+    *,
+    signed_frequency_reference: SignedFrequencyReference,
+    af_method: str,
+    sample_count_method: str,
+    info_score_method: str,
 ):
     """
     Production-ready PRED-LD postprocessing pipeline.
@@ -729,50 +739,51 @@ def process_pred_ld_results_all_parallel(
             # =================================================================
             # ⭐ SAMPLE-SIZE PROPAGATION (NC, SS, AF, SI for imputed SNPs)
             # =================================================================
-            donor_columns = ["snp", "NC", "SS", "AF", "SI"]
-            if signed_frequency_reference is not None:
-                donor_columns.extend([
-                    pl.col("pos").alias("donor_pos"),
-                    pl.col("A1").alias("donor_alt"),
-                    pl.col("A2").alias("donor_ref"),
-                ])
-            donor_stats = nonimp.select(donor_columns).drop_nulls(subset=["NC", "SS"])
-
-            linked = info_df.join(
-                donor_stats,
-                left_on="rsID1",
-                right_on="snp",
-                how="inner"
+            input_stats = nonimp.select(
+                "snp", "NC", "SS", "AF", "SI",
+                pl.col("pos").alias("donor_pos"),
+                pl.col("A1").alias("donor_alt"),
+                pl.col("A2").alias("donor_ref"),
             )
-
-            averages = [pl.col(column).mean() for column in ("NC", "SS", "SI")]
-            if signed_frequency_reference is None:
-                averages.append(pl.col("AF").mean())
-            else:
-                linked = signed_donor_links(linked, imputed)
-                averages.extend([
-                    pl.col("AF").mean().alias("af_unaligned_donor_mean"),
-                    pl.col("af_aligned_donor").mean().alias("AF"),
-                    pl.col("af_negative_link").eq(False).sum().alias("af_positive_links"),
-                    pl.col("af_negative_link").eq(True).sum().alias("af_negative_links"),
-                    (~pl.col("af_usable_link")).sum().alias("af_excluded_links"),
-                    pl.col("R2").filter(~pl.col("af_usable_link"))
-                    .max().alias("_af_max_unverified_r2"),
-                ])
-            imputed_stats = linked.group_by("rsID2").agg(averages).rename({"rsID2": "snp"})
+            linked = signed_donor_links(
+                info_df.join(input_stats, left_on="rsID1", right_on="snp"), imputed,
+            )
+            valid_counts = (
+                pl.col("ld_pair_verified") & pl.col("SS").is_finite()
+                & (pl.col("NC") > 0) & (pl.col("SS") >= pl.col("NC"))
+            )
+            valid_info = pl.col("ld_pair_verified") & pl.col("SI").is_finite()
+            imputed_stats = linked.group_by("rsID2").agg(
+                *(
+                    getattr(pl.col(column).filter(valid_counts), sample_count_method)()
+                    .alias(column)
+                    for column in ("NC", "SS")
+                ),
+                getattr(pl.col("SI").filter(valid_info), info_score_method)().alias("SI"),
+                getattr(pl.col("af_aligned_donor"), af_method)().alias("AF"),
+                pl.col("AF").filter(pl.col("af_usable_link")).mean().alias("af_unaligned_donor_mean"),
+                pl.col("af_negative_link").eq(False).sum().alias("af_positive_links"),
+                pl.col("af_negative_link").eq(True).sum().alias("af_negative_links"),
+                (~pl.col("af_usable_link")).sum().alias("af_excluded_links"),
+                valid_counts.fill_null(False).sum().alias("sample_count_input_variants"),
+                valid_info.fill_null(False).sum().alias("info_score_input_variants"),
+                pl.col("R2").filter(~pl.col("ld_sign_verified")).max().alias("_af_max_unverified_r2"),
+            ).rename({"rsID2": "snp"})
 
             imputed = imputed.join(
                 imputed_stats, on="snp", how="left", coalesce=True,
             )
-            if signed_frequency_reference is not None:
-                imputed = imputed.with_columns(
-                    pl.col("af_positive_links", "af_negative_links", "af_excluded_links").fill_null(0),
-                    (pl.col("_af_max_unverified_r2") >= pl.col("R2")).fill_null(False)
-                    .alias("af_association_ld_unverified"),
-                    pl.lit("signed_ld_donor_mean").alias("af_source"),
-                ).drop("_af_max_unverified_r2")
-                imputed = add_reference_frequency_qc(imputed, chr_id, signed_frequency_reference)
-                nonimp = nonimp.with_columns(pl.lit("observed_study").alias("af_source"))
+            imputed = imputed.with_columns(
+                pl.col(
+                    "af_positive_links", "af_negative_links", "af_excluded_links",
+                    "sample_count_input_variants", "info_score_input_variants",
+                ).fill_null(0),
+                (pl.col("_af_max_unverified_r2") >= pl.col("R2")).fill_null(False)
+                .alias("af_association_ld_unverified"),
+                pl.lit(f"signed_ld_{af_method}").alias("af_source"),
+            ).drop("_af_max_unverified_r2")
+            imputed = add_reference_frequency_qc(imputed, chr_id, signed_frequency_reference)
+            nonimp = nonimp.with_columns(pl.lit("observed_study").alias("af_source"))
             imputed = safe_drop(imputed, "R2")
 
             # Compute p-values for imputed SNPs
@@ -799,9 +810,9 @@ def process_pred_ld_results_all_parallel(
 
             if "SS" in final_df.columns and "NC" in final_df.columns:
                 final_df = final_df.with_columns(
-                    pl.when(pl.col("SS") > pl.col("NC"))
+                    pl.when(pl.col("SS") >= pl.col("NC"))
                     .then((pl.col("SS") - pl.col("NC")).cast(pl.Int64, strict=False))
-                    .otherwise(0)
+                    .otherwise(None)
                     .alias("ncase_col")
                 )
 
@@ -886,39 +897,41 @@ def process_pred_ld_results_all_parallel(
             "PRED-LD output cannot be harmonised because required columns are missing: "
             + ", ".join(missing)
         )
-    handoff_path = combined_gzip
-    handoff_af_column = "AF"
-    if signed_frequency_reference is not None:
-        handoff_path = configured_output_path(
-            output_folder, signed_frequency_reference.handoff_file,
-            reject_symlinks=True, dataset_id=output_prefix,
+    handoff_path = configured_output_path(
+        output_folder, signed_frequency_reference.handoff_file,
+        reject_symlinks=True, dataset_id=output_prefix,
+    )
+    if handoff_path in (combined_path, combined_gzip, corr_path, sample_sheet_path):
+        raise ValueError("Signed-LD handoff filename must differ from existing outputs.")
+    handoff_af_column = signed_frequency_reference.handoff_af_column
+    if handoff_af_column in combined_df.columns:
+        raise ValueError("Signed-LD handoff AF column must differ from existing columns.")
+    eligible = combined_df.filter(
+        (pl.col("imputed") == "no") | (pl.col("af_harmonisation_handoff") == "eligible")
+    ).rename({"AF": handoff_af_column})
+    with gzip.open(handoff_path, "wb", compresslevel=1) as handoff:
+        eligible.write_csv(handoff, separator="\t")
+    summary = (
+        combined_df.filter(pl.col("imputed") == "yes")
+        .group_by("af_qc", "af_harmonisation_handoff").len()
+        .sort("af_qc", "af_harmonisation_handoff")
+    )
+    combined_log = output_folder / f"{output_prefix}_predld_combined.log"
+    with combined_log.open("a", encoding="utf-8") as log:
+        log.write(
+            f"\nAF method: signed_ld_{af_method}; sample count method: {sample_count_method}; "
+            f"INFO method: {info_score_method}; AF reference: "
+            f"{signed_frequency_reference.source} {signed_frequency_reference.column} "
+            f"{signed_frequency_reference.genome_build}; maximum AF difference: "
+            f"{signed_frequency_reference.maximum_difference}\n"
+            f"Complete per-variant AF audit: {combined_gzip}\n"
+            f"Re-harmonisation handoff: {handoff_path}\n"
         )
-        if handoff_path in (combined_path, combined_gzip, corr_path, sample_sheet_path):
-            raise ValueError("Signed-LD handoff filename must differ from existing outputs.")
-        handoff_af_column = signed_frequency_reference.handoff_af_column
-        if handoff_af_column in combined_df.columns:
-            raise ValueError("Signed-LD handoff AF column must differ from existing columns.")
-        eligible = combined_df.filter(
-            (pl.col("imputed") == "no") | (pl.col("af_harmonisation_handoff") == "eligible")
-        ).rename({"AF": handoff_af_column})
-        with gzip.open(handoff_path, "wb", compresslevel=1) as handoff:
-            eligible.write_csv(handoff, separator="\t")
-        summary = (
-            combined_df.filter(pl.col("imputed") == "yes")
-            .group_by("af_qc", "af_harmonisation_handoff").len()
-            .sort("af_qc", "af_harmonisation_handoff")
-        )
-        combined_log = output_folder / f"{output_prefix}_predld_combined.log"
-        with combined_log.open("a", encoding="utf-8") as log:
-            log.write(
-                f"\nAF method: signed_ld_donor_mean; reference: "
-                f"{signed_frequency_reference.source} {signed_frequency_reference.column} "
-                f"{signed_frequency_reference.genome_build}; maximum AF difference: "
-                f"{signed_frequency_reference.maximum_difference}\n"
-                f"Complete per-variant AF audit: {combined_gzip}\n"
-                f"Re-harmonisation handoff: {handoff_path}\n"
-            )
-            summary.write_csv(log, separator="\t")
+        summary.write_csv(log, separator="\t")
+    # The PRED-LD formatter writes NC == SS for quantitative studies.
+    is_case_control = combined_df.filter(pl.col("imputed") == "no").select(
+        (pl.col("SS") > pl.col("NC")).any()
+    ).item()
     row = {
         "dataset_id": harmonised_dataset_id,
         "input_file": str(handoff_path),
@@ -932,8 +945,9 @@ def process_pred_ld_results_all_parallel(
         "standard_error_column": "SE",
         "p_value_column": "p_value",
         "imputation_info_column": "SI",
-        "control_count_column": "NC" if "NC" in combined_df.columns else None,
-        "case_count_column": "ncase_col" if "ncase_col" in combined_df.columns else None,
+        "trait_type": "case_control" if is_case_control else "quantitative",
+        "control_count_column": "NC" if is_case_control else "SS",
+        "case_count_column": "ncase_col" if is_case_control else None,
     }
     pd.DataFrame([row]).to_csv(sample_sheet_path, index=False)
 

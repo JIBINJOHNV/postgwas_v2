@@ -666,6 +666,15 @@ def main():
 
     if "formatter" not in raw_modules:
         pipeline_supplied_destinations.add("format")
+    automatic_imputation_ids = False
+    if "imputation" in parser_modules and "formatter" not in raw_modules:
+        from postgwas.modules.formatting.contracts import required_formats
+
+        automatic_imputation_ids = required_formats(
+            configuration.modules.formatting, parser_modules,
+        ) == ["pred_ld"]
+        if automatic_imputation_ids:
+            pipeline_supplied_destinations.add("variant_id_type")
     for action in parser._actions:
         if action.dest in pipeline_supplied_destinations:
             action.required = False
@@ -735,6 +744,8 @@ def main():
     # 5. Parse & Validate
     try:
         args = parser.parse_args()
+        if automatic_imputation_ids and getattr(args, "variant_id_type", None) is not None:
+            parser.error("Remove --variant-id-type. Imputation detects variant IDs from TOP-LD.")
     except ValueError as e:
         _print_error("❌ Argument Parsing Error:", e)
         print_full_pipeline_help(execution_modules, parser, error=True)

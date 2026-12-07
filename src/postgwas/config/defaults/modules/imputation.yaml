@@ -9,9 +9,13 @@ genome_build: null
 population: EUR
 post_harmonisation_directory: imputed_harmonised
 allele_frequency:
-  method: donor_mean
+  method: mean
   signed_ld_handoff_file: '{dataset_id}_PREDLD_signed_ld_handoff.tsv.gz'
   signed_ld_handoff_af_column: signed_ld_estimated_or_observed_alt_af
+sample_counts:
+  method: mean
+info_score:
+  method: mean
 engines:
   pred_ld:
     minimum_r2: 0.8
@@ -31,3 +35,4 @@ engines:
     reference_subdirectory_template: '{mode}/{population}/SNV'
     reference_file_template: '{population}_chr{chromosome}_no_filter_0.2_1000000_{kind}.csv.gz'
     reference_file_kinds: [info_annotation, LD]
+    reference_identifier_sample_rows: 2048

@@ -21,7 +21,8 @@ from postgwas.core.required_arguments import (
     RequiredArgument,
     require_resolved_arguments,
 )
-from postgwas.core.reference_resources import contained_resource_path, validate_table_header
+from postgwas.core.reference_resources import contained_resource_path
+from postgwas.modules.formatting.reference_identifiers import configure_required_variant_identifier_type
 from postgwas.modules.harmonisation.cli import (
     harmonisation_executable_requirements,
     run_harmonisation,
@@ -33,6 +34,7 @@ from postgwas.modules.harmonisation.resource_preflight import (
     validate_harmonisation_resource_maps,
 )
 from postgwas.modules.imputation.allele_frequency import SignedFrequencyReference
+from postgwas.modules.imputation.reference_identifiers import inspect_top_ld_identifier_type
 from postgwas.modules.imputation.engines.pred_ld.pred_ld_runner import (
     pred_ld_script_path,
     process_pred_ld_results_all_parallel,
@@ -52,7 +54,7 @@ class PredLDPipelineResources:
     harmonisation_executables: Mapping[str, str]
     resource_root: Path
     file_identities: tuple[PreflightFileIdentity, ...]
-    signed_frequency_reference: SignedFrequencyReference | None = None
+    signed_frequency_reference: SignedFrequencyReference
 
 
 def resolve_imputation_configuration(args):
@@ -65,6 +67,9 @@ def resolve_imputation_configuration(args):
         "population": "population",
         "imputation_r2_threshold": "engines.pred_ld.minimum_r2",
         "imputation_minimum_maf": "engines.pred_ld.minimum_maf",
+        "imputation_af_method": "allele_frequency.method",
+        "imputation_sample_count_method": "sample_counts.method",
+        "imputation_info_score_method": "info_score.method",
         "ref": "engines.pred_ld.mode",
         "corr_method": "engines.pred_ld.correlation_method",
     })
@@ -119,9 +124,8 @@ def _require_imputation_arguments(
     require_resolved_arguments(requirements)
 
 
-def _validate_signed_frequency_reference(configuration, resource_root, reference_root, bcftools):
+def _validate_signed_frequency_reference(configuration, resource_root, bcftools):
     module = configuration.modules.imputation
-    pred_ld = module.engines.pred_ld
     harmonisation = configuration.modules.harmonisation
     qc = configuration.modules.qc_summary
     population = module.population.value
@@ -138,20 +142,7 @@ def _validate_signed_frequency_reference(configuration, resource_root, reference
         )
     build = module.genome_build.value
     paths = {}
-    layout = pred_ld.reference_subdirectory_template.format(mode=pred_ld.mode, population=population)
     for chromosome in configuration.modules.formatting.chromosomes:
-        for kind, columns in (
-            ("LD", ("SNP1", "SNP2", "Uniq_ID_1", "Uniq_ID_2", "R2", "Dprime", "+/-corr")),
-            ("info_annotation", ("Position", "rsID", "MAF", "REF", "ALT")),
-        ):
-            filename = pred_ld.reference_file_template.format(
-                population=population, chromosome=chromosome, kind=kind,
-            )
-            validate_table_header(
-                reference_root / layout / filename, delimiter=",",
-                required_columns=columns,
-                label=f"Signed-LD TOP-LD {kind} on chromosome {chromosome}",
-            )
         relative = harmonisation.resource_layout.comparison_af.format(
             build=build, source=comparison.source, chromosome=chromosome,
         )
@@ -212,17 +203,18 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
             configuration.modules.harmonisation.vcf_processing.liftover_plugin,
         ),
     )
-    resource_files = [*reference_files, script]
+    resource_files = [
+        *reference_files, script, script.with_name("pred_ld.py"),
+        script.with_name("pred_ld_functions.py"),
+    ]
     resource_files.extend(
         Path(value).expanduser().resolve()
         for value in executables.values()
         if Path(value).expanduser().is_file()
     )
-    signed_reference, signed_identities = None, ()
-    if module.allele_frequency.method == "signed_ld_donor_mean":
-        signed_reference, signed_identities = _validate_signed_frequency_reference(
-            configuration, resource_root, reference_directory, executables["bcftools"],
-        )
+    signed_reference, signed_identities = _validate_signed_frequency_reference(
+        configuration, resource_root, executables["bcftools"],
+    )
     return PredLDPipelineResources(
         configuration=configuration,
         reference_directory=reference_directory,
@@ -258,6 +250,7 @@ def preflight_imputation_pipeline(
             % (observed_build, configured_build)
         )
     resources = _validate_imputation_resources(configuration)
+    _configure_imputation_variant_identifiers(args, configuration, resources)
     return pipeline_preflight_evidence(
         "imputation",
         preflight_evidence,
@@ -267,6 +260,39 @@ def preflight_imputation_pipeline(
             "Validate imputed outputs and their exact input-dependent "
             "harmonisation reference maps before post-imputation workers start.",
         ),
+    )
+
+
+def _configure_imputation_variant_identifiers(args, configuration, resources):
+    """Bind the PRED-LD formatter target to the convention used by its panel."""
+    module = configuration.modules.imputation
+    formatting = configuration.modules.formatting
+    pred_ld = module.engines.pred_ld
+    population = module.population.value
+    panel = resources.reference_directory / pred_ld.reference_subdirectory_template.format(
+        mode=pred_ld.mode, population=population,
+    )
+    conventions = {}
+    for chromosome in formatting.chromosomes:
+        file = panel / pred_ld.reference_file_template.format(
+            population=population, chromosome=chromosome, kind="info_annotation",
+        )
+        conventions[chromosome] = inspect_top_ld_identifier_type(
+            file, chromosome, formatting.variant_identifiers,
+            pred_ld.reference_identifier_sample_rows,
+        )
+    if len(set(conventions.values())) != 1:
+        details = ", ".join(
+            "chr%s=%s" % item for item in conventions.items()
+        )
+        raise ValueError(
+            "PRED-LD chromosome annotations use different identifier "
+            "conventions (%s). Supply a panel with one convention." % details
+        )
+    configure_required_variant_identifier_type(
+        args, formatting, consumer="PRED-LD TOP-LD reference",
+        formatter_target="pred_ld", required_type=next(iter(conventions.values())),
+        respect_global=False,
     )
 
 
@@ -350,7 +376,6 @@ def run_sumstat_imputation_direct(
         worker_poll_seconds=pred_ld.worker_poll_seconds,
         large_chromosomes=pred_ld.large_chromosomes,
         preferred_chromosome_order=pred_ld.preferred_chromosome_order,
-        retain_ld_endpoints=resources.signed_frequency_reference is not None,
     )
     imputed_dataset_id = dataset_id + pred_ld.imputed_dataset_suffix
     _, _, sample_sheet_path = process_pred_ld_results_all_parallel(
@@ -361,6 +386,9 @@ def run_sumstat_imputation_direct(
         corr_method=pred_ld.correlation_method,
         threads=configuration.execution.threads,
         signed_frequency_reference=resources.signed_frequency_reference,
+        af_method=module.allele_frequency.method,
+        sample_count_method=module.sample_counts.method,
+        info_score_method=module.info_score.method,
     )
 
     harmonised_output = (

@@ -59,7 +59,7 @@ def signed_donor_links(
         (pl.col("target_alt") == pl.col("REF2"))
         & (pl.col("target_ref") == pl.col("ALT2"))
     )
-    valid = (
+    verified = (
         (pl.col("pos1") == pl.col("donor_pos"))
         & (pl.col("pos2") == pl.col("target_pos"))
         & (pl.col("Uniq_ID_1") == expected_donor)
@@ -68,13 +68,17 @@ def signed_donor_links(
         & (pl.col("REF2") != pl.col("ALT2"))
         & (donor_direct | donor_swap)
         & (target_direct | target_swap)
-        & pl.col("+/-corr").is_in(["+", "-"])
-        & pl.col("AF").is_between(0.0, 1.0)
     ).fill_null(False)
     # Conflicting or repeated evidence for one pair must not weight a donor twice.
-    valid = valid & (valid.sum().over("rsID1", "rsID2") == 1)
+    verified = verified & (verified.sum().over("rsID1", "rsID2") == 1)
+    valid = verified & (
+        pl.col("+/-corr").is_in(["+", "-"]) & pl.col("AF").is_between(0.0, 1.0)
+    ).fill_null(False)
     negative = (pl.col("+/-corr") == "-") ^ donor_swap ^ target_swap
     return links.with_columns(
+        verified.alias("ld_pair_verified"),
+        (verified & pl.col("+/-corr").is_in(["+", "-"]).fill_null(False))
+        .alias("ld_sign_verified"),
         valid.alias("af_usable_link"),
         pl.when(valid).then(negative).alias("af_negative_link"),
         pl.when(valid).then(
@@ -139,14 +143,17 @@ def add_reference_frequency_qc(
     ).with_columns(
         (pl.col("AF") - pl.col("af_reference")).abs().alias("af_reference_difference"),
     )
-    return variants.with_columns(
+    variants = variants.with_columns(
         pl.when(pl.col("AF").is_null()).then(pl.lit("estimate_unavailable"))
         .when(pl.col("af_reference").is_null()).then(pl.lit("reference_unavailable"))
         # One unit of roundoff on [0, 1] keeps a nominal cutoff tie inclusive.
         .when(pl.col("af_reference_difference") > reference.maximum_difference + ulp(1.0))
         .then(pl.lit("discordant")).otherwise(pl.lit("concordant")).alias("af_qc"),
+    )
+    return variants.with_columns(
         pl.when(pl.col("AF").is_null()).then(pl.lit("estimate_unavailable"))
         .when(pl.col("af_association_ld_unverified")).then(pl.lit("association_ld_unverified"))
+        .when(pl.col("af_qc") == "discordant").then(pl.lit("reference_discordant"))
         .when(palindromic_snp_expression(pl.col("A1"), pl.col("A2")))
         .then(pl.lit("palindromic_orientation_unverified"))
         .otherwise(pl.lit("eligible")).alias("af_harmonisation_handoff"),

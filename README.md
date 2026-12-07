@@ -162,7 +162,7 @@ Click an analysis or tool to open its guide for input requirements, commands, an
 
 | Module | What it does |
 | --- | --- |
-| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | See the module guide for commands and options. |
+| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses PRED-LD to estimate missing associations. PostGWAS verifies both alleles on each side of a TOP-LD link before donor selection, so alleles that share a position receive only their own links. [Why the check is needed](docs/wiki/modules/imputation.md#top-ld-pair-validation) |
 | [Quality-control summary](docs/wiki/modules/qc-summary.md) | Check an indexed, harmonised GWAS-VCF in the pipeline. Set P-value and minor allele frequency bounds, optionally flag variants in the MHC, and review counts by rule. |
 | [Variant filtering](docs/wiki/modules/filtering.md) | Applies the selected variant-level rules, such as minor allele frequency and imputation quality, and writes a new indexed GWAS-VCF containing the passing variants. |
 | [Manhattan plot visualization](docs/wiki/modules/manhattan.md) | Plots GWAS association strength across chromosomes and saves the figure as PNG or PDF. |
