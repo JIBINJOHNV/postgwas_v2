@@ -231,17 +231,25 @@ def _waypoints_direct(src, dst, a):
 
 def _waypoints_elbow(src, dst, a):
     """General case for two boxes in different rows whose centers are not
-    aligned: out of the near (facing) edge, one bend halfway across the
-    gap between the rows, into the facing edge of the other box. A single
-    shape covers "flows down" and "flows up" by picking the edges that
-    actually face each other.
+    aligned: out of the near (facing) edge, one bend, into the other box.
+
+    By default the bend is halfway across the gap between the rows and the
+    path lands on dst's top/bottom edge (whichever faces src) -- a single
+    shape covers "flows down" and "flows up" this way. Passing
+    dst_edge="left"/"right" instead lands the path on that side edge of
+    dst, at a fixed y (a["y"], default dst's vertical center): useful when
+    dst sits beside src's column rather than above or below it, so a
+    vertical-then-horizontal path reaches it without crossing anything.
     """
     sx = a.get("src_x", box_center(src)[0])
+    y_src = box_bottom(src) if box_center(src)[1] > box_center(dst)[1] else box_top(src)
+    dst_edge = a.get("dst_edge")
+    if dst_edge:
+        y_bend = a.get("y", box_center(dst)[1])
+        x_dst = dst["x"] if dst_edge == "left" else dst["x"] + dst["w"]
+        return [(sx, y_src), (sx, y_bend), (x_dst, y_bend)]
     dx = a.get("dst_x", box_center(dst)[0])
-    if box_center(src)[1] > box_center(dst)[1]:
-        y_src, y_dst = box_bottom(src), box_top(dst)
-    else:
-        y_src, y_dst = box_top(src), box_bottom(dst)
+    y_dst = box_top(dst) if box_center(src)[1] > box_center(dst)[1] else box_bottom(dst)
     y_bend = y_src + (y_dst - y_src) * a.get("bend_frac", 0.5)
     return [(sx, y_src), (sx, y_bend), (dx, y_bend), (dx, y_dst)]
 

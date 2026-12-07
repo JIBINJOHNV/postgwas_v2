@@ -114,12 +114,13 @@ BOXES = [
 
     # --- Row of 4: pathway enrichment / gene prioritisation / magmacovar / fine-mapping ---
     # pathway_enrichment carries far more content (9 tool links) than its
-    # row neighbours, so it's wider -- taking the extra width from
-    # gene_prioritisation, its immediate neighbour, which only needs room
-    # for two tool links. All four share the same height (16) again, so
-    # the row stays one consistent band rather than pathway_enrichment
-    # sticking up taller than the rest of the row.
-    dict(id="pathway_enrichment", x=2, y=32, w=50, h=16, style=GRAY,
+    # row neighbours and genuinely needs more room for it. Rather than
+    # fighting that by shrinking it to match, it keeps its row's standard
+    # width and simply extends further down -- its top edge lines up with
+    # the other three boxes, but its bottom edge drops all the way to the
+    # final bar's own bottom (y=20), reusing the column space that opens
+    # up once caldera_flames (below) no longer spans the full row.
+    dict(id="pathway_enrichment", x=2, y=20, w=38, h=28, style=GRAY,
          title="Pathway enrichment",
          href=wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does"),
          desc=["Selected human gene symbols.", "Standalone follow-up."],
@@ -133,7 +134,7 @@ BOXES = [
                 ("ToppGene", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
                 ("STRINGdb", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does"))],
          tools_label=""),
-    dict(id="gene_prioritisation", x=54, y=32, w=26, h=16, style=WHITE,
+    dict(id="gene_prioritisation", x=42, y=32, w=38, h=16, style=WHITE,
          title="Gene prioritisation",
          href=wiki("docs/wiki/modules/pops.md"),
          desc=[],
@@ -153,8 +154,10 @@ BOXES = [
          tools_label=""),
 
     # --- Final bar ---
-    dict(id="caldera_flames", x=2, y=20, w=156, h=10, style=WHITE,
-         title="", href=None, desc=[], center=True, title_fontsize=15,
+    # Narrowed to sit under gene_prioritisation alone, now that
+    # pathway_enrichment has grown down to fill the rest of the row.
+    dict(id="caldera_flames", x=42, y=20, w=38, h=10, style=WHITE,
+         title="", href=None, desc=[], center=True, title_fontsize=9,
          title_rich=[("CALDERA", wiki("docs/modules/caldera.md#pipeline-mode")),
                      (" and ", None),
                      ("FLAMES", wiki("docs/wiki/modules/flames.md#pipeline-mode"))]),
@@ -203,9 +206,16 @@ ARROWS = [
     dict(src="geneassoc", dst="gene_prioritisation", style="direct", dashed=True),
     dict(src="geneassoc", dst="magmacovar", style="direct"),
     dict(src="variantlocus", dst="finemapping", label="Standard clumping loci", style="direct", bold=True),
+    # gene_prioritisation sits directly above the narrowed caldera_flames:
+    # same column, a plain straight line down. magmacovar and finemapping
+    # are now off to the side of it (not above it), so each drops down
+    # from its own box and turns into caldera_flames's right edge -- at
+    # two different heights so the parallel lines and labels don't collide.
     dict(src="gene_prioritisation", dst="caldera_flames", label="PoPS scores", style="straight", bold=True),
-    dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="straight", bold=True),
-    dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="straight", bold=True),
+    dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="elbow",
+         src_x=90, dst_edge="right", y=27, bold=True),
+    dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="elbow",
+         src_x=135, dst_edge="right", y=23, bold=True),
 ]
 
 FOOTNOTE = [
