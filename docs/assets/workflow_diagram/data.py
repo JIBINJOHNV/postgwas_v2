@@ -154,10 +154,11 @@ BOXES = [
          tools_label=""),
 
     # --- Final bar ---
-    # Narrowed to sit under gene_prioritisation alone, now that
-    # pathway_enrichment has grown down to fill the rest of the row.
-    dict(id="caldera_flames", x=42, y=20, w=38, h=10, style=WHITE,
-         title="", href=None, desc=[], center=True, title_fontsize=9,
+    # Spans gene_prioritisation through finemapping -- the three boxes
+    # still above it -- but no longer reaches under pathway_enrichment's
+    # column, since that box now fills that space itself.
+    dict(id="caldera_flames", x=42, y=20, w=116, h=10, style=WHITE,
+         title="", href=None, desc=[], center=True, title_fontsize=13,
          title_rich=[("CALDERA", wiki("docs/modules/caldera.md#pipeline-mode")),
                      (" and ", None),
                      ("FLAMES", wiki("docs/wiki/modules/flames.md#pipeline-mode"))]),
@@ -202,20 +203,27 @@ ARROWS = [
     # qc_filter -> Manhattan plots: same row, straight line to the right.
     dict(src="qc_filter", dst="visualization", style="straight"),
     dict(src="qc_filter", dst="downstream", style="straight"),
-    dict(src="geneset", dst="pathway_enrichment", style="direct", dashed=True),
+    # Pathway enrichment's input is a selected gene list, so its two feeds
+    # are the two boxes that actually produce gene-level results: PoPS
+    # scores (gene_prioritisation, right next to it -- a direct line, the
+    # gap between them is clear) and significant genes from gene-based
+    # testing (geneassoc, dashed since it's the secondary/optional feed --
+    # an elbow, since a direct line from geneassoc would cut through
+    # gene_prioritisation's box; it bends in the gap between rows 4 and 5,
+    # well clear of every box, then drops into pathway_enrichment's top).
+    dict(src="gene_prioritisation", dst="pathway_enrichment", style="direct"),
+    dict(src="geneassoc", dst="pathway_enrichment", style="elbow", dashed=True,
+         src_x=67, dst_x=15, bend_frac=0.5),
     dict(src="geneassoc", dst="gene_prioritisation", style="direct", dashed=True),
     dict(src="geneassoc", dst="magmacovar", style="direct"),
     dict(src="variantlocus", dst="finemapping", label="Standard clumping loci", style="direct", bold=True),
-    # gene_prioritisation sits directly above the narrowed caldera_flames:
-    # same column, a plain straight line down. magmacovar and finemapping
-    # are now off to the side of it (not above it), so each drops down
-    # from its own box and turns into caldera_flames's right edge -- at
-    # two different heights so the parallel lines and labels don't collide.
+    # gene_prioritisation, magmacovar and finemapping are all directly
+    # above caldera_flames again now that it spans their columns: a plain
+    # straight line down from each, same as the figure's very first
+    # version of this row.
     dict(src="gene_prioritisation", dst="caldera_flames", label="PoPS scores", style="straight", bold=True),
-    dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="elbow",
-         src_x=90, dst_edge="right", y=27, bold=True),
-    dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="elbow",
-         src_x=135, dst_edge="right", y=23, bold=True),
+    dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="straight", bold=True),
+    dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="straight", bold=True),
 ]
 
 FOOTNOTE = [
