@@ -28,8 +28,8 @@ imputed and observed statistics before relying on the expanded dataset.
 - An explicit genome-build declaration for the PRED-LD release. PRED-LD resource
   filenames do not encode a build, so PostGWAS cannot safely infer it.
 - Population, reference mode, dataset ID, output directory, and adequate memory.
-  The dataset ID must start with an ASCII letter and use only ASCII letters,
-  underscores, or hyphens. PostGWAS uses it to generate the sample sheet for
+  The dataset ID may contain only ASCII letters, digits, underscores, and
+  hyphens. PostGWAS uses it to generate the sample sheet for
   re-harmonisation.
 - [Harmonisation resources](../reference/reference-resources.md) for preparing
   the imputed output as a GWAS-VCF.
@@ -148,7 +148,7 @@ selected workflow to inspect those requirements.
 | --- | --- |
 | `--modules MODULE [MODULE ...]` | Select `imputation` for this workflow. You can also select other supported downstream analyses. |
 | `--vcf PATH` | **Required.** Indexed, single-sample PostGWAS GWAS-VCF. The pipeline builds the chromosome-level PRED-LD inputs from this file. |
-| `--dataset-id NAME` | **Required.** Names the dataset and its outputs. Start with an ASCII letter and use only ASCII letters, underscores, and hyphens. YAML key `run.dataset_id`. |
+| `--dataset-id NAME` | **Required.** Names the dataset and its outputs. Use only ASCII letters, digits, underscores, and hyphens. YAML key `run.dataset_id`. |
 | `--output-directory PATH` | **Required.** Root for results, reports, and checkpoints. YAML key `run.output_directory`. |
 | `--imputation-ld-reference PATH` | **Required.** Root of the PRED-LD panel. For the EUR TOP-LD example, supply the directory above `TOP_LD/EUR/SNV/`. YAML key `modules.imputation.ld_reference_directory`. |
 | `--resource-directory PATH` | **Required.** PostGWAS harmonisation resource root for creating the final GWAS-VCFs. YAML key `resources.root`. |

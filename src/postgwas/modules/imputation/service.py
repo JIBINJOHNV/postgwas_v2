@@ -8,7 +8,7 @@ from typing import Any, Mapping
 
 from postgwas.config import load_run_configuration_for_module
 from postgwas.config.cli_overrides import explicit_overrides
-from postgwas.core.execution.runtime import safe_thread_count
+from postgwas.core.execution.runtime import safe_thread_count, validate_dataset_identifier
 from postgwas.core.preflight import (
     PipelinePreflightEvidence,
     PreflightFileIdentity,
@@ -102,6 +102,7 @@ def _require_imputation_arguments(
     """Report every independently missing resolved imputation value together."""
     module = configuration.modules.imputation
     requirements = [
+        RequiredArgument("--dataset-id", "run.dataset_id", configuration.run.dataset_id),
         RequiredArgument(
             "--imputation-ld-reference",
             "modules.imputation.ld_reference_directory",
@@ -125,6 +126,7 @@ def _require_imputation_arguments(
             module.input_directory,
         ))
     require_resolved_arguments(requirements)
+    validate_dataset_identifier(configuration.run.dataset_id, label="--dataset-id (run.dataset_id)")
 
 
 def _validate_signed_frequency_reference(configuration, resource_root, bcftools):

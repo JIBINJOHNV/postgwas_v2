@@ -250,7 +250,7 @@ mapping fields. Leave optional fields you do not use blank or enter `NA`.
 
 | Column | When to fill it | What to enter |
 | --- | --- | --- |
-| `dataset_id` | Every row | A unique study label, ignoring case. Start with an ASCII letter. Use only letters `A`–`Z` or `a`–`z`, underscores (`_`), and hyphens (`-`). For example, use `height_EUR` or `type-two-diabetes`. |
+| `dataset_id` | Every row | A unique study label, ignoring case. Use only ASCII letters, digits, underscores (`_`), and hyphens (`-`). Examples include `ADHD2022_EUR` and `type-two-diabetes`. |
 | `input_file` | Every row | Path to the GWAS file, such as `raw/height.tsv.gz`. Use an absolute path or a path relative to the sample sheet. Each row must point to a different readable, non-empty file. |
 | `trait_type` | When the study design is known | Enter `quantitative` for a trait such as height or `case_control` for a case-control study, or leave blank or use `auto` for automatic handling. |
 | `chromosome_column` | When coordinates are in separate columns | Header for the chromosome, such as `CHR`. Also complete `position_column`. |

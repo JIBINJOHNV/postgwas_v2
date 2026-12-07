@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 import argparse
 import glob
+import re
 import sys
 import subprocess
 import shutil
@@ -25,12 +26,21 @@ import shutil
 
 
 
+_ASCII_IDENTIFIER = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def validate_dataset_identifier(value: str, *, label="dataset_id", error_type=ValueError) -> str:
+    """Validate one literal dataset identifier shared by CLI and sample sheets."""
+    if not isinstance(value, str) or _ASCII_IDENTIFIER.fullmatch(value) is None:
+        raise error_type(f"{label} must use only ASCII letters, digits, underscores (_) and hyphens (-).")
+    return value
+
+
 def validate_alphanumeric(value: str) -> str:
-    import argparse, re
     if value is None:
         raise argparse.ArgumentTypeError("Value cannot be empty.")
     v = value.strip()
-    if not re.match(r'^[A-Za-z0-9_-]+$', v):
+    if _ASCII_IDENTIFIER.fullmatch(v) is None:
         raise argparse.ArgumentTypeError(
             f"Invalid value '{value}': must contain only letters, digits, and underscores."
         )

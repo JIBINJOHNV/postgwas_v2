@@ -42,8 +42,7 @@ required component is unavailable.
 ## 2. Prepare the sample sheet
 
 Use one row per study and map the actual source columns. Give each dataset a
-unique ID that starts with an ASCII letter and uses only ASCII letters,
-underscores, and hyphens. Declare the coordinate
+unique ID using only ASCII letters, digits, underscores, and hyphens. Declare the coordinate
 and allele columns, effect estimate or Z score, P-value representation, exactly
 one study-frequency source, and the real sample-size sources. Quantitative and
 case-control studies have different sample-size requirements. Do not invent

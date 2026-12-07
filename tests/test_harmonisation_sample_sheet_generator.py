@@ -379,7 +379,7 @@ def test_default_policy_fails_when_no_candidate_can_be_mapped(tmp_path):
 
 @pytest.mark.parametrize(
     "name",
-    ["study?invalid", "study with spaces", "_study", "-study", "study2",
+    ["study?invalid", "study with spaces",
      "study+tag", "study.v", "study.", "study ", "étude", "Ｓtudy"],
 )
 @pytest.mark.parametrize("frequency", ["EAF", None])
@@ -429,7 +429,7 @@ def test_invalid_generated_ids_produce_actionable_cli_failure(tmp_path, policy, 
     assert (tmp_path / "manifest.csv.rejected_files.tsv").exists()
 
 
-@pytest.mark.parametrize("dataset_id", ["study2", "study.tag", "study+tag", " Study", "Study ", "Ｓtudy"])
+@pytest.mark.parametrize("dataset_id", ["study.tag", "study+tag", " Study", "Study ", "Ｓtudy", "a/b", "a\\b"])
 def test_manual_sample_sheet_rejects_invalid_dataset_ids(tmp_path, dataset_id):
     _summary_statistics(tmp_path / "valid_source.tsv")
     output = tmp_path / "manifest.csv"
@@ -441,15 +441,15 @@ def test_manual_sample_sheet_rejects_invalid_dataset_ids(tmp_path, dataset_id):
         writer.writeheader()
         writer.writerow(row)
 
-    with pytest.raises(ConfigurationError, match="dataset_id must start with an ASCII letter"):
+    with pytest.raises(ConfigurationError, match="dataset_id must use only ASCII letters, digits"):
         load_harmonisation_sample_sheet(output)
 
 
 @pytest.mark.parametrize("frequency", ["EAF", None])
-def test_valid_dataset_id_is_preserved_in_generated_and_loaded_rows(tmp_path, frequency):
+@pytest.mark.parametrize("name", ["Ever_SMOKER_GWAS_UKB-TAG", "ADHD2022_EUR", "-study", "_study", "2022", "-"])
+def test_valid_dataset_id_is_preserved_in_generated_and_loaded_rows(tmp_path, frequency, name):
     from postgwas.modules.harmonisation.sample_sheet import to_harmonisation_input
 
-    name = "Ever_SMOKER_GWAS_UKB-TAG"
     source = _summary_statistics(tmp_path / f"{name}.tsv", frequency=frequency)
     original = source.read_bytes()
     output = tmp_path / "manifest.csv"

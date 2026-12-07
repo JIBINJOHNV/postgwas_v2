@@ -1,9 +1,12 @@
 import argparse
+from functools import partial
 from typing import get_args
 from rich_argparse import RichHelpFormatter
 from rich_argparse import RawTextRichHelpFormatter
 
-from postgwas.core.execution.runtime import validate_alphanumeric, validate_path, validate_prefix_files
+from postgwas.core.execution.runtime import (
+    validate_alphanumeric, validate_dataset_identifier, validate_path, validate_prefix_files,
+)
 
 
 # get_inputvcf_parser()
@@ -781,10 +784,11 @@ def get_common_out_parser():
         "--dataset-id",
         dest="dataset_id",
         metavar="NAME",
-        type=validate_alphanumeric,
+        type=partial(validate_dataset_identifier, label="--dataset-id", error_type=argparse.ArgumentTypeError),
         help=(
             "REQUIRED. Short, unique name for the dataset, such as PGC3_SCZ_EUR. "
-            "It is used in output file names."
+            "Use only ASCII letters, digits, underscores and hyphens. "
+            "The name is used in output filenames."
         ),
     )
 

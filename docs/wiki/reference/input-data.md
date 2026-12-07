@@ -57,7 +57,7 @@ Use the column names below for fields that PostGWAS reads.
 
 | Sample-sheet column | Requirement | Meaning and accepted values |
 |---|---|---|
-| `dataset_id` | Required | Unique study identifier, ignoring case. Start with an ASCII letter and use only ASCII letters, underscores (`_`), and hyphens (`-`). |
+| `dataset_id` | Required | Unique study identifier, ignoring case. Use only ASCII letters, digits, underscores (`_`), and hyphens (`-`). |
 | `input_file` | Required | Raw summary-statistics file. A relative path is resolved from the sample-sheet directory; the file must exist and be non-empty. |
 | `trait_type` | Optional/inferred | `quantitative`, `case_control`, or `auto`. Aliases include `continuous` and `binary`. Use an explicit type whenever it is known. |
 | `chromosome_column` | Conditionally required | Name of the input chromosome column. Supply it together with `position_column`, unless using `chromosome_position_column`. |

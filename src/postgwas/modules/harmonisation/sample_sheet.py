@@ -24,6 +24,7 @@ from pydantic import (
 )
 
 from postgwas.core.errors import ConfigurationError
+from postgwas.core.execution.runtime import validate_dataset_identifier
 from postgwas.core.paths import configured_output_path
 from postgwas.core.values import MISSING_TEXT
 from postgwas.modules.harmonisation.resource_paths import (
@@ -198,21 +199,16 @@ class HarmonisationSampleSheetRow(BaseModel):
                 info.field_name, value,
                 row_number=(info.context or {}).get("row_number"),
             )
-        if _missing(value):
-            return None
         if info.field_name == "dataset_id":
             return value
+        if _missing(value):
+            return None
         return _unicode(value)
 
     @field_validator("dataset_id")
     @classmethod
     def validate_dataset_id(cls, value: str) -> str:
-        if not re.fullmatch(r"[A-Za-z][A-Za-z_-]*", value):
-            raise ValueError(
-                "dataset_id must start with an ASCII letter and use only ASCII letters "
-                "(A-Z or a-z), underscores (_), and hyphens (-)"
-            )
-        return value
+        return validate_dataset_identifier(value)
 
     @model_validator(mode="after")
     def validate_alternatives(self, info: ValidationInfo):
