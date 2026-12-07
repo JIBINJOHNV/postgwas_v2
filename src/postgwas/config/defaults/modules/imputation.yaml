@@ -7,9 +7,17 @@ ld_reference_directory: null
 # with the harmonised GWAS-VCF metadata.
 genome_build: null
 population: EUR
+report_basename: imputation_run_report
 post_harmonisation_directory: imputed_harmonised
+palindromic_action: harmonise
+palindromic_maf_cutoff: 0.40
 allele_frequency:
   method: mean
+  # Supply both fields to use a separate indexed VCF for the imputation check.
+  reference_vcf: null
+  reference_info_tag: null
+  # Inherit the shared QC cutoff unless an imputation-only cutoff is supplied.
+  maximum_difference: null
   signed_ld_handoff_file: '{dataset_id}_PREDLD_signed_ld_handoff.tsv.gz'
   signed_ld_handoff_af_column: signed_ld_estimated_or_observed_alt_af
 sample_counts:

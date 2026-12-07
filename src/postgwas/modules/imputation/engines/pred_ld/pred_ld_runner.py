@@ -20,6 +20,7 @@ import polars as pl
 import psutil
 from scipy.stats import norm, spearmanr
 
+from postgwas.config.models.modules.imputation import ImputationPalindromicAction
 from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.core.paths import configured_output_path
 from postgwas.core.reference_resources import require_file_inventory, validate_table_header
@@ -156,6 +157,15 @@ def pred_ld_script_path() -> Path:
     if not script.is_file() or script.stat().st_size <= 0:
         raise FileNotFoundError("PRED-LD entry point is missing or empty: %s" % script)
     return script
+
+
+def pred_ld_report_sources(directory: Path, dataset_id: str) -> dict[str, Path]:
+    """Paths shared by the PRED-LD writers and imputation report."""
+    return {
+        "PRED-LD run log": directory / f"{dataset_id}_predld_combined.log",
+        "Combined imputation table": directory / f"{dataset_id}_PREDLD_allchr.tsv.gz",
+        "Chromosome correlations": directory / f"{dataset_id}_PREDLD_correlations.tsv",
+    }
 
 
 def validate_pred_ld_reference(
@@ -494,7 +504,7 @@ def run_pred_ld_parallel(
         )
 
         elapsed_min = (time.time() - t0) / 60.0
-        merged_log = output_folder / f"{output_prefix}_predld_combined.log"
+        merged_log = pred_ld_report_sources(output_folder, output_prefix)["PRED-LD run log"]
         failed_ids = sorted(
             (str(chromosome) for chromosome, _reason in failed),
             key=lambda value: (
@@ -566,6 +576,8 @@ def process_pred_ld_results_all_parallel(
     af_method: str,
     sample_count_method: str,
     info_score_method: str,
+    palindromic_action: ImputationPalindromicAction,
+    palindromic_maf_cutoff: float,
 ):
     """
     Production-ready PRED-LD postprocessing pipeline.
@@ -807,7 +819,11 @@ def process_pred_ld_results_all_parallel(
                 .alias("af_association_ld_unverified"),
                 pl.lit(f"signed_ld_{af_method}").alias("af_source"),
             ).drop("_af_max_unverified_r2")
-            imputed = add_reference_frequency_qc(imputed, chr_id, signed_frequency_reference)
+            imputed = add_reference_frequency_qc(
+                imputed, chr_id, signed_frequency_reference,
+                palindromic_action=palindromic_action,
+                palindromic_maf_cutoff=palindromic_maf_cutoff,
+            )
             nonimp = nonimp.with_columns(pl.lit("observed_study").alias("af_source"))
             imputed = safe_drop(imputed, "R2")
 
@@ -875,7 +891,7 @@ def process_pred_ld_results_all_parallel(
         postprocessing_failures.sort(
             key=lambda item: _chr_sort_key(str(item[0])),
         )
-        combined_log = folder_path / f"{output_prefix}_predld_combined.log"
+        combined_log = pred_ld_report_sources(folder_path, output_prefix)["PRED-LD run log"]
         with combined_log.open("a", encoding="utf-8") as handle:
             handle.write("\nPRED-LD post-processing failed:\n")
             for chromosome, reason in postprocessing_failures:
@@ -902,13 +918,14 @@ def process_pred_ld_results_all_parallel(
     output_folder = Path(output_path).expanduser().resolve()
     output_folder.mkdir(parents=True, exist_ok=True)
 
-    combined_path = output_folder / f"{output_prefix}_PREDLD_allchr.tsv"
-    corr_path = output_folder / f"{output_prefix}_PREDLD_correlations.tsv"
+    sources = pred_ld_report_sources(output_folder, output_prefix)
+    combined_gzip = sources["Combined imputation table"]
+    combined_path = combined_gzip.with_suffix("")
+    corr_path = sources["Chromosome correlations"]
     sample_sheet_path = output_folder / f"{output_prefix}_harmonisation_sample_sheet.csv"
 
     combined_df.write_csv(combined_path, separator="\t")
     corr_df.write_csv(corr_path, separator="\t")
-    combined_gzip = Path(str(combined_path) + ".gz")
     write_gzip(combined_path, combined_gzip)
     combined_path.unlink()
 
@@ -941,14 +958,19 @@ def process_pred_ld_results_all_parallel(
         .group_by("af_qc", "af_harmonisation_handoff").len()
         .sort("af_qc", "af_harmonisation_handoff")
     )
-    combined_log = output_folder / f"{output_prefix}_predld_combined.log"
+    combined_log = sources["PRED-LD run log"]
     with combined_log.open("a", encoding="utf-8") as log:
+        reference_vcfs = ", ".join(map(str, dict.fromkeys(signed_frequency_reference.paths.values())))
         log.write(
             f"\nAF method: signed_ld_{af_method}; sample count method: {sample_count_method}; "
             f"INFO method: {info_score_method}; AF reference: "
-            f"{signed_frequency_reference.source} {signed_frequency_reference.column} "
+            f"{signed_frequency_reference.source} {signed_frequency_reference.population} "
             f"{signed_frequency_reference.genome_build}; maximum AF difference: "
             f"{signed_frequency_reference.maximum_difference}\n"
+            f"Reference frequency INFO tag: INFO/{signed_frequency_reference.column}\n"
+            f"Reference frequency VCFs: {reference_vcfs}\n"
+            f"Palindromic action: {palindromic_action}; "
+            f"palindromic MAF cutoff: {palindromic_maf_cutoff}\n"
             f"Complete per-variant AF audit: {combined_gzip}\n"
             f"Re-harmonisation handoff: {handoff_path}\n"
         )

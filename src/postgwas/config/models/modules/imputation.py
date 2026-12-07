@@ -10,6 +10,8 @@ from postgwas.config.models.common import (
     Population,
     StrictModel,
 )
+from postgwas.core.paths import validate_filename_component
+from postgwas.core.vcf import VCF_TAG
 
 
 class PredLDConfig(StrictModel):
@@ -139,6 +141,7 @@ class ImputationEnginesConfig(StrictModel):
 
 
 ImputationSummaryMethod = Literal["mean", "median"]
+ImputationPalindromicAction = Literal["harmonise", "exclude"]
 
 
 class ImputationMetadataConfig(StrictModel):
@@ -146,8 +149,17 @@ class ImputationMetadataConfig(StrictModel):
 
 
 class ImputationAlleleFrequencyConfig(ImputationMetadataConfig):
+    reference_vcf: Path | None
+    reference_info_tag: str | None = Field(pattern=VCF_TAG.pattern)
+    maximum_difference: float | None = Field(ge=0, le=1, allow_inf_nan=False)
     signed_ld_handoff_file: str
     signed_ld_handoff_af_column: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+
+    def resolve_maximum_difference(self, shared_cutoff: float) -> float:
+        """Use the shared QC threshold when imputation has no override."""
+        if self.maximum_difference is None:
+            return shared_cutoff
+        return self.maximum_difference
 
     @field_validator("signed_ld_handoff_file")
     @classmethod
@@ -167,11 +179,19 @@ class ImputationConfig(ModuleConfig):
     ld_reference_directory: Path | None = None
     genome_build: GenomeBuild | None = None
     population: Population
+    report_basename: str
     post_harmonisation_directory: str
+    palindromic_action: ImputationPalindromicAction
+    palindromic_maf_cutoff: float = Field(gt=0, le=0.5, allow_inf_nan=False)
     allele_frequency: ImputationAlleleFrequencyConfig
     sample_counts: ImputationMetadataConfig
     info_score: ImputationMetadataConfig
     engines: ImputationEnginesConfig
+
+    @field_validator("report_basename")
+    @classmethod
+    def safe_report_basename(cls, value: str) -> str:
+        return validate_filename_component(value, "report_basename")
 
     @field_validator("post_harmonisation_directory")
     @classmethod

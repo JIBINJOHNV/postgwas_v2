@@ -320,6 +320,7 @@ MODULES = (
             "postgwas.modules.imputation.cli:get_imputation_genome_build_parser",
         ),
         genome_build_config_path="modules.imputation.genome_build",
+        pipeline_example_factory="postgwas.modules.imputation.cli:get_imputation_pipeline_examples",
         required_options=IMPUTATION_REQUIRED_OPTIONS,
         preflight=(
             "postgwas.modules.imputation.service:preflight_imputation_pipeline"

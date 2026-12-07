@@ -1,6 +1,7 @@
 """Allele-resolved frequency estimation and reference QC for PRED-LD."""
 
 from dataclasses import dataclass
+from decimal import Decimal
 from math import ulp
 from pathlib import Path
 import subprocess
@@ -9,6 +10,7 @@ from typing import Mapping
 
 import polars as pl
 
+from postgwas.config.models.modules.imputation import ImputationPalindromicAction
 from postgwas.modules.harmonisation.shared.variant_columns import (
     palindromic_snp_expression,
 )
@@ -18,6 +20,7 @@ from postgwas.modules.harmonisation.shared.variant_columns import (
 class SignedFrequencyReference:
     paths: Mapping[str, Path]
     column: str
+    population: str
     maximum_difference: float
     bcftools: str
     source: str
@@ -89,6 +92,7 @@ def signed_donor_links(
 
 def add_reference_frequency_qc(
     variants: pl.DataFrame, chromosome: str, reference: SignedFrequencyReference,
+    *, palindromic_action: ImputationPalindromicAction, palindromic_maf_cutoff: float,
 ) -> pl.DataFrame:
     """Compare target ALT frequencies using exact, biallelic variant keys."""
     requested = {
@@ -107,7 +111,7 @@ def add_reference_frequency_qc(
                 encoding="utf-8",
             )
             command = [
-                reference.bcftools, "query", "-T", str(regions), "-f",
+                reference.bcftools, "query", "-T", str(regions), "-r", chromosome, "-f",
                 rf"%POS\t%REF\t%ALT\t%INFO/{reference.column}\n",
                 str(reference.paths[chromosome]),
             ]
@@ -138,7 +142,8 @@ def add_reference_frequency_qc(
     variants = variants.with_columns(
         pl.Series("af_reference", values, dtype=pl.Float64),
         pl.lit(reference.source).alias("af_reference_source"),
-        pl.lit(reference.column).alias("af_reference_population"),
+        pl.lit(reference.population).alias("af_reference_population"),
+        pl.lit(reference.column).alias("af_reference_info_tag"),
         pl.lit(reference.genome_build).alias("af_genome_build"),
     ).with_columns(
         (pl.col("AF") - pl.col("af_reference")).abs().alias("af_reference_difference"),
@@ -150,11 +155,20 @@ def add_reference_frequency_qc(
         .when(pl.col("af_reference_difference") > reference.maximum_difference + ulp(1.0))
         .then(pl.lit("discordant")).otherwise(pl.lit("concordant")).alias("af_qc"),
     )
+    # MAF > cutoff is equivalent to an open AF interval. Form the complement
+    # in decimal so the configured 0.42 cutoff gives an upper bound of 0.58.
+    upper_af = float(1 - Decimal(str(palindromic_maf_cutoff)))
+    exclude_palindromic = (
+        pl.lit(palindromic_action == "exclude")
+        & palindromic_snp_expression(pl.col("A1"), pl.col("A2"))
+        & pl.col("AF").is_between(
+            palindromic_maf_cutoff, upper_af, closed="none",
+        )
+    )
     return variants.with_columns(
         pl.when(pl.col("AF").is_null()).then(pl.lit("estimate_unavailable"))
         .when(pl.col("af_association_ld_unverified")).then(pl.lit("association_ld_unverified"))
         .when(pl.col("af_qc") == "discordant").then(pl.lit("reference_discordant"))
-        .when(palindromic_snp_expression(pl.col("A1"), pl.col("A2")))
-        .then(pl.lit("palindromic_orientation_unverified"))
+        .when(exclude_palindromic).then(pl.lit("palindromic_maf_above_cutoff"))
         .otherwise(pl.lit("eligible")).alias("af_harmonisation_handoff"),
     )

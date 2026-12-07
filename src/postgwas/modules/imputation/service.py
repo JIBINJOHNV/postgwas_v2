@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -9,6 +10,7 @@ from typing import Any, Mapping
 from postgwas.config import load_run_configuration_for_module
 from postgwas.config.cli_overrides import explicit_overrides
 from postgwas.core.execution.runtime import safe_thread_count, validate_dataset_identifier
+from postgwas.core.paths import require_nonempty_file
 from postgwas.core.preflight import (
     PipelinePreflightEvidence,
     PreflightFileIdentity,
@@ -24,6 +26,7 @@ from postgwas.core.required_arguments import (
 from postgwas.core.reference_resources import contained_resource_path
 from postgwas.core.ui.progress import elapsed_progress
 from postgwas.core.validation_reporting import register_file_validation_bundle
+from postgwas.core.vcf import declared_vcf_metadata_values, read_vcf_header
 from postgwas.modules.formatting.reference_identifiers import configure_required_variant_identifier_type
 from postgwas.modules.harmonisation.cli import (
     harmonisation_executable_requirements,
@@ -33,11 +36,14 @@ from postgwas.modules.harmonisation.vcf_processing import require_binaries
 from postgwas.modules.harmonisation.policies import load_policies
 from postgwas.modules.harmonisation.resource_preflight import (
     preflight_resource_identities,
+    resource_preflight_file_paths,
     validate_harmonisation_resource_maps,
 )
 from postgwas.modules.imputation.allele_frequency import SignedFrequencyReference
 from postgwas.modules.imputation.reference_identifiers import inspect_top_ld_identifier_type
+from postgwas.modules.imputation.reporting import write_imputation_run_report
 from postgwas.modules.imputation.engines.pred_ld.pred_ld_runner import (
+    pred_ld_report_sources,
     pred_ld_script_path,
     process_pred_ld_results_all_parallel,
     run_pred_ld_parallel,
@@ -58,6 +64,7 @@ class PredLDPipelineResources:
     file_identities: tuple[PreflightFileIdentity, ...]
     signed_frequency_reference: SignedFrequencyReference
     support_files: tuple[Path, ...] = ()
+    explicit_af_inputs: tuple[Path, ...] = ()
 
 
 def resolve_imputation_configuration(args):
@@ -71,8 +78,13 @@ def resolve_imputation_configuration(args):
         "imputation_r2_threshold": "engines.pred_ld.minimum_r2",
         "imputation_minimum_maf": "engines.pred_ld.minimum_maf",
         "imputation_af_method": "allele_frequency.method",
+        "imputation_af_reference": "allele_frequency.reference_vcf",
+        "imputation_af_info_tag": "allele_frequency.reference_info_tag",
+        "imputation_maximum_af_difference": "allele_frequency.maximum_difference",
         "imputation_sample_count_method": "sample_counts.method",
         "imputation_info_score_method": "info_score.method",
+        "imputation_palindromic_action": "palindromic_action",
+        "imputation_palindromic_maf_cutoff": "palindromic_maf_cutoff",
         "ref": "engines.pred_ld.mode",
         "corr_method": "engines.pred_ld.correlation_method",
     })
@@ -125,12 +137,24 @@ def _require_imputation_arguments(
             "modules.imputation.input_directory",
             module.input_directory,
         ))
+    af = module.allele_frequency
+    if af.reference_vcf is not None:
+        requirements.append(RequiredArgument(
+            "--imputation-af-info-tag", "modules.imputation.allele_frequency.reference_info_tag",
+            af.reference_info_tag,
+        ))
+    if af.reference_info_tag is not None:
+        requirements.append(RequiredArgument(
+            "--imputation-af-reference", "modules.imputation.allele_frequency.reference_vcf",
+            af.reference_vcf,
+        ))
     require_resolved_arguments(requirements)
     validate_dataset_identifier(configuration.run.dataset_id, label="--dataset-id (run.dataset_id)")
 
 
 def _validate_signed_frequency_reference(configuration, resource_root, bcftools):
     module = configuration.modules.imputation
+    af = module.allele_frequency
     harmonisation = configuration.modules.harmonisation
     qc = configuration.modules.qc_summary
     population = module.population.value
@@ -146,18 +170,38 @@ def _validate_signed_frequency_reference(configuration, resource_root, bcftools)
             "Use the computed study-donor AF for the harmonisation handoff."
         )
     build = module.genome_build.value
-    paths = {}
-    for chromosome in configuration.modules.formatting.chromosomes:
-        relative = harmonisation.resource_layout.comparison_af.format(
-            build=build, source=comparison.source, chromosome=chromosome,
-        )
-        paths[chromosome] = contained_resource_path(
-            resource_root, relative, label="comparison AF VCF", root_label="PostGWAS resource directory",
-        )
+    chromosomes = configuration.modules.formatting.chromosomes
     vcf_config = harmonisation.vcf_processing.model_dump()
-    vcf_config["external_frequency_columns"] = [f"INFO/{comparison.column}"]
+    if af.reference_vcf is None:
+        column, source = comparison.column, comparison.source
+        paths = {
+            chromosome: contained_resource_path(
+                resource_root, harmonisation.resource_layout.comparison_af.format(
+                    build=build, source=source, chromosome=chromosome,
+                ),
+                label="comparison AF VCF", root_label="PostGWAS resource directory",
+            )
+            for chromosome in chromosomes
+        }
+    else:
+        label = "--imputation-af-reference (modules.imputation.allele_frequency.reference_vcf)"
+        if not af.reference_vcf.name.endswith(".vcf.gz"):
+            raise ValueError(f"Invalid argument {label}: provide a bgzip-compressed, indexed .vcf.gz file.")
+        path = require_nonempty_file(af.reference_vcf, label)
+        column, source = af.reference_info_tag, path.name
+        named_populations = {item.value for item in type(module.population)}
+        if column in named_populations and column != population:
+            raise ValueError(
+                f"Invalid argument --imputation-af-info-tag: INFO/{column} "
+                f"does not match the selected --population {population}."
+            )
+        paths = dict.fromkeys(chromosomes, path)
+    vcf_config["external_frequency_columns"] = [f"INFO/{column}"]
+    resource_maps = {
+        chromosome: {"default_comparison_af_file": str(path)} for chromosome, path in paths.items()
+    }
     validation = validate_harmonisation_resource_maps(
-        {chromosome: {"default_comparison_af_file": str(path)} for chromosome, path in paths.items()},
+        resource_maps,
         grch_version=build, bcftools=bcftools, vcf_config=vcf_config,
         default_eaf_colmap={}, external_eaf_colmap={}, external_info_colmap={},
         policies=load_policies(harmonisation.policies), require_default_eaf=False,
@@ -166,13 +210,29 @@ def _validate_signed_frequency_reference(configuration, resource_root, bcftools)
     )
     if set(validation["chromosomes"]) != set(paths):
         raise ValueError("Signed-LD AF requires a validated comparison reference for every selected chromosome.")
+    identities = preflight_resource_identities(validation)
+    if af.reference_vcf is not None:
+        build_key = vcf_config["genome_build_header"].removeprefix("##").split("=", 1)[0]
+        header = read_vcf_header(path, bcftools, error_type=ValueError)
+        declared_build = declared_vcf_metadata_values(header, [build_key]).get(build_key)
+        if declared_build is not None and declared_build != build:
+            raise ValueError(f"Invalid argument {label}: the VCF declares {declared_build}, expected {build}.")
+        dependencies = resource_preflight_file_paths(resource_maps, include_alternate_indexes=True)
+        validated_paths = {identity.path for identity in identities}
+        identities += capture_preflight_file_identities(
+            (dependency for dependency in dependencies if dependency.resolve() not in validated_paths),
+            label="Imputation AF reference index",
+        )
     reference = SignedFrequencyReference(
-        paths=paths, column=comparison.column, maximum_difference=qc.rules.maximum_af_difference,
-        bcftools=bcftools, source=comparison.source, genome_build=build,
+        paths=paths, column=column, population=population,
+        maximum_difference=af.resolve_maximum_difference(
+            qc.rules.maximum_af_difference,
+        ),
+        bcftools=bcftools, source=source, genome_build=build,
         handoff_file=module.allele_frequency.signed_ld_handoff_file,
         handoff_af_column=module.allele_frequency.signed_ld_handoff_af_column,
     )
-    return reference, preflight_resource_identities(validation)
+    return reference, identities
 
 
 def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
@@ -231,6 +291,10 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
         ),
         signed_frequency_reference=signed_reference,
         support_files=tuple(support_files),
+        explicit_af_inputs=(
+            tuple(identity.path for identity in signed_identities)
+            if module.allele_frequency.reference_vcf is not None else ()
+        ),
     )
 
 
@@ -260,6 +324,7 @@ def preflight_imputation_pipeline(
         "imputation",
         preflight_evidence,
         resources=resources,
+        checkpoint_inputs=resources.explicit_af_inputs,
         deferred_checks=(
             "Validate the formatter-created per-chromosome PRED-LD tables.",
             "Validate imputed outputs and their exact input-dependent "
@@ -414,7 +479,7 @@ def run_sumstat_imputation_direct(
         "Consolidate PRED-LD chromosome results",
         "PRED-LD results ready for re-harmonisation",
     ):
-        _, _, sample_sheet_path = process_pred_ld_results_all_parallel(
+        combined, correlations, sample_sheet_path = process_pred_ld_results_all_parallel(
             folder_path=str(output_directory),
             output_path=str(output_directory),
             output_prefix=dataset_id,
@@ -425,6 +490,8 @@ def run_sumstat_imputation_direct(
             af_method=module.allele_frequency.method,
             sample_count_method=module.sample_counts.method,
             info_score_method=module.info_score.method,
+            palindromic_action=module.palindromic_action,
+            palindromic_maf_cutoff=module.palindromic_maf_cutoff,
         )
 
     harmonised_output = (
@@ -460,6 +527,41 @@ def run_sumstat_imputation_direct(
             "Post-imputation harmonisation did not return results for dataset %r"
             % imputed_dataset_id
         )
+    with Path(sample_sheet_path).open(encoding="utf-8", newline="") as stream:
+        sample = next(csv.DictReader(stream))
+    files = pred_ld_report_sources(output_directory, dataset_id)
+    files["Re-harmonisation handoff"] = Path(sample["input_file"])
+    files["Generated sample sheet"] = Path(sample_sheet_path)
+    signed_reference = resources.signed_frequency_reference
+    if module.allele_frequency.reference_vcf is not None:
+        files["Imputation AF reference VCF"] = next(iter(signed_reference.paths.values()))
+    with elapsed_progress("Prepare imputation run report", "Imputation HTML and CSV reports ready"):
+        reports = write_imputation_run_report(
+            output_directory=output_directory,
+            basename=module.report_basename,
+            dataset_id=dataset_id,
+            input_build=module.genome_build.value,
+            target_builds=configuration.modules.harmonisation.vcf_processing.target_builds,
+            combined=combined,
+            correlations=correlations,
+            outputs=outputs,
+            files=files,
+            case_control=sample["trait_type"] == "case_control",
+            settings={
+                "Engine": module.engine, "Reference mode": pred_ld.mode,
+                "LD reference": str(resources.reference_directory),
+                "AF reference": signed_reference.source,
+                "AF INFO tag": signed_reference.column,
+                "Population": signed_reference.population,
+                "Maximum AF difference": signed_reference.maximum_difference,
+                "Minimum LD r²": pred_ld.minimum_r2, "Minimum reference MAF": pred_ld.minimum_maf,
+                "AF method": module.allele_frequency.method,
+                "Sample count method": module.sample_counts.method,
+                "INFO method": module.info_score.method,
+                "Correlation method": pred_ld.correlation_method,
+            },
+        )
+    outputs.update(reports)
     if ctx is not None:
         ctx["imputation"] = outputs
     return outputs

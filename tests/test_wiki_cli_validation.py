@@ -458,6 +458,62 @@ def test_filtering_upper_bound_help_describes_pass_conditions(validator, modules
     assert "Variants pass when study minor allele frequency is at or below this maximum" in normalized
 
 
+@pytest.mark.parametrize("command", [("pipeline", "--modules", "imputation"), ("imputation",)])
+def test_imputation_help_examples_parse_and_resolve_frequency_reference(
+    validator, command, tmp_path, monkeypatch,
+):
+    import gzip
+    import sys
+
+    from postgwas.modules.imputation.cli import build_parser
+    from postgwas.modules.imputation.service import resolve_imputation_configuration
+    from postgwas.pipeline import cli as pipeline_cli
+
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", *command, "--help"],
+    )
+    is_pipeline = command[0] == "pipeline"
+    heading = "Workflow examples" if is_pipeline else "Examples"
+    recipes = [
+        shlex.split(recipe)[2:]
+        for recipe in validator["_logical_commands"](help_text.split(f"\n{heading}\n", 1)[1])
+        if recipe.startswith(f"postgwas {command[0]} ")
+    ]
+    assert len(recipes) == 2
+    monkeypatch.chdir(tmp_path)
+    for directory in ("reference/pred_ld", "reference/gwas2vcf", "formatted/pred_ld"):
+        (tmp_path / directory).mkdir(parents=True)
+    with gzip.open(tmp_path / "study_GRCh38.vcf.gz", "wt") as study:
+        study.write("##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
+
+    parsed = []
+    monkeypatch.setattr(
+        pipeline_cli, "_prepare_and_execute_pipeline",
+        lambda args, plan, configuration: parsed.append(args),
+    )
+    for arguments in recipes:
+        if is_pipeline:
+            assert "--vcf" in arguments
+            assert "--pred-ld-input-directory" not in arguments
+            monkeypatch.setattr(sys, "argv", ["postgwas pipeline", *arguments])
+            pipeline_cli.main()
+        else:
+            parsed.append(build_parser().parse_args(arguments))
+
+    configured, custom = (
+        resolve_imputation_configuration(args).modules.imputation for args in parsed
+    )
+    assert configured.allele_frequency.reference_vcf is None
+    assert configured.allele_frequency.reference_info_tag is None
+    assert custom.allele_frequency.reference_vcf == Path("reference/GRCh38_EUR.vcf.gz")
+    assert custom.allele_frequency.reference_info_tag == "EUR"
+    assert custom.allele_frequency.maximum_difference == 0.10
+    assert (custom.allele_frequency.method, custom.sample_counts.method, custom.info_score.method) == (
+        "median", "median", "median",
+    )
+    assert (custom.palindromic_action, custom.palindromic_maf_cutoff) == ("exclude", 0.40)
+
+
 def test_filtering_help_shows_configured_bounds_in_a_combined_plan(validator, tmp_path):
     import sys
 

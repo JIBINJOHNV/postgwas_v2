@@ -93,24 +93,56 @@ def get_imputation_genome_build_parser(add_help=False):
 # =========================================================
 # MAIN CLI (DIRECT-ONLY, NO PIPELINE)
 # =========================================================
+def _imputation_examples(command, entry_arguments):
+    shared = (
+        *entry_arguments,
+        "--imputation-ld-reference reference/pred_ld",
+        "--resource-directory reference/gwas2vcf",
+        "--genome-build GRCh38",
+        "--population EUR",
+        "--dataset-id STUDY",
+    )
+    return (
+        (
+            "Impute using the configured comparison reference:",
+            command,
+            (*shared, "--output-directory results/imputation"),
+        ),
+        (
+            "Impute using a custom frequency reference and explicit handoff settings:",
+            command,
+            (
+                *shared,
+                "--imputation-af-reference reference/GRCh38_EUR.vcf.gz",
+                "--imputation-af-info-tag EUR",
+                "--imputation-maximum-af-difference 0.10",
+                "--imputation-af-method median",
+                "--imputation-sample-count-method median",
+                "--imputation-info-score-method median",
+                "--imputation-palindromic-action exclude",
+                "--imputation-palindromic-maf-cutoff 0.40",
+                "--output-directory results/imputation_custom_reference",
+            ),
+        ),
+    )
+
+
+def get_imputation_pipeline_examples():
+    return _imputation_examples(
+        "postgwas pipeline",
+        ("--modules imputation", "--vcf study_GRCh38.vcf.gz"),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="postgwas imputation",
         usage="postgwas imputation --pred-ld-input-directory PATH [options]",
         description="Impute missing summary statistics with the configured PRED-LD workflow.",
         epilog=format_cli_examples(
-            (
-                "Run PRED-LD imputation from formatter output:",
+            *_imputation_examples(
                 "postgwas imputation",
-                (
-                    "--pred-ld-input-directory formatted/pred_ld",
-                    "--imputation-ld-reference reference/pred_ld",
-                    "--resource-directory resources",
-                    "--genome-build GRCh37",
-                    "--population EUR",
-                    "--dataset-id STUDY",
-                    "--output-directory results",
-                ),
+                ("--pred-ld-input-directory formatted/pred_ld",),
             ),
             (
                 "Export the imputation pipeline configuration:",
@@ -186,5 +218,6 @@ __all__ = [
     "build_parser",
     "get_imputation_direct_inputs_parser",
     "get_imputation_genome_build_parser",
+    "get_imputation_pipeline_examples",
     "main",
 ]

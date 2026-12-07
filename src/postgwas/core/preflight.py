@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from postgwas.core.input_validation import (
@@ -22,6 +23,7 @@ class PipelinePreflightEvidence:
     input_vcf: Mapping[str, Any]
     resources: Any = field(default_factory=dict)
     deferred_checks: tuple[str, ...] = ()
+    checkpoint_inputs: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,7 @@ def pipeline_preflight_evidence(
     *,
     resources: Any = None,
     deferred_checks: tuple[str, ...] = (),
+    checkpoint_inputs: tuple[Path, ...] = (),
 ) -> PipelinePreflightEvidence:
     """Build the uniform result returned by every module preflight callable."""
     name = str(module).strip()
@@ -107,6 +110,7 @@ def pipeline_preflight_evidence(
         input_vcf=require_pipeline_input_vcf(preflight_evidence),
         resources={} if resources is None else resources,
         deferred_checks=tuple(str(check) for check in deferred_checks),
+        checkpoint_inputs=checkpoint_inputs,
     )
 
 

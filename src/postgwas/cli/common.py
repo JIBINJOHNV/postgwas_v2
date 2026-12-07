@@ -1618,10 +1618,14 @@ def get_flames_common_parser(add_help=False):
 
 def get_common_imputation_parser(add_help: bool = False) -> argparse.ArgumentParser:
     from postgwas.config import load_configuration
-    from postgwas.config.models.modules.imputation import ImputationSummaryMethod
-    from postgwas.core.ui import help_with_default
+    from postgwas.config.models.modules.imputation import (
+        ImputationPalindromicAction,
+        ImputationSummaryMethod,
+    )
+    from postgwas.core.ui import help_with_conditional_requirement, help_with_default
 
-    module = load_configuration().modules.imputation
+    modules = load_configuration().modules
+    module = modules.imputation
     pred_ld = module.engines.pred_ld
     parser = argparse.ArgumentParser(add_help=add_help)
     grp = parser.add_argument_group(
@@ -1645,6 +1649,68 @@ def get_common_imputation_parser(add_help: bool = False) -> argparse.ArgumentPar
             default=argparse.SUPPRESS,
             help=help_with_default(description, default),
         )
+
+    grp.add_argument(
+        "--imputation-af-reference",
+        metavar="VCF",
+        default=argparse.SUPPRESS,
+        help=(
+            "Check estimated effect allele frequencies before re-harmonisation "
+            "using a bgzip-compressed .vcf.gz with a .tbi or .csi index. "
+            "The VCF INFO field must contain allele-specific frequencies for "
+            "the selected build and population. By default, use the configured "
+            "comparison reference VCFs."
+        ),
+    )
+    grp.add_argument(
+        "--imputation-af-info-tag",
+        metavar="TAG",
+        default=argparse.SUPPRESS,
+        help=help_with_conditional_requirement(
+            "Name of the VCF INFO tag containing one reference frequency per "
+            "alternate allele (Number=A, Type=Float). For example, enter EUR "
+            "to read INFO/EUR. Enter AF if INFO/AF describes the selected population.",
+            "when --imputation-af-reference is supplied",
+        ),
+    )
+
+    grp.add_argument(
+        "--imputation-maximum-af-difference",
+        metavar="VALUE",
+        type=float,
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Remove an imputed variant before re-harmonisation if the absolute "
+            "difference between its estimated effect allele frequency and the "
+            "reference frequency for the same allele exceeds this value. "
+            "Allowed range: 0 to 1.",
+            module.allele_frequency.resolve_maximum_difference(
+                modules.qc_summary.rules.maximum_af_difference,
+            ),
+        ),
+    )
+
+    grp.add_argument(
+        "--imputation-palindromic-action",
+        metavar="ACTION",
+        choices=get_args(ImputationPalindromicAction),
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Harmonise palindromic variants or exclude those above the MAF cutoff",
+            module.palindromic_action,
+        ),
+    )
+    grp.add_argument(
+        "--imputation-palindromic-maf-cutoff",
+        metavar="MAF",
+        type=float,
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Exclude palindromic variants with MAF above this cutoff when the "
+            "action is exclude. Allowed range: 0 < MAF ≤ 0.50.",
+            module.palindromic_maf_cutoff,
+        ),
+    )
 
     grp.add_argument(
         "--imputation-engine",

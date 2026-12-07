@@ -111,6 +111,9 @@ def _pipeline_checkpoint(
         excluded_paths=(output_root,),
         excluded_roots=(stage_root, checkpoint_root),
     )
+    preflight = context.validation(module_name)
+    for path in getattr(preflight, "checkpoint_inputs", ()):
+        tracked_inputs[str(path)] = path
     return (
         ExecutionCheckpoint(
             manifest_path=manifest,
