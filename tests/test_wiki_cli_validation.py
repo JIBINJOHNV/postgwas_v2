@@ -414,6 +414,36 @@ def test_qc_is_available_only_as_a_pipeline_target():
     assert REGISTRY.require_pipeline_enabled("qc_summary").runner
 
 
+@pytest.mark.parametrize("width", [80, 120])
+def test_top_level_help_lists_all_public_commands_and_pipeline_targets(monkeypatch, width):
+    from io import StringIO
+
+    from rich.console import Console
+
+    from postgwas import __main__ as cli
+    from postgwas.pipeline.registry import REGISTRY
+
+    stream = StringIO()
+    monkeypatch.setattr(cli, "console", Console(file=stream, width=width))
+    cli.print_global_help()
+
+    help_text = stream.getvalue()
+    available_modules = help_text.split("Shared Screen Options", 1)[0]
+    rows = {
+        (cells[1].strip(), cells[2].strip())
+        for line in available_modules.splitlines()
+        if (cells := line.split("│"))[0] == "" and len(cells) == 5
+    }
+    assert "Available Modules" in available_modules
+    assert ("—", "qc_summary") in rows
+    assert {direct for direct, _ in rows} - {"", "—"} == set(REGISTRY.commands())
+    assert {target for _, target in rows} - {"", "—"} == {
+        name for name in REGISTRY.names()
+        if (spec := REGISTRY.get(name)).pipeline_enabled and spec.runner
+    }
+    assert "--modules qc_summary --help" in help_text
+
+
 @pytest.mark.parametrize("modules", [("sumstat_filter",), ("sumstat_filter", "qc_summary")])
 def test_filtering_upper_bound_help_describes_pass_conditions(validator, modules):
     import sys

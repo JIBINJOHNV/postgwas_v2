@@ -40,11 +40,24 @@ def print_global_help(prog: str = "postgwas") -> None:
     console.print(Panel(header, expand=False))
 
     table = Table(title="Available Modules", title_style="bold magenta", padding=(0, 1))
-    table.add_column("Command", style="cyan", no_wrap=True)
+    table.add_column("Direct command", style="cyan", no_wrap=True)
+    table.add_column("Pipeline target", style="cyan", no_wrap=True)
     table.add_column("Description", style="green")
-    for command, spec in sorted(REGISTRY.commands().items()):
-        table.add_row(command, spec.description)
+    direct_commands = {
+        spec.name: command for command, spec in REGISTRY.commands().items()
+    }
+    pipeline_targets = {
+        name for name in REGISTRY.names()
+        if (spec := REGISTRY.get(name)).pipeline_enabled and spec.runner
+    }
+    for name in sorted(direct_commands.keys() | pipeline_targets, key=lambda name: direct_commands.get(name, name)):
+        table.add_row(
+            direct_commands.get(name, "—"),
+            name if name in pipeline_targets else "—",
+            REGISTRY.get(name).description,
+        )
     console.print(table)
+    console.print("[dim]Run a pipeline target with postgwas pipeline --modules TARGET.[/dim]")
 
     shared_actions = get_compute_parser()._actions
     for title, destinations in (
@@ -85,6 +98,11 @@ def print_global_help(prog: str = "postgwas") -> None:
                 "Choose and inspect a multi-module workflow:",
                 "postgwas pipeline",
                 ("--help",),
+            ),
+            (
+                "Show GWAS-VCF quality-control options:",
+                "postgwas pipeline",
+                ("--modules qc_summary --help",),
             ),
             (
                 "Export a complete fine-mapping pipeline configuration:",
