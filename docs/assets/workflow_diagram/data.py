@@ -113,7 +113,13 @@ BOXES = [
          tools_label=""),
 
     # --- Row of 4: pathway enrichment / gene prioritisation / magmacovar / fine-mapping ---
-    dict(id="pathway_enrichment", x=2, y=32, w=38, h=18, style=GRAY,
+    # pathway_enrichment carries far more content (9 tool links) than its
+    # row neighbours, so it's wider -- taking the extra width from
+    # gene_prioritisation, its immediate neighbour, which only needs room
+    # for two tool links. All four share the same height (16) again, so
+    # the row stays one consistent band rather than pathway_enrichment
+    # sticking up taller than the rest of the row.
+    dict(id="pathway_enrichment", x=2, y=32, w=50, h=16, style=GRAY,
          title="Pathway enrichment",
          href=wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does"),
          desc=["Selected human gene symbols.", "Standalone follow-up."],
@@ -127,7 +133,7 @@ BOXES = [
                 ("ToppGene", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
                 ("STRINGdb", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does"))],
          tools_label=""),
-    dict(id="gene_prioritisation", x=42, y=32, w=38, h=16, style=WHITE,
+    dict(id="gene_prioritisation", x=54, y=32, w=26, h=16, style=WHITE,
          title="Gene prioritisation",
          href=wiki("docs/wiki/modules/pops.md"),
          desc=[],
