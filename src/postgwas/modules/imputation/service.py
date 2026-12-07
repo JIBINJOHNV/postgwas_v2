@@ -22,6 +22,7 @@ from postgwas.core.required_arguments import (
     require_resolved_arguments,
 )
 from postgwas.core.reference_resources import contained_resource_path
+from postgwas.core.ui.progress import elapsed_progress
 from postgwas.core.validation_reporting import register_file_validation_bundle
 from postgwas.modules.formatting.reference_identifiers import configure_required_variant_identifier_type
 from postgwas.modules.harmonisation.cli import (
@@ -407,18 +408,22 @@ def run_sumstat_imputation_direct(
         preferred_chromosome_order=pred_ld.preferred_chromosome_order,
     )
     imputed_dataset_id = dataset_id + pred_ld.imputed_dataset_suffix
-    _, _, sample_sheet_path = process_pred_ld_results_all_parallel(
-        folder_path=str(output_directory),
-        output_path=str(output_directory),
-        output_prefix=dataset_id,
-        harmonised_dataset_id=imputed_dataset_id,
-        corr_method=pred_ld.correlation_method,
-        threads=configuration.execution.threads,
-        signed_frequency_reference=resources.signed_frequency_reference,
-        af_method=module.allele_frequency.method,
-        sample_count_method=module.sample_counts.method,
-        info_score_method=module.info_score.method,
-    )
+    with elapsed_progress(
+        "Consolidate PRED-LD chromosome results",
+        "PRED-LD results ready for re-harmonisation",
+    ):
+        _, _, sample_sheet_path = process_pred_ld_results_all_parallel(
+            folder_path=str(output_directory),
+            output_path=str(output_directory),
+            output_prefix=dataset_id,
+            harmonised_dataset_id=imputed_dataset_id,
+            corr_method=pred_ld.correlation_method,
+            threads=configuration.execution.threads,
+            signed_frequency_reference=resources.signed_frequency_reference,
+            af_method=module.allele_frequency.method,
+            sample_count_method=module.sample_counts.method,
+            info_score_method=module.info_score.method,
+        )
 
     harmonised_output = (
         output_directory.parent / module.post_harmonisation_directory

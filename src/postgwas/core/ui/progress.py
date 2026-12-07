@@ -548,8 +548,12 @@ class MeasuredProgress(StageProgress):
     render 100%, after the caller has validated the command and its output.
     """
 
-    def __init__(self, label: str, *, enabled: bool, console: Console | None = None):
+    def __init__(
+        self, label: str, *, enabled: bool, console: Console | None = None,
+        live_milestones: bool = True,
+    ):
         super().__init__(label, enabled=enabled, console=console)
+        self._live_milestones = bool(live_milestones)
         self._title = ""
         self._completed = 0
         self._total: int | None = None
@@ -684,14 +688,13 @@ class MeasuredProgress(StageProgress):
             return
         self._last_summary_percentage = percentage
         elapsed = time.monotonic() - (self._step_started or time.monotonic())
-        self._emit(screen_line("analysis", "Progress %s/%s · %s · %d%% · %s", indent=6)
-            % (
-                f"{displayed:,}",
-                f"{total:,}",
-                self._title,
-                percentage,
-                self._duration(elapsed),
-            ))
+        milestone = screen_line("analysis", "Progress %s/%s · %s · %d%% · %s", indent=6) % (
+            f"{displayed:,}", f"{total:,}", self._title, percentage, self._duration(elapsed),
+        )
+        if self._live_milestones:
+            self._emit(milestone)
+        else:
+            self._emit_started(style_screen_block(milestone))
 
     def set_phase(self, title: str) -> None:
         """Change an observed phase without pretending that work was measured."""

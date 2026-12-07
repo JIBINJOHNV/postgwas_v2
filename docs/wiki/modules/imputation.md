@@ -211,6 +211,11 @@ audit records the inferred convention and the number of rows inspected.
 
 ## Processing steps
 
+The chromosome progress counter advances after PRED-LD exits successfully
+and both chromosome output files are present and nonempty. Result
+consolidation and re-harmonisation then report their own progress. The
+pipeline step completes after the final VCF passes validation.
+
 ### TOP-LD pair validation
 
 After PRED-LD attaches annotations by position, PostGWAS compares each

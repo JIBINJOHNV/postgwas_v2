@@ -23,6 +23,7 @@ from scipy.stats import norm, spearmanr
 from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.core.paths import configured_output_path
 from postgwas.core.reference_resources import require_file_inventory, validate_table_header
+from postgwas.core.ui import MeasuredProgress
 from postgwas.modules.imputation.allele_frequency import (
     SignedFrequencyReference,
     add_reference_frequency_qc,
@@ -234,7 +235,7 @@ def run_pred_ld_parallel(
     - Standard output is silenced.
     - Logs are saved to {output_prefix}_chr{ID}_predld.log.
     - Global info saved to {output_prefix}_master.log.
-    - Screen output: Only a final summary of failed chromosomes.
+    - Screen output: Counts of chromosomes with both required output files.
     """
 
     # -------------------------------------------------------------------------
@@ -328,7 +329,6 @@ def run_pred_ld_parallel(
                         write_log(log_file, f"🚀 Started chr{chr_id}: free RAM {free_gb:.1f} GB (threshold {threshold:.1f} GB)")
                     else:
                         write_log(log_file, f"🚀 Started chr{chr_id}: RAM unknown.")
-                    print(f"            🚀 Started imputation for chr{chr_id} using PRED-LD")
                     return
 
                 if ram_known and not free_ok:
@@ -363,8 +363,8 @@ def run_pred_ld_parallel(
         if not chr_input.is_file() or chr_input.stat().st_size <= 0:
             msg = f"PRED-LD input missing or empty for chr{chr_id}: {chr_input}"
             write_log(log_file, f"⚠️ SKIPPED: {msg}")
-            # REMOVED: print(f"⚠️ chr{chr_id} skipped...")
-            failed.append((chr_id, msg))
+            with lock:
+                failed.append((chr_id, msg))
             return
 
         wait_until_allowed(chr_id, log_file)
@@ -389,8 +389,8 @@ def run_pred_ld_parallel(
             if proc.returncode != 0:
                 reason = f"     PRED-LD failed for chr{chr_id} (exit={proc.returncode}).        See log: {log_file}"
                 write_log(log_file, f"❌ {reason}")
-                # REMOVED: print(f"❌ {reason}")
-                failed.append((chr_id, reason))
+                with lock:
+                    failed.append((chr_id, reason))
                 return
 
             expected_outputs = (
@@ -411,105 +411,147 @@ def run_pred_ld_parallel(
                     )
                 )
                 write_log(log_file, f"❌ {reason}")
-                # REMOVED: print(f"❌ {reason}")
-                failed.append((chr_id, reason))
+                with lock:
+                    failed.append((chr_id, reason))
                 return
 
             write_log(log_file, f"✅ chr{chr_id} finished successfully.")
-            succeeded.append(chr_id)
+            with lock:
+                succeeded.append(chr_id)
 
         except Exception as e:
             reason = f"Exception processing chr{chr_id}: {str(e)}"
             write_log(log_file, f"❌ {reason}")
-            # REMOVED: print(f"❌ {reason}")
-            failed.append((chr_id, reason))
+            with lock:
+                failed.append((chr_id, reason))
         finally:
             release_chr(chr_id)
 
     # -------------------------------------------------------------------------
     # 5. Launch workers
     # -------------------------------------------------------------------------
-    t0 = time.time()
-    threads_list: List[threading.Thread] = []
+    if not chr_order:
+        raise RuntimeError("PRED-LD has no configured chromosomes to process.")
 
-    for chr_id in chr_order:
-        t = threading.Thread(target=worker, args=(chr_id,), daemon=True)
-        threads_list.append(t)
-
-    active: List[threading.Thread] = []
-    for t in threads_list:
-        while True:
-            active = [thr for thr in active if thr.is_alive()]
-            if len(active) < max_workers:
-                t.start()
-                active.append(t)
-                break
-            time.sleep(worker_poll_seconds)
-
-    for t in threads_list:
-        t.join()
-
-    elapsed_min = (time.time() - t0) / 60.0
-    merged_log = output_folder / f"{output_prefix}_predld_combined.log"
-    failed_ids = sorted(
-        (str(chromosome) for chromosome, _reason in failed),
-        key=lambda value: (
-            (0, int(value)) if value.isdigit() else (1, value)
-        ),
+    progress = MeasuredProgress(
+        "PRED-LD chromosome progress", enabled=True, live_milestones=False,
     )
-    write_log(
-        master_log_file,
-        "PRED-LD chromosome execution finished in %.2f minutes: "
-        "successful=%d failed=%d"
-        % (elapsed_min, len(succeeded), len(failed)),
-    )
-    if failed:
-        write_log(master_log_file, "Failed or missing chromosomes:")
-        for chr_id, reason in sorted(
-            failed,
-            key=lambda item: (
-                (0, int(str(item[0])))
-                if str(item[0]).isdigit()
-                else (1, str(item[0]))
+    last_report = (0, (), 0)
+
+    def refresh_progress():
+        nonlocal last_report
+        # Only the scheduler thread updates the shared terminal progress.
+        with lock:
+            completed = len(succeeded)
+            running = tuple(
+                chromosome for chromosome in chr_order
+                if chromosome in running_chroms and chromosome not in succeeded
+            )
+            failures = len(failed)
+        state = (completed, running, failures)
+        if state == last_report or completed == len(chr_order):
+            return
+        last_report = state
+        title = (
+            "Running PRED-LD on " + ", ".join(f"chr{chromosome}" for chromosome in running)
+            if running else "Waiting for chromosome workers"
+        )
+        if failures:
+            title += f" · {failures} failed"
+        progress.update(completed, title=title)
+
+    progress.start("Waiting for chromosome workers", total=len(chr_order))
+    failure_title = "PRED-LD chromosome processing incomplete"
+    try:
+        t0 = time.time()
+        threads_list: List[threading.Thread] = []
+
+        for chr_id in chr_order:
+            t = threading.Thread(target=worker, args=(chr_id,), daemon=True)
+            threads_list.append(t)
+
+        active: List[threading.Thread] = []
+        for t in threads_list:
+            while True:
+                active = [thr for thr in active if thr.is_alive()]
+                refresh_progress()
+                if len(active) < max_workers:
+                    t.start()
+                    active.append(t)
+                    break
+                time.sleep(worker_poll_seconds)
+
+        for t in threads_list:
+            while t.is_alive():
+                t.join(timeout=worker_poll_seconds)
+                refresh_progress()
+        refresh_progress()
+
+        reported = {*succeeded, *(chromosome for chromosome, _reason in failed)}
+        failed.extend(
+            (chromosome, "Worker exited without reporting chromosome output validation.")
+            for chromosome in chr_order if chromosome not in reported
+        )
+
+        elapsed_min = (time.time() - t0) / 60.0
+        merged_log = output_folder / f"{output_prefix}_predld_combined.log"
+        failed_ids = sorted(
+            (str(chromosome) for chromosome, _reason in failed),
+            key=lambda value: (
+                (0, int(value)) if value.isdigit() else (1, value)
             ),
-        ):
-            write_log(master_log_file, f"   chr{chr_id}: {reason}")
-    write_log(master_log_file, f"Merging chromosome logs into {merged_log}")
-
-    # -------------------------------------------------------------------------
-    # 6. Merge Logs
-    # -------------------------------------------------------------------------
-    with merged_log.open("w") as fout:
-        if master_log_file.exists():
-            with master_log_file.open() as f:
-                fout.write(f.read())
-                fout.write("\n" + "="*80 + "\n")
-
-        for lf in sorted(output_folder.glob(f"{output_prefix}_chr*_predld.log")):
-            with lf.open() as f:
-                fout.write(f"\nLOG: {lf.name}\n")
-                fout.write(f.read())
-
-    if failed:
-        print(f"\n          ❌ PRED-LD Failed for chromosomes: {', '.join(failed_ids)}")
-        print(f"            See detailed logs in: {merged_log}\n")
-        raise RuntimeError(
-            "PRED-LD did not complete every configured chromosome; failed or "
-            "missing chromosomes: %s. See %s"
-            % (", ".join(failed_ids), merged_log)
         )
-    else:
-        print(
-            "\n          ✅ PRED-LD completed all %d configured chromosomes.\n"
-            % len(succeeded)
+        write_log(
+            master_log_file,
+            "PRED-LD chromosome execution finished in %.2f minutes: "
+            "successful=%d failed=%d"
+            % (elapsed_min, len(succeeded), len(failed)),
         )
+        if failed:
+            write_log(master_log_file, "Failed or missing chromosomes:")
+            for chr_id, reason in sorted(
+                failed,
+                key=lambda item: (
+                    (0, int(str(item[0])))
+                    if str(item[0]).isdigit()
+                    else (1, str(item[0]))
+                ),
+            ):
+                write_log(master_log_file, f"   chr{chr_id}: {reason}")
+        write_log(master_log_file, f"Merging chromosome logs into {merged_log}")
 
-    if not succeeded:
-        raise RuntimeError(
-            "PRED-LD produced no successful chromosome result. See %s"
-            % merged_log
+        # -------------------------------------------------------------------------
+        # 6. Merge Logs
+        # -------------------------------------------------------------------------
+        with merged_log.open("w") as fout:
+            if master_log_file.exists():
+                with master_log_file.open() as f:
+                    fout.write(f.read())
+                    fout.write("\n" + "="*80 + "\n")
+
+            for lf in sorted(output_folder.glob(f"{output_prefix}_chr*_predld.log")):
+                with lf.open() as f:
+                    fout.write(f"\nLOG: {lf.name}\n")
+                    fout.write(f.read())
+
+        if failed:
+            failure_title = "PRED-LD chromosomes incomplete: " + ", ".join(
+                f"chr{value}" for value in failed_ids
+            )
+            raise RuntimeError(
+                "PRED-LD did not complete every configured chromosome; failed or "
+                "missing chromosomes: %s. See %s"
+                % (", ".join(failed_ids), merged_log)
+            )
+        progress.complete(
+            len(succeeded), total=len(chr_order), title="PRED-LD chromosome output files checked",
         )
-    return True
+        return True
+    except BaseException:
+        progress.fail(title=failure_title)
+        raise
+    finally:
+        progress.close()
 
 
 def process_pred_ld_results_all_parallel(
