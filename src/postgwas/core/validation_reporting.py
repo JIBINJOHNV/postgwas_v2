@@ -111,6 +111,11 @@ def _value_text(value, limit):
     return shown if len(items) <= limit else "%s (+%d more; see audit)" % (shown, len(items) - limit)
 
 
+_CONTIG_METRICS = {
+    "contigs", "chromosomes", "vcf_contigs_with_variants", "vcf_header_contigs",
+}
+
+
 def _contig_text(values, limit):
     """Compress consecutive labels for display without chromosome aliases or inference."""
     if not isinstance(values, (list, tuple)):
@@ -219,7 +224,7 @@ def _file_fields(group, settings, *, duplicate_name=False, file_number=None, upd
                   if key in record.metrics and record.metrics[key] is not None]
         if not values:
             continue
-        render = _contig_text if key in {"contigs", "chromosomes"} else _value_text
+        render = _contig_text if key in _CONTIG_METRICS else _value_text
         for value in values:
             label = settings.metric_labels[_display_metric_key(key, value, records, settings)]
             text = render(value, settings.max_list_items)
@@ -270,7 +275,7 @@ def _validation_bundle_fields(bundle, settings, file_numbers):
     )
     fields = [screen_line("success", "%s — %s" % (role, state), indent=6)]
     for kind, key, value, path_value in bundle.fields:
-        render = _contig_text if key in {"contigs", "chromosomes"} else _value_text
+        render = _contig_text if key in _CONTIG_METRICS else _value_text
         fields.append(screen_field(
             kind,
             settings.metric_labels[key],

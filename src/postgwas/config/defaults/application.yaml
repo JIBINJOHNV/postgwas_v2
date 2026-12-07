@@ -74,7 +74,7 @@ logging:
       VCF sample columns: sample_count
       VCF sample: sample
       Sample: sample
-      Declared contigs: contigs
+      Declared contigs: [vcf_header_contigs, contigs]
       Reference contigs: contigs
       LD blocks: rows
       Reference genes: genes
@@ -88,7 +88,7 @@ logging:
       BIM identifier type: identifier_type
       genome_build: declared_genome_build
       total_variants: [variants_from_index, total_variants]
-      declared_contigs: contigs
+      declared_contigs: [vcf_header_contigs, contigs]
       sample_columns: sample_count
     # Display labels only: raw metric keys and every check remain in the audit.
     metric_labels:
@@ -104,6 +104,9 @@ logging:
       sample: VCF sample ID
       samples: Samples
       contigs: Contigs
+      vcf_chromosome_count: Chromosome count (index)
+      vcf_contigs_with_variants: Chromosomes with variants
+      vcf_header_contigs: Contigs declared in VCF header
       chromosomes: Chromosomes
       chromosome: Chromosome
       excluded_chromosomes: Explicitly excluded chromosomes

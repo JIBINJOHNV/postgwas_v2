@@ -974,7 +974,7 @@ def filter_gwas_vcf_bcftools(
             record_file_validation(
                 input_vcf, "Filtering input VCF",
                 checks=("configured header contract", "non-colliding filter identifiers", "numeric field domains and cardinality", "record count"),
-                metrics={"declared_genome_build": genome_build, "contigs": list(contigs),
+                metrics={"declared_genome_build": genome_build, "vcf_header_contigs": list(contigs),
                          "total_variants": pre_variants, "required_fields": required_field_checks},
             )
         except BaseException as exc:

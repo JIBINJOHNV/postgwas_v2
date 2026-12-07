@@ -200,6 +200,11 @@ postgwas pipeline \
 
 ## Outputs
 
+In the file-validation report, **Chromosomes with variants** lists
+chromosomes with retained records. **Contigs declared in VCF header** lists
+the header declarations, which can include chromosomes with no retained
+variants. Counts come from [bcftools index statistics](https://samtools.github.io/bcftools/bcftools.html#index).
+
 Paths below are relative to the numbered filtering step directory. A
 filtering-only run uses `01_filter_pre_imp/`. Filtering after imputation
 uses the numbered `filter_post_imp` directory.

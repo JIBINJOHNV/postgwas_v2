@@ -216,7 +216,7 @@ def validate_indexed_vcf(
         ),
         metrics={
             "declared_genome_build": genome_build,
-            "contigs": list(contigs),
+            "vcf_header_contigs": list(contigs),
             "variants_from_index": variant_count,
             "sample_count": 1,
             "sample": sample,
@@ -353,7 +353,50 @@ def validate_harmonised_indexed_vcf(
         error_type=FormattingError,
     )
     harmonised = validate_harmonised_vcf_header(indexed.header, config, vcf_path=indexed.vcf)
+    if indexed.index_identities:
+        contig_counts = _indexed_vcf_contig_counts(indexed, error_type=FormattingError)
+        record_file_validation(
+            indexed.vcf, "Indexed VCF",
+            checks=("indexed records by chromosome",),
+            metrics={
+                "vcf_chromosome_count": len(contig_counts),
+                "vcf_contigs_with_variants": list(contig_counts),
+                "vcf_contig_record_counts": contig_counts,
+            },
+        )
     return {"indexed": indexed, "harmonised": harmonised}
+
+
+def _indexed_vcf_contig_counts(
+    evidence: IndexedVcfValidation,
+    *,
+    error_type: Type[Exception],
+) -> dict[str, int]:
+    """Read per-contig counts from the existing index without scanning VCF records."""
+    output = _read_vcf_validation_command(
+        evidence.vcf, evidence.bcftools, ("index", "--stats"),
+        "Reading indexed VCF chromosome counts",
+        dependencies=tuple(path for path, _, _ in evidence.index_identities),
+        error_type=error_type,
+    )
+    counts = {}
+    for row in output.splitlines():
+        try:
+            chromosome, _, raw_count = row.split("\t")
+            count = int(raw_count)
+            if not chromosome or chromosome in counts or count <= 0:
+                raise ValueError(row)
+        except ValueError as exc:
+            raise error_type(
+                f"Invalid bcftools index statistics for {evidence.vcf}: {row!r}"
+            ) from exc
+        counts[chromosome] = count
+    if sum(counts.values()) != evidence.variant_count:
+        raise error_type(
+            f"Indexed chromosome counts do not match the total for {evidence.vcf}. "
+            "Rebuild the index and rerun validation."
+        )
+    return counts
 
 
 def count_indexed_vcf_records(

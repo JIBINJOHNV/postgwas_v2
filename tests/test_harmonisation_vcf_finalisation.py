@@ -287,3 +287,49 @@ def test_qc_upper_info_cutoff_is_opt_in(tmp_path, maximum, expected_passed):
                   if item["label"].startswith("Imputation quality above")]
     assert bool(upper_plan) is (maximum is not None)
     assert ("above the maximum" in render_qc_summary_html(assessment)) is (maximum is not None)
+
+
+@pytest.mark.skipif(not shutil.which("bcftools"), reason="bcftools is required")
+@pytest.mark.parametrize("index_option", ["--tbi", "--csi"])
+def test_indexed_vcf_report_distinguishes_retained_chromosomes_from_header(
+    tmp_path, index_option,
+):
+    from postgwas.core.validation_reporting import render_file_validation
+
+    config = load_configuration()
+    formatter = config.modules.formatting
+    required = vcf_io.required_vcf_query_tags(formatter.vcf_fields.root.values())
+    fields = [
+        f'##{category}=<ID={tag},Number=1,Type=Float,Description="Fixture field">'
+        for category, tag in (field.split("/", 1) for field in required)
+    ]
+    path = tmp_path / "study.vcf.gz"
+    contents = "\n".join([
+        "##fileformat=VCFv4.2",
+        "##genome_build=GRCh38",
+        '##postgwas_version="fixture"',
+        '##postgwas_dataset_id="study"',
+        '##postgwas_vcf_status="complete"',
+        *[f"##contig=<ID={chromosome},length=1000>" for chromosome in (1, 2, 3)],
+        *fields,
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tstudy",
+        "1\t10\t.\tA\tC\t.\tPASS\t.\t.\t.",
+        "3\t10\t.\tG\tT\t.\tPASS\t.\t.\t.",
+        "3\t20\t.\tA\tC\t.\tPASS\t.\t.\t.",
+        "",
+    ])
+    _bcftools("view", "-Oz", "-o", path, "-", input=contents)
+    _bcftools("index", index_option, path)
+    with InputValidationSession() as session:
+        evidence = vcf_io.validate_harmonised_indexed_vcf(path, "study", "bcftools", formatter)
+        assert evidence["indexed"].variant_count == 3
+        assert evidence["indexed"].contigs == ("1", "2", "3")
+        stats, = [
+            item.metrics["vcf_contig_record_counts"] for item in session.records
+            if "vcf_contig_record_counts" in item.metrics
+        ]
+        assert stats == {"1": 1, "3": 2}
+        screen = " ".join(render_file_validation(session.records, config).split())
+        assert "Chromosome count (index) : 2" in screen
+        assert "Chromosomes with variants : 1, 3" in screen
+        assert "Contigs declared in VCF header : 1–3" in screen

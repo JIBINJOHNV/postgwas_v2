@@ -190,7 +190,7 @@ def _validate_pipeline_entry_vcf(args, configuration):
             "declared_genome_build": indexed.genome_build,
             "sample_count": 1,
             "sample": indexed.sample,
-            "contigs": list(indexed.contigs),
+            "vcf_header_contigs": list(indexed.contigs),
         },
         message=(
             "Record-level values are checked by the relevant downstream "
