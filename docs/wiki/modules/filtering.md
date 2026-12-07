@@ -1,5 +1,25 @@
 # Filtering
 
+## On this page
+
+- [Purpose](#purpose)
+- [What the analysis does](#what-the-analysis-does)
+- [When to use it](#when-to-use-it)
+- [Input requirements](#input-requirements)
+- [Direct mode](#direct-mode)
+- [Pipeline mode](#pipeline-mode)
+  - [Explicit filtering policy](#explicit-filtering-policy)
+  - [Run filtering](#run-filtering)
+- [Filtering options](#filtering-options)
+- [Parameters](#parameters)
+- [Processing steps](#processing-steps)
+- [Outputs](#outputs)
+- [QC and logs](#qc-and-logs)
+- [Interpretation](#interpretation)
+- [Common problems](#common-problems)
+- [Limitations](#limitations)
+- [Scientific references](#scientific-references)
+
 ## Purpose
 
 Filtering materializes a QC-filtered, bgzip-compressed, indexed GWAS-VCF using
@@ -181,10 +201,38 @@ postgwas pipeline \
 
 The pipeline supplies the hard-filtered VCF to subsequent analyses, never the
 soft-filtered audit. `--apply-filter` instead requests filtering before another
-pipeline target. Some current target combinations, including LD clumping and
-fine-mapping, have conflicting MHC CLI options; use a separate filtering run
-and supply its validated output to the next pipeline. See
-[Pipeline Workflow](../core/pipeline-workflow.md) for the current limitation.
+pipeline target. When combined with LD clumping, the explicit MHC switch applies to both steps.
+Use separate module YAML values for different MHC policies. See
+[Pipeline Workflow](../core/pipeline-workflow.md) for the scope of the coordinate overrides.
+
+For a YAML-only input, set `modules.filtering.inputs.vcf` to the indexed input
+VCF and pass the file containing the settings with `--run-config`. An explicit
+`--vcf` value takes precedence.
+
+## Filtering options
+
+| Option | What it changes and what filtering does | Packaged default |
+|---|---|---|
+| `--minimum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or above this minimum. Enter `−log10(P)`; for example `7.30103` keeps genome-wide-significant variants (`P ≤ 5×10⁻⁸`). | Off |
+| `--maximum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or below this maximum. For example, `10` keeps `P ≥ 1e-10`. | Off |
+| `--missing-pvalue-action ACTION` | With a P-value bound active, use `remove` to fail variants with a missing P value or `keep` to let them pass. | `remove` |
+| `--minimum-maf VALUE` | Variants pass when study minor allele frequency (`MAF = min(AF, 1 − AF)`) is at or above this minimum. | 0.01 |
+| `--maximum-maf VALUE` | Variants pass when study MAF is at or below this maximum. For example, `0.2` accepts study ALT frequencies of `AF ≤ 0.2` or `AF ≥ 0.8`. | Off |
+| `--reference-af-column TAG` | Chooses the VCF INFO tag that supplies the reference allele frequency for study/reference concordance. | `EUR` |
+| `--maximum-af-difference VALUE` | Variants pass when the absolute study–reference allele-frequency difference is at or below this maximum. | 0.20, or 20 percentage points |
+| `--missing-af-action ACTION` | Use `remove` to fail variants with a missing study or reference frequency, or `keep` to let them pass the affected MAF or concordance check. | `remove` |
+| `--minimum-info VALUE` | Variants pass when imputation quality is at or above this minimum. | 0.70 |
+| `--maximum-info VALUE` | Variants pass when imputation quality is at or below this maximum. Accepts 0 through 2, inclusive, so a MaCH Rsq score can be used directly; see [Explicit filtering policy](#explicit-filtering-policy) for choosing a scientifically appropriate value. | Off |
+| `--missing-info-action ACTION` | Use `remove` to fail variants with a missing imputation quality score, or `keep` to let them pass. | `remove` |
+| `--include-indels` | Lets indels and other non-SNP records pass if they meet the other active rules. Off by default, so only SNPs pass. | Off |
+| `--remove-palindromic` | Fails A/T and C/G SNPs whose study allele frequency falls within the bounds below. | Off |
+| `--palindromic-af-lower VALUE` | Inclusive lower frequency bound used when the palindromic rule is active. | 0.40 |
+| `--palindromic-af-upper VALUE` | Inclusive upper frequency bound used when the palindromic rule is active. | 0.60 |
+| `--remove-mhc` | Fails variants inside the build-specific MHC interval. Both endpoints are included. | Off |
+| `--mhc-chrom CHROM` | Overrides the chromosome used by `--remove-mhc` for the build inferred from the input VCF. Requires `--remove-mhc` (or its YAML setting) to be active. | Build-specific `mhc_regions` entry |
+| `--mhc-start POSITION` | Overrides the one-based inclusive MHC start for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
+| `--mhc-end POSITION` | Overrides the one-based inclusive MHC end for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
+| `--write-soft-filter-vcf` | Also writes an indexed audit VCF that retains every input record, with FILTER IDs for each active rule it fails. The hard-filtered VCF remains the pipeline output used downstream. | Off |
 
 ## Parameters
 
@@ -236,6 +284,13 @@ be incomplete. If the field contract fails, the card expands to show every
 required field, the rule requiring it, and whether its header declaration is present;
 stage 1 then stops before record counting or filtering begins.
 
+Declared numeric fields configured for filtering are validated even when their
+optional thresholds are disabled. AF must lie in [0, 1], −log10(P) must be
+finite and nonnegative, and the supported imputation score range is [0, 2].
+A malformed value or cardinality fails validation with field-level counts and
+an example locus. A VCF missing marker continues to follow the configured
+missing-value policy.
+
 Header presence and record-level completeness are distinct. A field reported
 as `present` is defined by an appropriate `##INFO` or `##FORMAT` header line;
 individual records may still contain `.` for that field. Those record-level
@@ -269,7 +324,7 @@ streaming query. Thus a configured ID such as `PGWAS_MAF` cannot be confused
 with a longer ID that merely contains the same text. The hard non-SNP rule and
 its reason tag use the same bcftools `TYPE != 'snp'` expression, including for
 mixed multiallelic records. A failed reason audit, unavailable reconciliation,
-hard/reason count mismatch, or soft/input record-count mismatch stops the run;
+hard/reason count mismatch, soft/input record-count mismatch, or zero passing records stops the run;
 the VCFs and reason report are not published.
 
 The reason-count aggregation runs in a fresh worker with
@@ -389,9 +444,7 @@ configured FILTER ID beside each removal rule.
 
 ## Limitations
 
-Filtering does not correct upstream allele, build, or metadata errors. It also
-does not select one study/sample from a multi-study GWAS-VCF; provide a VCF whose
-sample layout already has the intended filtering semantics.
+Filtering does not correct upstream allele, build, or metadata errors.
 The origin headers are provenance declarations, not cryptographic authentication
 or proof of complete scientific QC. They apply to the study input, not external
 reference-panel VCFs.
