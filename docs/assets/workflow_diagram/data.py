@@ -51,30 +51,27 @@ BOXES = [
                "Match the indexed VCF to your reference build."],
          tools=["bcftools"]),
 
-    # --- Imputation / Variant filtering / Visualization ---
-    # Left to right, this matches the order the README's own downstream-
-    # analyses table lists these modules in: summary-statistics imputation,
-    # quality-control summary (QC assessment, in the row above), variant
-    # filtering, then Manhattan plots. The row also mirrors the row above
-    # column for column: imputation under "Prepare the sample sheet",
-    # filtering under "Run harmonisation", visualization under "QC
-    # assessment".
+    # --- Imputation / Visualization / Variant filtering ---
+    # Variant filtering sits directly under QC assessment (same column), so
+    # QC's own "optional" link to it is a plain vertical line -- the two
+    # stay visually together rather than QC's review step and its filtering
+    # step being split apart by Visualization sitting between them.
     dict(id="imputation", x=2, y=89, w=49, h=17, style=BLUE,
          title="Optional GWAS summary-statistics\nimputation",
          href=wiki("docs/wiki/modules/imputation.md"),
          desc=["Impute with PRED-LD → Re-harmonise",
                "Send the new VCF back for QC review."],
          bold_desc_line=0),
-    dict(id="filtering", x=55, y=89, w=49, h=17, style=GREEN,
+    dict(id="visualization", x=55, y=89, w=49, h=17, style=GREEN,
+         title="Visualization",
+         href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
+         desc=["Manhattan plot"]),
+    dict(id="filtering", x=109, y=89, w=49, h=17, style=GREEN,
          title="Variant filtering (optional)",
          href=wiki("docs/wiki/modules/filtering.md#filtering-options"),
          desc=["Apply explicit MAF / INFO / significance /",
                "variant-type / MHC rules; writes a new VCF."],
          tools=["bcftools", "tabix"]),
-    dict(id="visualization", x=109, y=89, w=49, h=17, style=GREEN,
-         title="Visualization",
-         href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
-         desc=["Manhattan plot"]),
 
     # --- Downstream bar ---
     dict(id="downstream", x=2, y=72, w=156, h=9, style=BLUE,
@@ -195,16 +192,11 @@ ARROWS = [
     dict(src="imputation", dst="qc_assessment", label="Re-harmonised VCF",
          style="elbow", src_x=40, dst_x=130, bend_frac=0.2, bold=True),
     # QC's other optional branch: the reviewed VCF can go on to filtering,
-    # matching the README's module-table order (imputation, QC summary,
-    # variant filtering, Manhattan plots). dst_x=65 is deliberately clear of
-    # the "Re-harmonised VCF" label (centred ~x=85) so this connector's own
-    # drop-stub isn't hidden behind that label's background; it still
-    # crosses that label's horizontal track once, in open space away from
-    # the text -- an ordinary, legible wire-crossing.
-    dict(src="qc_assessment", dst="filtering", label="optional",
-         style="elbow", src_x=145, dst_x=65, bend_frac=0.5),
-    # Visualization now follows filtering directly (same row, adjacent),
-    # matching the README's order rather than branching straight off QC.
+    # directly below it in the same column -- a plain vertical line, so QC
+    # assessment and Variant filtering stay visually together.
+    dict(src="qc_assessment", dst="filtering", label="optional", style="straight"),
+    # Visualization follows filtering (same row, adjacent): a view of the
+    # reviewed, optionally filtered VCF.
     dict(src="filtering", dst="visualization", style="straight"),
     dict(src="filtering", dst="downstream", style="straight"),
     dict(src="geneset", dst="pathway_enrichment", style="direct", dashed=True),
