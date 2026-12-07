@@ -526,6 +526,7 @@ class Policy(object):
     help: str
     origin: str = ""
     recommendation: Optional[str] = None
+    cli_help: str = ""
 
     @property
     def group(self):
@@ -720,6 +721,9 @@ def load_registry(path=None):
                     raise RegistryError(
                         "%s: %s is missing '%s'." % (location, key, required)
                     )
+            cli_help = entry.get("cli_help", "")
+            if not isinstance(cli_help, str):
+                raise RegistryError("%s: %s cli_help must be text." % (location, key))
             built.append(
                 Policy(
                     key=key,
@@ -729,6 +733,7 @@ def load_registry(path=None):
                     help=_normalise_help(entry["help"]),
                     origin=entry.get("origin", entry.get("today_at")) or "",
                     recommendation=entry.get("recommendation"),
+                    cli_help=_normalise_help(cli_help),
                 )
             )
     if not built:

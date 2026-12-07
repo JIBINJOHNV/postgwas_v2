@@ -195,7 +195,17 @@ _RUN_SUMMARY_FIELDS = (
 )
 
 
+STRAND_CLI_POLICIES = tuple(
+    policy for key, policy in POLICIES.items()
+    if key.startswith("strand.") and policy.cli_help
+)
+
+
 CLI_OVERRIDE_PATHS = {
+    **{
+        policy.key.replace(".", "_"): f"modules.harmonisation.policies.{policy.key}"
+        for policy in STRAND_CLI_POLICIES
+    },
     "orientation_af_source": "modules.harmonisation.default_eaf.source",
     "orientation_af_column": "modules.harmonisation.default_eaf.column",
     "resource_directory": "resources.root",
@@ -620,6 +630,19 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
                 "Population ALT-frequency column in the %s reference, such as EUR, AFR, or EAS" % role,
                 reference.column,
             ),
+        )
+    strand = parser.add_argument_group("Strand alignment and allele-frequency checks")
+    for policy in STRAND_CLI_POLICIES:
+        option = "--" + policy.key.replace(".", "-").replace("_", "-")
+        kwargs = (
+            {"choices": policy.validator.members, "metavar": "VALUE"}
+            if policy.type == "enum" else {"type": float, "metavar": "FLOAT"}
+        )
+        strand.add_argument(
+            option,
+            default=argparse.SUPPRESS,
+            help=f"{policy.cli_help}\n{format_cli_default(policy_defaults.get(policy.key))}",
+            **kwargs,
         )
     validation = parser.add_argument_group("Optional accuracy validation")
     validation.add_argument(

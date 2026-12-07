@@ -814,8 +814,10 @@ and [multiallelic regression semantics](https://www.cog-genomics.org/plink/2.0/a
 A palindromic A/T or C/G SNP first follows strong whole-study consensus. When consensus is
 mixed, unresolved, or insufficient, an internal EAF tied to the study effect
 allele may resolve the row only when both frequencies are outside the
-configured ambiguity interval and one orientation passes both the configured
-maximum AF difference and competing-error margin. Strong consensus and
+configured ambiguity interval (0.40–0.60 inclusive by default). The best
+orientation must differ from the reference by at most 0.10 and have an
+absolute frequency error at least 0.20 smaller than each competing
+orientation by default. Strong consensus and
 decisive internal-EAF evidence must agree; a conflict is rejected. PostGWAS
 then updates allele-specific statistics and records the result in
 `strand_action`.
@@ -879,10 +881,30 @@ key, different ALT alleles remain separate. Shared VCF padding is ignored in
 the key, but unnormalised indels are not left-aligned or merged through a
 reverse-complement key.
 
-Finally, the aligned study EAF is compared with the selected population AF
-as QC. A large difference warns for a non-palindromic row by default, but
-rejects a palindromic row by default because its allele letters cannot
-independently verify the selected orientation.
+After orientation and EAF selection, PostGWAS compares the final aligned
+EAF with the frequency of the same allele in the orientation reference.
+Both frequencies must be available and aligned. A variant is discordant
+when the absolute difference is greater than `strand.af_tolerance`
+(default 0.20). The default action is `warn` for both non-palindromic variants
+and palindromic SNPs. Both policies accept `warn` to retain
+the variant and log the discrepancy, `reject` to exclude it, or `fail` to
+stop chromosome processing.
+
+| Rejection step | Reason in the rejection file | What triggers it |
+| --- | --- | --- |
+| `04 strand_orientation` | `reference_unmatched` | No allele ordering matches the reference at the coordinate. |
+| `04 strand_orientation` | `reference_ambiguous` | More than one reference orientation remains possible. |
+| `04 strand_orientation` | `palindromic_orientation_unavailable` | The evidence needed to orient the palindromic SNP is unavailable. |
+| `04 strand_orientation` | `palindromic_ambiguous` | The frequency evidence does not clearly favour one strand. |
+| `04 strand_orientation` | `palindromic_frequency_discordant` | Both candidate orientations exceed the allowed frequency difference for resolving the strand. |
+| `04 strand_orientation` | `palindromic_frequency_conflict` | Study-wide consensus and decisive internal EAF support different orientations. |
+| `04 strand_orientation` | `multiallelic_effect_orientation_unsupported`, `native_multiallelic_eaf_swap_unsupported` | The evidence does not support an effect-allele orientation or a native EAF swap at a multiallelic site, respectively. |
+| `04 eaf_harmonisation` | `af_discordant` | The final aligned frequency difference exceeds the tolerance and the applicable `strand.af_discordance_action` or `strand.palindromic_af_discordance_action` is `reject`. |
+| `04 eaf_harmonisation` | `eaf_out_of_range` | The EAF is non-finite or outside 0–1 and `eaf.out_of_range` is `reject`. |
+| `04 eaf_harmonisation` | `eaf_degenerate` | The EAF equals 0 or 1 and `eaf.degenerate` is `reject`. |
+
+See the [validation and policy reference](policies.md) for all available
+actions and their defaults.
 
 #### Chromosome step 5 — Calculate sample size
 
@@ -899,6 +921,8 @@ and SE are kept. Missing values may be reconstructed from Z, EAF, and Neff
 when scientifically possible. For Z-only reconstruction, EAF must be inside
 `(0,1)`, the effective-variance proxy `2*EAF*(1-EAF)*Neff` must meet its
 configured floor, and the full denominator must be finite and positive.
+When this calculation requires EAF, a missing value or an EAF of 0 or 1 can
+trigger rejection as `eaf_null` or `eaf_degenerate`, respectively.
 See the decision table below.
 
 #### Chromosome step 7 — Harmonise P values
@@ -972,7 +996,9 @@ generation. dbSNP IDs are assigned later by exact CHROM, POS, REF, and ALT match
 
 Confirm that every
 required column exists and that required row values are present. A completely
-absent required column fails rather than being skipped.
+absent required column fails rather than being skipped. Under the default
+final completeness policy, a variant that still lacks a required EAF is
+excluded as `final_missing_eaf` before VCF export.
 
 Before export, PostGWAS verifies:
 

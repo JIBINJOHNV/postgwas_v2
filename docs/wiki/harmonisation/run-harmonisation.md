@@ -373,6 +373,12 @@ for what the file can hold.
 | --- | --- |
 | `--orientation-af-source SOURCE` | Selects the named tabular orientation panel. Choices: `ALFA` (default), `wgs_ukb`, `panukb`, `1000G`, `fingen`. |
 | `--orientation-af-column COLUMN` | Selects its ALT-frequency column, such as `EUR`, `AFR`, or `EAS` — whichever columns the chosen source's files provide. Default `EUR`. |
+| `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
+| `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `reject`, `retain`, and `fail`. Default `reject`. |
+| `--strand-ambiguous-action ACTION` | Effect-allele orientation remains uncertain. Choices `reject` and `fail`. Default `reject`. |
+| `--strand-af-tolerance FLOAT` | Maximum absolute difference between the aligned study and reference frequencies for the same allele. Range 0 to 1. Default 0.20. |
+| `--strand-af-discordance-action ACTION` | Final frequency discrepancy for an aligned non-palindromic variant. Choices `warn`, `reject`, and `fail`. Default `warn`. |
+| `--strand-palindromic-af-discordance-action ACTION` | Final frequency discrepancy for an aligned palindromic SNP. Choices `warn`, `reject`, and `fail`. Default `warn`. |
 | `--comparison-af-source SOURCE` | Selects the named comparison VCF panel. Choices: `ALFA` (default), `1000G`. |
 | `--comparison-af-column COLUMN` | Selects its ALT-frequency INFO field, such as `EUR`, `AFR`, or `EAS`. Default `EUR`. |
 | `--eaf-replacement-file PATH` | Supplies the replacement frequency table or path template for an input supported as MAF by the reference comparison. No default — omit it to leave replacement off. |

@@ -2653,6 +2653,10 @@ policies:
   strand:
     mode:
       default: auto
+      cli_help: |-
+        Choose how to align the reported effect to ALT.
+        • auto checks both SNP strands and allele orders.
+        • reference_aligned checks both allele orders on the declared reference strand.
       help: |-
         What it does: Selects how study alleles are oriented, while always validating every retained
           row against the selected build's configured CHROM/POS/REF/ALT/AF reference.
@@ -2861,6 +2865,11 @@ policies:
         number_kind: float
     unmatched_action:
       default: reject
+      cli_help: |-
+        Handle variants with no compatible allele pair in the orientation panel.
+        • retain sends eligible rows to GWAS2VCF for FASTA validation.
+        • reject excludes the variant.
+        • fail stops the chromosome.
       help: |-
         What it does: Controls variants for which no REF/ALT ordering at the coordinate matches the
           supplied chromosome reference under forward, swap, reverse-complement or both operations.
@@ -2886,6 +2895,10 @@ policies:
         members: [reject, retain, fail]
     ambiguous_action:
       default: reject
+      cli_help: |-
+        Handle variants whose effect-allele orientation remains uncertain.
+        • reject excludes the variant.
+        • fail stops the chromosome.
       help: |-
         What it does: Controls variants for which the configured mode and reference evidence do not
           leave exactly one scientifically supported orientation.
@@ -2908,6 +2921,8 @@ policies:
         members: [reject, fail]
     af_tolerance:
       default: 0.20
+      cli_help: |-
+        Maximum absolute difference between aligned study and reference frequencies for the same allele. Values range from 0 to 1 inclusive.
       help: |-
         What it does: Sets the largest absolute difference allowed between the final study EAF and
           the aligned population-reference ALT frequency before the row is called AF-discordant.
@@ -2931,6 +2946,11 @@ policies:
         number_kind: float
     af_discordance_action:
       default: warn
+      cli_help: |-
+        Handle aligned non-palindromic variants above the frequency tolerance.
+        • warn keeps the variant and logs the difference.
+        • reject excludes it.
+        • fail stops the chromosome.
       help: |-
         What it does: Controls final non-palindromic EAF values farther from the aligned population
           reference than strand.af_tolerance.
@@ -2948,7 +2968,12 @@ policies:
         kind: enum
         members: [warn, reject, fail]
     palindromic_af_discordance_action:
-      default: reject
+      default: warn
+      cli_help: |-
+        Handle palindromic SNPs above the frequency tolerance after orientation.
+        • warn keeps the SNP and logs the difference.
+        • reject excludes it.
+        • fail stops the chromosome.
       help: |-
         What it does: Controls a palindromic variant whose final effect-aligned study frequency
           differs from the already-oriented population-reference ALT frequency by more than
@@ -2958,12 +2983,12 @@ policies:
           orientation evidence has already been evaluated by the stricter configured palindromic
           maximum-difference and error-margin rules.
         Values: reject records af_discordant and removes the row; warn retains it with a warning;
-          fail stops the chromosome. Reject is conservative because A/T and C/G allele letters
-          cannot independently confirm the selected strand.
+          fail stops the chromosome. The default warns after orientation has already
+          been resolved. Choose reject to exclude these discordant SNPs.
         Example: a consensus-oriented A/T variant with study EAF 0.85 and aligned reference AF
-          0.10 differs by 0.75 and is rejected at the default tolerance 0.20.
+          0.10 differs by 0.75 and is flagged at the default tolerance 0.20.
       origin: allele_frequency.py:harmonise_allele_frequency
-      recommendation: reject
+      recommendation: null
       type: enum
       validator:
         allow_none: false

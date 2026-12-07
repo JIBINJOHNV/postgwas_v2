@@ -703,9 +703,8 @@ dataset log. Within the harmonisation directory:
   codes.
 
 Each chromosome EAF QC object separates comparable and discordant reference-AF
-counts for palindromic and non-palindromic variants. The packaged policy warns
-for non-palindromic discordance and rejects palindromic discordance after
-consensus orientation. Strand-reference duplicate counts report exact groups,
+counts for palindromic and non-palindromic variants. The packaged policy warns for both variant groups after orientation and
+retains the variant at this check. Strand-reference duplicate counts report exact groups,
 conflicting-value groups, discarded groups, and removed reference rows.
 The strand QC object records `native_frequency_swap_policy`,
 `native_reported_biallelic_snp_swaps`, the scope of reported study allele evidence,

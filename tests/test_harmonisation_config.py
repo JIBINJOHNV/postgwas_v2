@@ -623,7 +623,7 @@ class HarmonisationConfigTests(unittest.TestCase):
             exported["policies"]["strand"][
                 "palindromic_af_discordance_action"
             ],
-            "reject",
+            "warn",
         )
         self.assertEqual(
             exported["policies"]["external_reference"],

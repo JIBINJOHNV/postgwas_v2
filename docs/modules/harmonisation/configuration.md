@@ -651,9 +651,9 @@ The defaults reject unmatched or ambiguous rows with explicit provenance.
 After the final internal or external EAF is known,
 `strand_af_difference` compares it with the aligned population AF. A large
 difference is supporting QC evidence, not a reason to reorient the row.
-Non-palindromic discordance warns by default through
-`strand.af_discordance_action`; palindromic discordance rejects by default
-through `strand.palindromic_af_discordance_action`. These decisions follow the
+Both policies warn by default after orientation. Use
+`strand.af_discordance_action` for non-palindromic variants and
+`strand.palindromic_af_discordance_action` for palindromic SNPs. These decisions follow the
 [GWAS Catalog summary-statistics harmonisation method](https://www.ebi.ac.uk/gwas/docs/methods/summary-statistics).
 
 External EAF and INFO annotations use the same row-preserving direct/swapped
