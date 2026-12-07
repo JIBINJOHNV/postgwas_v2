@@ -529,7 +529,7 @@ documentation rather than generated policy descriptions.
 | `info.multi_value_output_column` | `__postgwas_multi_value_info` | Text satisfying a reserved PostGWAS working column beginning with __postgwas_ | Names the collision-checked internal Float64 column that receives the scalar result selected by info.multi_value_aggregation. Applies: dataset step 03 only when the selected internal INFO column contains at least one row using info.multi_value_delimiter and aggregation is not fail. |
 | `info.multi_value_invalid_token_action` | `ignore` | `ignore`, `fail` | Decides how multi-value INFO aggregation handles a non-missing token that is not a finite number. Applies: dataset step 03 only when info.multi_value_aggregation is median or mean. |
 | `info.score_type` | `auto` | `auto`, `standard_info`, `mach_rsq` | Declares the numerical meaning of the selected imputation-quality column, or asks PostGWAS to resolve it once from the complete selected source before chromosome fan-out. Applies: dataset step 08, after the internal, external, or fixed INFO source has been resolved and before any chromosome worker starts. Every chromosome receives the same decision. |
-| `info.out_of_range` | `reject` | `null`, `reject`, `fail` | Decides what happens to an imputation quality score outside the allowed window. Applies: chromosome step 11. The upper boundary is info.clip_tolerance for standard_info and info.mach_rsq_max for mach_rsq. Standard-INFO rounding overshoot between info.clip_max and info.clip_tolerance is rescaled before this action. |
+| `info.out_of_range` | `reject` | `null`, `reject`, `fail`, `keep` | Decides what happens to an imputation quality score outside the allowed window. Applies: chromosome step 11. The upper boundary is info.clip_tolerance for standard_info and info.mach_rsq_max for mach_rsq. Standard-INFO rounding overshoot between info.clip_max and info.clip_tolerance is rescaled before this action. |
 | `info.clip_min` | `0.0` | Number ≥ `0.0` and ≤ `1.0` | Sets the lowest imputation quality score the pipeline treats as legitimate. Applies: chromosome step 11 (imputation quality), on every run, whether the score came from the study's own column or from a reference file. |
 | `info.clip_max` | `1.0` | Number ≥ `0.0` and ≤ `100.0` | Sets the theoretical standard-INFO ceiling and the value to which permitted rounding overshoot is rescaled. Applies: chromosome step 11 only when the resolved score type is standard_info. |
 | `info.clip_tolerance` | `1.05` | Number ≥ `1.0` and ≤ `100.0` | Sets the standard-INFO rounding-tolerance ceiling and the boundary separating standard INFO evidence from possible MaCH Rsq evidence during automatic detection. Applies: dataset step 08 for automatic detection and chromosome step 11 when the resolved score type is standard_info. It must be at least info.clip_max and below info.mach_rsq_max. |
@@ -592,7 +592,7 @@ documentation rather than generated policy descriptions.
 </details>
 
 <details>
-<summary><code>strand</code> — dataset 06 / chromosome 04 strand consensus and allele orientation (14 settings)</summary>
+<summary><code>strand</code> — dataset 06 / chromosome 04 strand consensus and allele orientation (15 settings)</summary>
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
@@ -607,6 +607,7 @@ documentation rather than generated policy descriptions.
 | `strand.palindromic_af_min_error_margin` | `0.2` | Number > `0.0` and ≤ `1.0` | Requires the winning palindromic frequency orientation to have an absolute AF error at least this much smaller than every competing orientation. Applies: chromosome step 04 together with the maximum-difference rule. Exactly the configured error separation passes; a tie or smaller separation is ambiguous. |
 | `strand.unmatched_action` | `reject` | `reject`, `retain`, `fail` | Controls variants for which no REF/ALT ordering at the coordinate matches the supplied chromosome reference under forward, swap, reverse-complement or both operations. Applies: chromosome step 04 after the single coordinate join. |
 | `strand.ambiguous_action` | `reject` | `reject`, `fail` | Controls variants for which the configured mode and reference evidence do not leave exactly one scientifically supported orientation. Applies: chromosome step 04. In auto mode, palindromic variants require strong study-wide consensus or decisive internal study EAF. In reference_aligned mode, they require one direct/swapped REF/ALT match. Non-palindromic variants are ambiguous when a multiallelic or conflicting reference leaves more than one exact orientation. |
+| `strand.multiallelic_action` | `reject` | `assume-pairwise`, `reject`, `fail` | Controls effect swaps at a reported multiallelic study SNP site. Applies: Chromosome step 04 after reference orientation. |
 | `strand.af_tolerance` | `0.2` | Number ≥ `0.0` and ≤ `1.0` | Sets the largest absolute difference allowed between the final study EAF and the aligned population-reference ALT frequency before the row is called AF-discordant. Applies: chromosome step 04 after the internal or external EAF source has been selected and allele swaps have already been applied. Missing study or reference values are not called discordant. |
 | `strand.af_discordance_action` | `warn` | `warn`, `reject`, `fail` | Controls final non-palindromic EAF values farther from the aligned population reference than strand.af_tolerance. Applies: chromosome step 04 after allele orientation and frequency harmonisation. |
 | `strand.palindromic_af_discordance_action` | `warn` | `warn`, `reject`, `fail` | Controls a palindromic variant whose final effect-aligned study frequency differs from the already-oriented population-reference ALT frequency by more than strand.af_tolerance. Applies: chromosome step 04 after consensus and/or decisive internal study-EAF evidence has selected the palindromic orientation. The later comparison remains QC; orientation evidence has already been evaluated by the stricter configured palindromic maximum-difference and error-margin rules. |
@@ -674,7 +675,7 @@ documentation rather than generated policy descriptions.
 </details>
 
 <details>
-<summary><code>eaf</code> — chromosome 04 effect allele frequency (22 settings)</summary>
+<summary><code>eaf</code> — chromosome 04 effect allele frequency (24 settings)</summary>
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
@@ -699,7 +700,9 @@ documentation rather than generated policy descriptions.
 | `eaf.maf_reference_error_margin` | `0.02` | Number ≥ `0.0` and ≤ `1.0` | Sets the minimum aggregate mean-error separation for ordinary directional EAF-versus-MAF classification. Neither whole-study rule uses an error-advantage margin. Applies: Ordinary external-source classifiers and direct chromosome helpers without a whole-study decision, after absolute count, folded suitability and profile checks pass. |
 | `eaf.invalid_fraction_cutoff` | `0.05` | Number ≥ `0.0` and ≤ `1.0` | Sets how large a share of out-of-range frequencies is tolerated before warning. Applies: chromosome step 04, on the study's own frequency column and on one merged from an external panel. Out of range means non-finite, below 0 or above 1; eaf.clip_tolerance is diagnostic only. |
 | `eaf.missing_fraction_cutoff` | `0.05` | Number ≥ `0.0` and ≤ `1.0` | Sets how large a share of empty frequency values is tolerated before a warning is printed. Applies: chromosome step 04, each time a frequency column is checked - the study's own column, and a column merged from an external panel, where every unmatched variant is left empty. |
-| `eaf.degenerate` | `reject` | `reject`, `null`, `keep`, `fail` | Decides what happens to a variant whose effect allele frequency is exactly 0 or exactly 1. Such an endpoint makes the Z-only BETA/SE reconstruction denominator zero. Applies: chromosome step 04 after frequency-range handling, and again at step 06 for rows that feed the BETA-and-SE-from-Z calculation. |
+| `eaf.missing_action` | `retain` | `retain`, `reject`, `fail` | Handles missing EAF when EAF is listed in final_check.require. Applies: Chromosome step 13. Other fields still use final_check.on_missing. |
+| `eaf.missing_fallback` | `none` | `none`, `orientation-panel` | Optionally fills missing EAF from the aligned orientation panel. Applies: Chromosome step 04 after frequency alignment. The missing-EAF audit identifies panel-derived values and the strand AF check skips self-comparisons. |
+| `eaf.degenerate` | `keep` | `reject`, `null`, `keep`, `fail` | Decides what happens to a variant whose effect allele frequency is exactly 0 or exactly 1. Such an endpoint makes the Z-only BETA/SE reconstruction denominator zero. Applies: chromosome step 04 after frequency-range handling, and again at step 06 for rows that feed the BETA-and-SE-from-Z calculation. |
 
 </details>
 

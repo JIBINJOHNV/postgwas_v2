@@ -868,7 +868,7 @@ def _input_field_completeness(df, sample_column_dict, policies):
             "final_order": final_order.get(field),
             "final_missing": None,
             "final_action": (
-                str(policies.get("final_check.on_missing"))
+                str(policies.get("eaf.missing_action" if field == "eaf" else "final_check.on_missing"))
                 if is_final_required else "not_checked_by_final_gate"
             ),
             "final_status": "pending" if is_final_required else "not_required",

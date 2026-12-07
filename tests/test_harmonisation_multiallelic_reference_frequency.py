@@ -288,7 +288,9 @@ def test_unresolved_assignment_stays_in_coverage_denominator_then_missing_policy
     assert result[reasons[0]].to_list() == [
         None, None, None, None, "missing_or_invalid_reference_frequency_component",
     ]
-    policies = default_policies().with_overrides({"final_check.require": ["eaf"]})
+    policies = default_policies().with_overrides({
+        "final_check.require": ["eaf"], "eaf.missing_action": "reject",
+    })
     kept, qc, _ = final_completeness_check(
         "1", result, {"eaf_col": selected}, policies=policies,
     )

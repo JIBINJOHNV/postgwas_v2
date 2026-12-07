@@ -376,6 +376,12 @@ for what the file can hold.
 | `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
 | `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `reject`, `retain`, and `fail`. Default `reject`. |
 | `--strand-ambiguous-action ACTION` | Effect-allele orientation remains uncertain. Choices `reject` and `fail`. Default `reject`. |
+| `--strand-multiallelic-action ACTION` | Effect swaps at uniquely oriented multiallelic study SNP sites. Choices `reject`, `assume-pairwise`, and `fail`. Default `reject`. Use `assume-pairwise` only with an explicitly assumed pairwise contrast and an approved external ALT-frequency source. |
+| `--eaf-missing-action ACTION` | Export policy for missing EAF. Choices `retain`, `reject`, and `fail`. Default `retain`. |
+| `--eaf-missing-fallback SOURCE` | Backup for missing EAF. Choices `none` and `orientation-panel`. Default `none`. |
+| `--eaf-degenerate-action ACTION` | EAF exactly zero or one. Choices `keep`, `null`, `reject`, and `fail`. Default `keep`. Effect recovery from Z still requires usable EAF. |
+| `--info-out-of-range-action ACTION` | Finite INFO outside the accepted range. Choices `keep`, `null`, `reject`, and `fail`. Default `reject`. |
+| `--info-missing-action ACTION` | Missing INFO after range checks. Choices `keep`, `reject`, and `fail`. Default `keep`. |
 | `--strand-af-tolerance FLOAT` | Maximum absolute difference between the aligned study and reference frequencies for the same allele. Range 0 to 1. Default 0.20. |
 | `--strand-af-discordance-action ACTION` | Final frequency discrepancy for an aligned non-palindromic variant. Choices `warn`, `reject`, and `fail`. Default `warn`. |
 | `--strand-palindromic-af-discordance-action ACTION` | Final frequency discrepancy for an aligned palindromic SNP. Choices `warn`, `reject`, and `fail`. Default `warn`. |
@@ -384,6 +390,27 @@ for what the file can hold.
 | `--eaf-replacement-file PATH` | Supplies the replacement frequency table or path template for an input supported as MAF by the reference comparison. No default — omit it to leave replacement off. |
 | `--eaf-replacement-column COLUMN` | Names the frequency column in that replacement table. Supply it with the file option. No default. |
 | `--fixed-info VALUE` | Assigns one INFO value from 0 to 1 to variants in datasets with neither study nor external INFO. The run records it as user-assigned. No default — omit it unless the dataset needs it. See [When INFO is unavailable](sample-sheet.md#when-info-is-unavailable) for when to use it. |
+
+The pairwise action is an explicit study-model assumption. It permits a
+uniquely oriented swap when EAF comes from an approved external source.
+The effect and frequency must refer to the same ALT allele. A native
+frequency at a multiallelic site still follows the strand safeguard.
+The optional orientation-panel fallback records filled rows in the
+missing-EAF audit. Frequency concordance checks against that same panel
+cannot independently validate a panel-derived value.
+
+To preserve finite out-of-range INFO and explicitly permit pairwise effect
+swaps, supply a reviewed sample sheet with an external ALT-frequency
+source and run:
+
+```bash
+postgwas harmonisation \
+  --sample-sheet studies.csv \
+  --resource-directory reference/harmonisation \
+  --output-directory results/harmonisation \
+  --strand-multiallelic-action assume-pairwise \
+  --info-out-of-range-action keep
+```
 
 ### Reported zero P values and raw P-value output
 

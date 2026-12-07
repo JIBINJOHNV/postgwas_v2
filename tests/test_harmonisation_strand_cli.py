@@ -12,7 +12,7 @@ from postgwas.modules.harmonisation.policies import load_policies
 def test_strand_cli_options_use_packaged_choices_and_no_argparse_defaults():
     parser = cli.get_harmonisation_parser()
     args = parser.parse_args([])
-    assert len(cli.STRAND_CLI_POLICIES) == 6
+    assert len(cli.STRAND_CLI_POLICIES) == 7
     for policy in cli.STRAND_CLI_POLICIES:
         option = "--" + policy.key.replace(".", "-").replace("_", "-")
         action = next(action for action in parser._actions if option in action.option_strings)
@@ -59,3 +59,101 @@ def test_strand_help_preserves_separate_actions(monkeypatch, width):
     ]
     assert len({len(line) - len(line.lstrip()) for line in block if line.strip()}) == 1
     assert any("Default: warn" in line for line in block)
+
+def test_retention_cli_resolves_all_policy_overrides():
+    args = [
+        "--strand-multiallelic-action", "assume-pairwise",
+        "--eaf-missing-action", "reject",
+        "--eaf-missing-fallback", "orientation-panel",
+        "--eaf-degenerate-action", "null",
+        "--info-missing-action", "fail",
+        "--info-out-of-range-action", "keep",
+    ]
+    config = cli.resolve_harmonisation_configuration(args)
+    policies = load_policies(config.modules.harmonisation.policies)
+    assert policies.get("strand.multiallelic_action") == "assume-pairwise"
+    assert policies.get("eaf.missing_action") == "reject"
+    assert policies.get("eaf.missing_fallback") == "orientation-panel"
+    assert policies.get("eaf.degenerate") == "null"
+    assert policies.get("info.on_missing") == "fail"
+    assert policies.get("info.out_of_range") == "keep"
+
+
+@pytest.mark.parametrize(("missing_action", "expected_rows"), [("retain", 2), ("reject", 1)])
+def test_missing_eaf_policy_preserves_other_final_checks(missing_action, expected_rows):
+    import polars as pl
+
+    from postgwas.modules.harmonisation.effect_validation import final_completeness_check
+
+    config = cli.resolve_harmonisation_configuration(["--eaf-missing-action", missing_action])
+    policies = load_policies(config.modules.harmonisation.policies).with_overrides({
+        "final_check.require": ["eaf", "beta"],
+    })
+    frame = pl.DataFrame({"EAF": [None, 0.2, 0.2], "BETA": [0.1, 0.2, None]})
+    result, qc, _ = final_completeness_check(
+        "1", frame, {"eaf_col": "EAF", "beta_or_col": "BETA"}, policies=policies,
+    )
+    assert result.height == expected_rows
+    assert qc["removed_by_reason"]["final_missing_beta"] == 1
+    assert qc["missing_by_field"]["eaf"] == 1
+
+
+def test_out_of_range_info_keep_preserves_original_finite_value():
+    import polars as pl
+
+    from postgwas.modules.harmonisation.imputation_quality import harmonise_imputation_quality
+
+    config = cli.resolve_harmonisation_configuration(["--info-out-of-range-action", "keep"])
+    policies = load_policies(config.modules.harmonisation.policies)
+    frame = pl.DataFrame({
+        "CHR": ["1", "1", "1"], "POS": [1, 2, 3],
+        "EA": ["A"] * 3, "OA": ["G"] * 3, "INFO": [1.12, 1.02, None],
+    })
+    mapping = {
+        "chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+        "imp_info_col": "INFO", "info_source": "internal",
+        "resolved_info_score_type": "standard_info",
+    }
+    result, qc, updated = harmonise_imputation_quality("1", frame, mapping, policies=policies)
+    assert result[updated["imp_info_col"]].to_list() == [1.12, 1.0, None]
+    assert qc["retained_out_of_range"] == 1
+    assert qc["rejected_out_of_range"] == 0
+
+
+def test_orientation_frequency_fallback_excludes_self_comparison(tmp_path):
+    import polars as pl
+
+    from postgwas.modules.harmonisation.allele_frequency import harmonise_allele_frequency
+
+    orientation = tmp_path / "orientation.tsv"
+    orientation.write_text("CHR\tPOS\tREF\tALT\tEUR\n1\t10\tG\tA\t0.30\n1\t20\tG\tA\t0.35\n")
+    frame = pl.DataFrame({
+        "CHR": ["1", "1"], "POS": [10, 20], "EA": ["A", "A"], "OA": ["G", "G"],
+        "EAF": [None, 0.4], "BETA": [0.2, 0.3],
+    })
+    mapping = {
+        "chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+        "eaf_col": "EAF", "beta_or_col": "BETA",
+        "gwas_outputname": "study", "output_folder": str(tmp_path),
+    }
+    panel_mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    layout = {
+        "frequency_qc_directory": "eaf_qc",
+        "missing_eaf": "eaf_qc/{dataset_id}_missing_chr{chromosome}.tsv",
+        "out_of_range_eaf": "eaf_qc/{dataset_id}_range_chr{chromosome}.tsv",
+        "post_orientation_duplicates": "eaf_qc/{dataset_id}_duplicates_chr{chromosome}.tsv",
+    }
+    config = cli.resolve_harmonisation_configuration(["--eaf-missing-fallback", "orientation-panel"])
+    policies = load_policies(config.modules.harmonisation.policies)
+    result, qc, _ = harmonise_allele_frequency(
+        "1", frame, mapping, layout, "\t",
+        external_eaf_colmap=panel_mapping, default_eaf_colmap=panel_mapping,
+        default_eaf_file=str(orientation), default_eaf_column="EUR",
+        study_decision={"strand": "forward", "eaf_is_maf": False, "effect_type": "beta"},
+        policies=policies,
+    )
+    assert result["EAF"].to_list() == [0.3, 0.4]
+    assert qc["orientation_eaf_fallback_count"] == 1
+    assert qc["strand_af_comparable"] == 1
+    audit = pl.read_csv(tmp_path / "eaf_qc/study_missing_chr1.tsv", separator="\t")
+    assert audit["__postgwas_orientation_eaf_fallback"].to_list() == [True]

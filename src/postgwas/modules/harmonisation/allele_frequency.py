@@ -156,6 +156,7 @@ POLICY_KEYS = (
     "eaf.out_of_range",
     "eaf.clip_tolerance",
     "eaf.degenerate",
+    "eaf.missing_fallback",
     "eaf.maf_decision_cutoff",
     "eaf.maf_reference_min_overlap",
     "eaf.maf_reference_min_overlap_fraction",
@@ -3905,6 +3906,24 @@ def harmonise_allele_frequency(
                 chromosome=chromosome,
             )
 
+            fallback_column = None
+            if (missing_eaf_count and REFERENCE_AF_COLUMN in final_df.columns
+                    and pol.get("eaf.missing_fallback") == "orientation-panel"):
+                reference_af = pl.col(REFERENCE_AF_COLUMN).cast(pl.Float64, strict=False)
+                fallback_column = unused_column_name("__postgwas_orientation_eaf_fallback", final_df)
+                use_fallback = (
+                    pl.col(final_eaf_col).is_null() & reference_af.is_between(0.0, 1.0)
+                ).fill_null(False)
+                final_df = final_df.with_columns(use_fallback.alias(fallback_column))
+                missing_eaf_df = final_df.filter(pl.col(final_eaf_col).is_null())
+                final_df = final_df.with_columns(
+                    pl.when(pl.col(fallback_column)).then(reference_af)
+                    .otherwise(pl.col(final_eaf_col)).alias(final_eaf_col)
+                )
+                filled = final_df.select(pl.col(fallback_column).sum()).item()
+                qc_info["orientation_eaf_fallback_count"] = filled
+                emit.info("Filled %d missing EAF values from the orientation panel." % filled)
+
             if missing_eaf_count > 0:
                 missing_eaf_df.write_csv(missing_file, separator=output_delimiter)
                 emit.info("Variants with no frequency were written to %s" % missing_file)
@@ -3942,6 +3961,8 @@ def harmonise_allele_frequency(
                     pl.col(final_eaf_col).is_not_null()
                     & pl.col(REFERENCE_AF_COLUMN).is_not_null()
                 )
+                if fallback_column is not None:
+                    comparable = comparable & ~pl.col(fallback_column)
                 palindromic = palindromic_snp_expression(
                     pl.col(std_cols["ea"]), pl.col(std_cols["oa"])
                 )

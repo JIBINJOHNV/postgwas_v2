@@ -877,6 +877,8 @@ common:
   - validation.study_z_p_recovery_agreement_fraction
   - eaf.out_of_range
   - eaf.degenerate
+  - eaf.missing_action
+  - eaf.missing_fallback
   - effect_from_z.beta_z_sign_mismatch
   - effect_from_z.max_beta_z_sign_mismatch_fraction
   - effect_from_z.x_chromosome_z_only_action
@@ -926,6 +928,7 @@ common:
   - strand.palindromic_af_min_error_margin
   - strand.unmatched_action
   - strand.ambiguous_action
+  - strand.multiallelic_action
   - strand.af_tolerance
   - strand.af_discordance_action
   - strand.palindromic_af_discordance_action
@@ -1233,6 +1236,7 @@ group_order:
       - palindromic_af_min_error_margin
       - unmatched_action
       - ambiguous_action
+      - multiallelic_action
       - af_tolerance
       - af_discordance_action
       - palindromic_af_discordance_action
@@ -1309,6 +1313,8 @@ group_order:
       - maf_reference_error_margin
       - invalid_fraction_cutoff
       - missing_fraction_cutoff
+      - missing_action
+      - missing_fallback
       - degenerate
   - group: sample_size
     order: 8
@@ -2919,6 +2925,25 @@ policies:
         allow_none: false
         kind: enum
         members: [reject, fail]
+    multiallelic_action:
+      default: reject
+      cli_help: |-
+        Handle effect swaps at reported multiallelic SNP sites.
+        • assume-pairwise swaps resolved effects when separately sourced ALT frequencies are used.
+        • reject excludes unsupported swaps.
+        • fail stops the chromosome.
+      help: |-
+        What it does: Controls effect swaps at a reported multiallelic study SNP site.
+        When it applies: Chromosome step 04 after reference orientation.
+        Values: assume-pairwise assumes a reversible association contrast between the two
+          listed alleles. It requires approved external ALT frequencies and a unique
+          orientation. Native frequencies and unresolved orientations still follow their safeguards.
+          Reject excludes unsupported swaps. Fail stops chromosome processing.
+      origin: strand.py:harmonise_strand_orientation
+      type: enum
+      validator:
+        kind: enum
+        members: [assume-pairwise, reject, fail]
     af_tolerance:
       default: 0.20
       cli_help: |-
@@ -4510,8 +4535,46 @@ policies:
         maximum: 1.0
         minimum: 0.0
         number_kind: float
+    missing_action:
+      default: retain
+      cli_help: |-
+        Handle a missing EAF at final export.
+        • retain keeps the variant with missing EAF.
+        • reject excludes it.
+        • fail stops the chromosome.
+      help: |-
+        What it does: Handles missing EAF when EAF is listed in final_check.require.
+        When it applies: Chromosome step 13. Other fields still use final_check.on_missing.
+        Values: retain exports a missing EAF; reject excludes the row; fail stops the chromosome.
+      origin: effect_validation.py:final_completeness_check
+      type: enum
+      validator:
+        kind: enum
+        members: [retain, reject, fail]
+    missing_fallback:
+      default: none
+      cli_help: |-
+        Choose a backup source for missing EAF.
+        • none leaves EAF missing.
+        • orientation-panel uses the aligned orientation-panel frequency and records its source.
+      help: |-
+        What it does: Optionally fills missing EAF from the aligned orientation panel.
+        When it applies: Chromosome step 04 after frequency alignment. The missing-EAF audit
+          identifies panel-derived values and the strand AF check skips self-comparisons.
+        Values: none leaves EAF missing; orientation-panel fills when an aligned frequency is usable.
+      origin: allele_frequency.py:harmonise_allele_frequency
+      type: enum
+      validator:
+        kind: enum
+        members: [none, orientation-panel]
     degenerate:
-      default: reject
+      default: keep
+      cli_help: |-
+        Handle EAF values of exactly 0 or 1.
+        • keep preserves the endpoint when the required effects are available.
+        • null marks EAF as missing.
+        • reject excludes the variant.
+        • fail stops the chromosome.
       help: |-
         What it does: Decides what happens to a variant whose effect allele frequency is exactly 0
           or exactly 1. Such an endpoint makes the Z-only BETA/SE reconstruction denominator zero.
@@ -5600,12 +5663,19 @@ policies:
         - mach_rsq
     out_of_range:
       default: reject
+      cli_help: |-
+        Handle a finite INFO score outside the accepted range.
+        • keep preserves the score and logs the discrepancy.
+        • null marks INFO as missing.
+        • reject excludes the variant.
+        • fail stops the chromosome.
       help: |-
         What it does: Decides what happens to an imputation quality score outside the allowed window.
         When it applies: chromosome step 11. The upper boundary is info.clip_tolerance for
           standard_info and info.mach_rsq_max for mach_rsq. Standard-INFO rounding overshoot between
           info.clip_max and info.clip_tolerance is rescaled before this action.
         Values:
+          keep - preserve the finite score as supplied and record a warning.
           null - the score is blanked and info.on_missing (default 'keep') decides whether the
             variant remains. If info.on_missing later rejects it, the rejected row retains
             'info_out_of_range' as its original scientific reason, with the two-policy action chain
@@ -5625,6 +5695,7 @@ policies:
         - 'null'
         - reject
         - fail
+        - keep
     clip_min:
       default: 0.0
       help: |-
@@ -5790,6 +5861,11 @@ policies:
         number_kind: float
     on_missing:
       default: keep
+      cli_help: |-
+        Handle missing INFO after range checking.
+        • keep preserves the variant with missing INFO.
+        • reject excludes the variant.
+        • fail stops the chromosome.
       help: |-
         What it does: Decides what happens to a variant that still has no imputation quality score
           after the range handling has run.
@@ -5881,7 +5957,8 @@ policies:
           appearing exactly once in the reject file. Every selectable field has its own registered
           rejection reason, including snp, ea, oa, info and n.
         Example: with the shipped list, a variant that has neither an EAF nor an SE is rejected under
-          'final_missing_eaf' only, because eaf comes before se; swap the two entries and the same
+          'final_missing_eaf' only when eaf.missing_action is 'reject', because eaf comes before se;
+          swap the two entries and the same
           variant is rejected under 'final_missing_se' instead.
         Note: imputation quality is left out on purpose - it is governed by info.on_missing at
           chromosome step 11 and by the filter stage later, not by this gate.
@@ -5956,9 +6033,8 @@ policies:
           keep - the missing values are counted and reported, and the variant is exported anyway.
           fail - the chromosome stops at the end of the step with a tally of how many variants were
             missing each field.
-        Example: with the shipped list of required fields, a variant that reaches step 13 with an empty
-          EAF is written to the reject file under 'final_missing_eaf' and never reaches the VCF; under
-          'keep' it is exported with an empty EAF.
+        Example: when eaf.missing_action is 'reject', a missing EAF is recorded as
+          'final_missing_eaf'. The EAF field uses its dedicated action.
         Note: 'keep' lets a variant into the exported file with an empty or infinite value in a field
           that every downstream tool expects, and step 13 is the last gate, so nothing after it will
           catch that.

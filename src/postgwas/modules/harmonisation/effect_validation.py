@@ -833,6 +833,7 @@ _FINAL_CHECK_POLICY_KEYS = [
     "final_check.require",
     "final_check.treat_as_missing",
     "final_check.on_missing",
+    "eaf.missing_action",
 ]
 
 
@@ -985,13 +986,19 @@ def final_completeness_check(
                 "number, or infinite. Nothing downstream can use a variant without it."
                 % (column, field)
             )
+            field_action = action
+            if field == "eaf":
+                field_action = pol.get("eaf.missing_action")
+                if field_action == "retain":
+                    field_action = "keep"
+                plain = "The aligned effect-allele frequency is missing."
             before = df.height
             df, _removed_unused, matched = _apply_rule(
-                df, mask, reason, action, ctx, rejects, FINAL_STEP_LABEL,
+                df, mask, reason, field_action, ctx, rejects, FINAL_STEP_LABEL,
                 "final check - %s missing" % field, plain,
             )
             qc_info["missing_by_field"][field] = int(matched)
-            if action == "reject":
+            if field_action == "reject":
                 removed = before - df.height
                 if removed:
                     qc_info["removed_by_reason"][reason] = int(removed)
@@ -1040,18 +1047,6 @@ def final_completeness_check(
         qc_info["removed_fraction"] = (
             (float(rows_in - rows_out) / float(rows_in)) if rows_in else 0.0
         )
-
-        if action == "fail":
-            total_missing = sum(qc_info["missing_by_field"].values())
-            if total_missing:
-                raise EffectValidationError(
-                    "%s variants are missing at least one required field and "
-                    "final_check.on_missing is 'fail'. Counts by field: %s. Set it to "
-                    "'reject' to remove them and record them in the reject file."
-                    % ("{:,}".format(total_missing),
-                       ", ".join("%s %s" % (k, "{:,}".format(v))
-                                 for k, v in qc_info["missing_by_field"].items() if v))
-                )
 
         ctx.set_rows(rows_out)
         ctx.extra["removed_by_reason"] = dict(qc_info["removed_by_reason"])

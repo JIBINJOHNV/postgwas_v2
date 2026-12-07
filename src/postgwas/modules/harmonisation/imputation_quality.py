@@ -855,6 +855,7 @@ def harmonise_imputation_quality(
         qc_info["out_of_range"] = n_out_of_range
         qc_info["rejected_out_of_range"] = 0
         qc_info["nullified_out_of_range"] = 0
+        qc_info["retained_out_of_range"] = 0
 
         if n_out_of_range > 0:
             explanation = (
@@ -890,6 +891,14 @@ def harmonise_imputation_quality(
                     step=STEP_LABEL,
                 )
                 qc_info["nullified_out_of_range"] = n_out_of_range
+            elif out_of_range == "keep":
+                qc_info["retained_out_of_range"] = n_out_of_range
+                step.qc(
+                    "imputation quality range",
+                    explanation + " The original scores were retained.",
+                    df.height, df.height, matched=n_out_of_range,
+                    outcome="kept", warn=True, step=STEP_LABEL,
+                )
             elif out_of_range == "reject":
                 df, removed = reject_rows(
                     df,

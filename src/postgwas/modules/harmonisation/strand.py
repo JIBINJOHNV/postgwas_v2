@@ -109,6 +109,7 @@ POLICY_KEYS = (
     "strand.palindromic_af_min_error_margin",
     "strand.unmatched_action",
     "strand.ambiguous_action",
+    "strand.multiallelic_action",
     "strand.af_tolerance",
     "strand.af_discordance_action",
     "strand.palindromic_af_discordance_action",
@@ -1488,7 +1489,20 @@ def harmonise_strand_orientation(
     # therefore precedes the native-EAF-only guard and is source independent.
     # Known multiallelic rows without a panel orientation must not reach the
     # adapter's fallback effect swap through unmatched_action=retain either.
-    unsupported_effect = pl.col(unsupported_effect_column).fill_null(False) | (
+    multiallelic_action = str(pol.get("strand.multiallelic_action"))
+    effect_swap = pl.col(unsupported_effect_column).fill_null(False)
+    external_frequency_approved = (
+        eaf_col is None
+        and _study_value(study_decision, "eaf_selected_source") == "external_eaf"
+    )
+    allow_pairwise_swap = multiallelic_action == "assume-pairwise" and external_frequency_approved
+    pairwise_swaps = tagged.filter(effect_swap).height if allow_pairwise_swap else 0
+    if pairwise_swaps and ctx is not None:
+        ctx.warn(
+            "Applied the explicitly declared pairwise effect contrast to %d multiallelic SNP swaps."
+            % pairwise_swaps
+        )
+    unsupported_effect = (effect_swap & pl.lit(not allow_pairwise_swap)) | (
         unmatched & (pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2) & pl.lit(unmatched_action == "retain")
     )
     tagged, n_unsupported_effect = reject_rows(
@@ -1497,11 +1511,11 @@ def harmonise_strand_orientation(
         detail="reported study SNP site has more than two alleles and requires an effect swap or lacks a verified reference orientation; external AF cannot establish the association model",
         warn_on_remove=True, warn_without_collector=True,
     )
-    if n_unsupported_effect and ambiguous_action == "fail":
+    if n_unsupported_effect and "fail" in (ambiguous_action, multiallelic_action):
         raise StrandOrientationError(
             "Chromosome %s contains %s unsupported multiallelic effect orientation(s). "
             "No frequency source establishes a safe BETA/Z transformation for these rows. "
-            "Original values were preserved; strand.ambiguous_action is 'fail'."
+            "Original values were preserved; a strand action is 'fail'."
             % (chromosome, n_unsupported_effect)
         )
     n_native_multiallelic_swaps = 0
@@ -1662,6 +1676,7 @@ def harmonise_strand_orientation(
         "palindromic_ambiguous": n_palindromic,
         "reference_ambiguous": n_ambiguous,
         "multiallelic_effect_orientation_unsupported": n_unsupported_effect,
+        "multiallelic_pairwise_effect_swaps": pairwise_swaps,
         "native_multiallelic_eaf_swap_unsupported": n_native_multiallelic_swaps,
         "native_reported_biallelic_snp_swaps": n_reported_biallelic_swaps,
         "native_frequency_swap_policy": pol.get("strand.native_frequency_swap"),

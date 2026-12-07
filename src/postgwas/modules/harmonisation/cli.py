@@ -195,16 +195,29 @@ _RUN_SUMMARY_FIELDS = (
 )
 
 
+POLICY_CLI_GROUPS = {
+    "strand": "Strand alignment and allele-frequency checks",
+    "eaf": "Effect-allele frequency retention",
+    "info": "Imputation quality",
+}
+POLICY_CLI_NAMES = {
+    "eaf.degenerate": "eaf-degenerate-action",
+    "info.on_missing": "info-missing-action",
+    "info.out_of_range": "info-out-of-range-action",
+}
+CLI_POLICIES = {
+    POLICY_CLI_NAMES.get(key, key.replace(".", "-").replace("_", "-")): policy
+    for key, policy in POLICIES.items() if policy.cli_help
+}
 STRAND_CLI_POLICIES = tuple(
-    policy for key, policy in POLICIES.items()
-    if key.startswith("strand.") and policy.cli_help
+    policy for policy in CLI_POLICIES.values() if policy.group == "strand"
 )
 
 
 CLI_OVERRIDE_PATHS = {
     **{
-        policy.key.replace(".", "_"): f"modules.harmonisation.policies.{policy.key}"
-        for policy in STRAND_CLI_POLICIES
+        name.replace("-", "_"): f"modules.harmonisation.policies.{policy.key}"
+        for name, policy in CLI_POLICIES.items()
     },
     "orientation_af_source": "modules.harmonisation.default_eaf.source",
     "orientation_af_column": "modules.harmonisation.default_eaf.column",
@@ -631,15 +644,16 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
                 reference.column,
             ),
         )
-    strand = parser.add_argument_group("Strand alignment and allele-frequency checks")
-    for policy in STRAND_CLI_POLICIES:
-        option = "--" + policy.key.replace(".", "-").replace("_", "-")
+    policy_groups = {
+        group: parser.add_argument_group(title) for group, title in POLICY_CLI_GROUPS.items()
+    }
+    for name, policy in CLI_POLICIES.items():
         kwargs = (
             {"choices": policy.validator.members, "metavar": "VALUE"}
             if policy.type == "enum" else {"type": float, "metavar": "FLOAT"}
         )
-        strand.add_argument(
-            option,
+        policy_groups[policy.group].add_argument(
+            "--" + name,
             default=argparse.SUPPRESS,
             help=f"{policy.cli_help}\n{format_cli_default(policy_defaults.get(policy.key))}",
             **kwargs,
@@ -665,7 +679,7 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("vcf.keep_gwas2vcf_intermediate"),
         ),
     )
-    quality = parser.add_argument_group("Imputation quality")
+    quality = policy_groups["info"]
     quality.add_argument(
         "--fixed-info",
         type=_unit_interval_float,

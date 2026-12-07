@@ -23,6 +23,15 @@ modules:
   harmonisation:
     enabled: true
     policies:
+      strand:
+        multiallelic_action: reject
+      eaf:
+        missing_action: retain
+        missing_fallback: none
+        degenerate: keep
+      info:
+        out_of_range: reject
+        on_missing: keep
       chromosome:
         # Set true, or supply --exclude-chr-x, to exclude X before scientific QC.
         # An omitted CLI flag preserves this YAML value.

@@ -797,6 +797,9 @@ replacement or library-declared frequency source. Reject them as
 `strand.ambiguous_action: fail` stops instead. Under unmatched retention,
 known multiallelic rows without reference orientation are also rejected so
 the adapter cannot later perform an unverified fallback effect swap.
+An explicit `strand.multiallelic_action: assume-pairwise` permits a uniquely
+oriented swap with an approved external EAF source. The external lookup uses
+the aligned allele pair, and the chromosome log counts the assumed swaps.
 Unswapped, uniquely oriented per-allele associations keep their own effects
 and supplied/approved frequencies, subject to normal QC. A true multiallelic
 study palindrome cannot use a fictitious `1-EAF` competitor in automatic
@@ -997,8 +1000,9 @@ generation. dbSNP IDs are assigned later by exact CHROM, POS, REF, and ALT match
 Confirm that every
 required column exists and that required row values are present. A completely
 absent required column fails rather than being skipped. Under the default
-final completeness policy, a variant that still lacks a required EAF is
-excluded as `final_missing_eaf` before VCF export.
+EAF policy, a variant with missing EAF can proceed to VCF export. Set
+`eaf.missing_action: reject` to exclude it as `final_missing_eaf`. Other
+required fields follow `final_check.on_missing`.
 
 Before export, PostGWAS verifies:
 
