@@ -23,7 +23,6 @@ from scipy.stats import norm, spearmanr
 from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.core.paths import configured_output_path
 from postgwas.core.reference_resources import require_file_inventory, validate_table_header
-from postgwas.core.validation_reporting import register_file_availability_bundle
 from postgwas.modules.imputation.allele_frequency import (
     SignedFrequencyReference,
     add_reference_frequency_qc,
@@ -205,22 +204,6 @@ def validate_pred_ld_reference(
                 path, delimiter=",", required_columns=required_columns[kind],
                 label=f"PRED-LD TOP-LD {kind}",
             )
-    register_file_availability_bundle(
-        files,
-        "PRED-LD chromosome reference bundle",
-        (
-            ("count", "chromosomes", list(chromosomes)),
-            (
-                "success",
-                "pred_ld_reference_files",
-                "%d / %d" % (len(files), len(files)),
-            ),
-            ("count", "pred_ld_reference_file_kinds", list(file_kinds)),
-            ("analysis", "pred_ld_reference_mode", mode),
-            ("genetic", "population", population),
-            ("info", "pred_ld_reference_directory", reference_root, True),
-        ),
-    )
     return root, files
 
 

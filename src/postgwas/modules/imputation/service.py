@@ -22,6 +22,7 @@ from postgwas.core.required_arguments import (
     require_resolved_arguments,
 )
 from postgwas.core.reference_resources import contained_resource_path
+from postgwas.core.validation_reporting import register_file_validation_bundle
 from postgwas.modules.formatting.reference_identifiers import configure_required_variant_identifier_type
 from postgwas.modules.harmonisation.cli import (
     harmonisation_executable_requirements,
@@ -55,6 +56,7 @@ class PredLDPipelineResources:
     resource_root: Path
     file_identities: tuple[PreflightFileIdentity, ...]
     signed_frequency_reference: SignedFrequencyReference
+    support_files: tuple[Path, ...] = ()
 
 
 def resolve_imputation_configuration(args):
@@ -157,6 +159,7 @@ def _validate_signed_frequency_reference(configuration, resource_root, bcftools)
         default_eaf_colmap={}, external_eaf_colmap={}, external_info_colmap={},
         policies=load_policies(harmonisation.policies), require_default_eaf=False,
         resource_keys=("default_comparison_af_file",), validate_frequency_semantics=False,
+        summarise_resources=False,
     )
     if set(validation["chromosomes"]) != set(paths):
         raise ValueError("Signed-LD AF requires a validated comparison reference for every selected chromosome.")
@@ -203,11 +206,8 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
             configuration.modules.harmonisation.vcf_processing.liftover_plugin,
         ),
     )
-    resource_files = [
-        *reference_files, script, script.with_name("pred_ld.py"),
-        script.with_name("pred_ld_functions.py"),
-    ]
-    resource_files.extend(
+    support_files = [script, script.with_name("pred_ld.py"), script.with_name("pred_ld_functions.py")]
+    support_files.extend(
         Path(value).expanduser().resolve()
         for value in executables.values()
         if Path(value).expanduser().is_file()
@@ -223,10 +223,11 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
         harmonisation_executables=executables,
         resource_root=resource_root,
         file_identities=signed_identities + capture_preflight_file_identities(
-            resource_files,
+            (*reference_files, *support_files),
             label="PRED-LD resource",
         ),
         signed_frequency_reference=signed_reference,
+        support_files=tuple(support_files),
     )
 
 
@@ -250,7 +251,8 @@ def preflight_imputation_pipeline(
             % (observed_build, configured_build)
         )
     resources = _validate_imputation_resources(configuration)
-    _configure_imputation_variant_identifiers(args, configuration, resources)
+    identifier_type = _configure_imputation_variant_identifiers(args, configuration, resources)
+    _register_imputation_preflight_summary(resources, identifier_type)
     return pipeline_preflight_evidence(
         "imputation",
         preflight_evidence,
@@ -289,10 +291,37 @@ def _configure_imputation_variant_identifiers(args, configuration, resources):
             "PRED-LD chromosome annotations use different identifier "
             "conventions (%s). Supply a panel with one convention." % details
         )
+    identifier_type = next(iter(conventions.values()))
     configure_required_variant_identifier_type(
         args, formatting, consumer="PRED-LD TOP-LD reference",
-        formatter_target="pred_ld", required_type=next(iter(conventions.values())),
+        formatter_target="pred_ld", required_type=identifier_type,
         respect_global=False,
+    )
+    return identifier_type
+
+
+def _register_imputation_preflight_summary(resources, identifier_type):
+    configuration = resources.configuration
+    module = configuration.modules.imputation
+    count = len(configuration.modules.formatting.chromosomes)
+    chromosome_label = "chromosome" if count == 1 else "chromosomes"
+    comparisons = tuple(dict.fromkeys(resources.signed_frequency_reference.paths.values()))
+    register_file_validation_bundle(
+        (*resources.reference_files, *comparisons, *resources.support_files),
+        "PRED-LD chromosome reference bundle",
+        (
+            ("info", "validation_scope",
+             f"{module.genome_build.value} / {module.population.value} · {count} {chromosome_label}"),
+            ("success", "pred_ld_preflight_resources",
+             f"TOP-LD: {len(resources.reference_files)} files checked (sampled IDs: {identifier_type})"
+             f" · AF references: {len(comparisons)} indexed VCFs checked · Required tools found"),
+        ),
+        covered_checks=(
+            "configured header columns", "at least one data record", "sampled identifier convention",
+            "command invocation", "harmonisation.vcf_index", "harmonisation.vcf_header",
+        ),
+        covered_metric_keys=("columns", "identifier_type", "sampled_rows", "command", "purpose"),
+        availability_paths=resources.support_files,
     )
 
 

@@ -41,6 +41,10 @@ formatter to create PRED-LD input tables. The validated resource identities are
 rechecked before imputation so a replaced reference cannot be consumed without
 restarting validation.
 
+The terminal shows one imputation preflight summary for the TOP-LD files,
+indexed AF references, and required tools. A failed check shows the affected
+path and reason. The detailed checks remain in `run_metadata/input_validation.yaml`.
+
 ## Command
 
 See [full CLI options](#full-cli-options) for each flag and its purpose.

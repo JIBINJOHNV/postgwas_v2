@@ -69,6 +69,7 @@ class FileValidationBundle:
     covered_metric_keys: frozenset[str]
     availability_only: bool
     table: tuple[str, str] | None = None
+    availability_paths: frozenset[str] = frozenset()
 
 
 def group_file_validations(records):
@@ -201,6 +202,7 @@ def _file_fields(group, settings, *, duplicate_name=False, file_number=None, upd
         fields.append(screen_field(kind, label, value, indent=10,
                                    label_width=SUMMARY_CARD_LABEL_WIDTH, path_value=path_value))
 
+    exact_path = exact_path or group.status in {"failed", "blocked"}
     if not update or exact_path:
         full_path = duplicate_name or exact_path
         add("info", "File", group.path if full_path else Path(group.path).name,
@@ -664,6 +666,7 @@ class FileValidationDisplay:
         covered_metric_keys=(),
         availability_only,
         table=None,
+        availability_paths=(),
     ):
         """Register compact screen metadata without changing validation evidence."""
         resolved_paths = tuple(dict.fromkeys(
@@ -671,6 +674,14 @@ class FileValidationDisplay:
         ))
         if not resolved_paths:
             raise ValueError("A file-validation bundle requires at least one path")
+        resolved_availability = frozenset(
+            str(Path(path).expanduser().resolve()) for path in availability_paths
+        )
+        if resolved_availability and (
+            availability_only or table is not None
+            or not resolved_availability < set(resolved_paths)
+        ):
+            raise ValueError("Availability paths must name a proper subset of a validated bundle.")
         settings = self.configuration.logging.file_validation
         if role not in settings.role_labels:
             raise ValueError("Unknown configured file-validation role: %s" % role)
@@ -699,6 +710,7 @@ class FileValidationDisplay:
             frozenset(str(value) for value in covered_metric_keys),
             bool(availability_only),
             tuple(map(str, table)) if table is not None else None,
+            resolved_availability,
         )
         key = (bundle.role, bundle.paths) if bundle.table is None else (bundle.role, "table", bundle.table)
         previous = self.validation_bundles.get(key)
@@ -740,7 +752,7 @@ class FileValidationDisplay:
                 return False
             if set(record.metrics) - bundle.covered_metric_keys:
                 return False
-        if bundle.availability_only:
+        if bundle.availability_only or group.path in bundle.availability_paths:
             return has_check and not has_substantive_check
         return has_substantive_check
 
@@ -991,12 +1003,14 @@ def register_file_validation_bundle(
     covered_checks,
     covered_metric_keys=(),
     table=None,
+    availability_paths=(),
 ):
     """Request compact display of an explicitly summarized validated bundle.
 
     Every member and check remains in the audit. The bundle is rendered only
     when every member passed and every recorded substantive check and metric is
-    declared here; otherwise ordinary per-file cards remain visible.
+    declared here; otherwise ordinary per-file cards remain visible. Explicit
+    availability paths can share a summary while retaining availability status.
     An explicit ``table=(filename_pattern, format)`` instead presents observed
     checks and numeric metric ranges per purpose; problems retain exact-path
     cards and every detailed observation remains in the unchanged audit.
@@ -1012,6 +1026,7 @@ def register_file_validation_bundle(
             covered_metric_keys=covered_metric_keys,
             availability_only=False,
             table=table,
+            availability_paths=availability_paths,
         )
 
 

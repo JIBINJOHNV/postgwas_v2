@@ -149,6 +149,7 @@ logging:
       pred_ld_reference_file_kinds: Reference file types
       pred_ld_reference_mode: Reference mode
       pred_ld_reference_directory: Reference directory
+      pred_ld_preflight_resources: Resources
       mixer_resource_type: Resource type
       mixer_chromosome_files: Chromosome files
       mixer_pattern: Configured file pattern
@@ -180,7 +181,7 @@ logging:
       liftover chain: Liftover chain
       LDSC chromosome reference bundle: LDSC chromosome reference resources
       LDSC cell-type reference bundle: LDSC cell-type reference resources
-      PRED-LD chromosome reference bundle: PRED-LD chromosome reference resources
+      PRED-LD chromosome reference bundle: Imputation preflight
       MiXeR chromosome resource bundle: MiXeR chromosome resources
       MiXeR replicated fit extract bundle: MiXeR replicated fit-extract resources
       FLAMES annotation resource bundle: FLAMES annotation resources
