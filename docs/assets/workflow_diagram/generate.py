@@ -28,20 +28,12 @@ def box_center(b):
     return (b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
 
 
-def box_edge_point(b, towards_xy):
-    cx, cy = box_center(b)
-    tx, ty = towards_xy
-    dx, dy = tx - cx, ty - cy
-    if dx == 0 and dy == 0:
-        return (cx, cy)
-    hw, hh = b["w"] / 2, b["h"] / 2
-    scale_candidates = []
-    if dx != 0:
-        scale_candidates.append(hw / abs(dx))
-    if dy != 0:
-        scale_candidates.append(hh / abs(dy))
-    s = min(scale_candidates)
-    return (cx + dx * s, cy + dy * s)
+def box_top(b):
+    return b["y"] + b["h"]
+
+
+def box_bottom(b):
+    return b["y"]
 
 
 def queue_rich_row(ax, x, y, segments, fontsize, ha="left", max_width=None,
@@ -178,61 +170,114 @@ def draw_box(ax, b):
                        max_width=content_w, line_height=2.0)
 
 
+# Every connector in the figure is drawn as an orthogonal (right-angle)
+# polyline -- the standard flowchart convention -- never a diagonal line or
+# a freehand curve. One routine builds the waypoints for each of a handful
+# of named shapes; one routine draws whatever waypoints it is given, with a
+# single arrowhead at the very end. Nothing is drawn on a diagonal, so
+# nothing in the figure reads as a stray or "drifting" line.
+
+
+def _waypoints_straight(src, dst, a):
+    """Two boxes that already share a row (same y) or a column (same x):
+    a direct line between the facing edges, at an optional explicit
+    coordinate (src_x/dst_x/y) when the default center would do the wrong
+    thing (e.g. a wide box whose center is not where the line should land).
+    """
+    same_row = abs(box_center(src)[1] - box_center(dst)[1]) < 0.01
+    if same_row:
+        y = a.get("y", box_center(src)[1])
+        left, right = (src, dst) if src["x"] < dst["x"] else (dst, src)
+        x0 = left["x"] + left["w"]
+        x1 = right["x"]
+        p0 = (x0, y) if left is src else (x1, y)
+        p1 = (x1, y) if left is src else (x0, y)
+        return [p0, p1]
+    # Same column (vertical): src above dst, or dst above src.
+    x = a.get("x", box_center(src)[0])
+    if box_center(src)[1] > box_center(dst)[1]:
+        return [(x, box_bottom(src)), (x, box_top(dst))]
+    return [(x, box_top(src)), (x, box_bottom(dst))]
+
+
+def _waypoints_elbow(src, dst, a):
+    """General case for two boxes in different rows whose centers are not
+    aligned: out of the near (facing) edge, one bend halfway across the
+    gap between the rows, into the facing edge of the other box. A single
+    shape covers "flows down" and "flows up" by picking the edges that
+    actually face each other.
+    """
+    sx = a.get("src_x", box_center(src)[0])
+    dx = a.get("dst_x", box_center(dst)[0])
+    if box_center(src)[1] > box_center(dst)[1]:
+        y_src, y_dst = box_bottom(src), box_top(dst)
+    else:
+        y_src, y_dst = box_top(src), box_bottom(dst)
+    y_bend = y_src + (y_dst - y_src) * a.get("bend_frac", 0.5)
+    return [(sx, y_src), (sx, y_bend), (dx, y_bend), (dx, y_dst)]
+
+
+def _waypoints_arch(src, dst, a):
+    """Two boxes in the same row with something between them: a staple
+    that leaves the TOP of src, clears everything in the row, and drops
+    into the TOP of dst (side="top") -- or the mirror image along the
+    BOTTOM of both (side="bottom"), used for a feedback pair that loops
+    underneath two side-by-side boxes instead of squeezing through the
+    narrow gap between them.
+    """
+    sx = a.get("src_x", box_center(src)[0])
+    dx = a.get("dst_x", box_center(dst)[0])
+    side = a.get("side", "top")
+    if side == "top":
+        edge_src, edge_dst = box_top(src), box_top(dst)
+        y_track = max(edge_src, edge_dst) + a["offset"]
+    else:
+        edge_src, edge_dst = box_bottom(src), box_bottom(dst)
+        y_track = min(edge_src, edge_dst) - a["offset"]
+    return [(sx, edge_src), (sx, y_track), (dx, y_track), (dx, edge_dst)]
+
+
+WAYPOINT_BUILDERS = {
+    "straight": _waypoints_straight,
+    "elbow": _waypoints_elbow,
+    "arch": _waypoints_arch,
+}
+
+
+def _segment_lengths(waypoints):
+    return [abs(x1 - x0) + abs(y1 - y0)
+            for (x0, y0), (x1, y1) in zip(waypoints, waypoints[1:])]
+
+
 def draw_arrow(ax, a):
     src, dst = BY_ID[a["src"]], BY_ID[a["dst"]]
-    c_src, c_dst = box_center(src), box_center(dst)
     style = a.get("style", "straight")
     bold = a.get("bold", False)
+    dashed = a.get("dashed", False)
     color = "#15573a" if bold else "#6b7280"
-    lw = 2.0 if bold else 1.4
+    lw = 2.1 if bold else 1.5
 
-    if style == "arc":
-        p0 = (c_src[0], src["y"] + src["h"])
-        p1 = (c_dst[0], dst["y"] + dst["h"])
-        conn = "arc3,rad=%s" % a.get("rad", -0.3)
-        arrow = FancyArrowPatch(p0, p1, connectionstyle=conn,
-                                  arrowstyle="-|>", mutation_scale=14,
-                                  linewidth=lw, color=color, zorder=1,
-                                  shrinkA=2, shrinkB=2)
-        ax.add_patch(arrow)
-        mx, my = (p0[0] + p1[0]) / 2, max(p0[1], p1[1]) + 7.5
-    elif style == "under":
-        # A pair of arrows feeding back between two side-by-side boxes is
-        # routed through the blank band beneath both of them (rather than
-        # the narrow side-gap between them, which is too tight for a label),
-        # at a fixed absolute y, approaching each box from below.
-        y = a["y"]
-        x_src = a.get("src_x", c_src[0])
-        x_dst = a.get("dst_x", c_dst[0])
-        p0, p1 = (x_src, y), (x_dst, y)
-        arrow = FancyArrowPatch(p0, p1, arrowstyle="-|>", mutation_scale=13,
-                                  linewidth=lw, color=color, zorder=1,
-                                  shrinkA=0, shrinkB=0)
-        ax.add_patch(arrow)
-        mx, my = (p0[0] + p1[0]) / 2, y + 0.55
-    elif style == "down":
-        # A straight vertical drop from a source box's bottom edge into the
-        # wide synthesis bar directly beneath it -- avoids the generic
-        # edge-intersection math picking a side edge when a box is much
-        # wider than it is tall relative to the line of sight to the target.
-        x = a.get("x", c_src[0])
-        p0 = (x, src["y"])
-        p1 = (x, dst["y"] + dst["h"])
-        arrow = FancyArrowPatch(p0, p1, arrowstyle="-|>", mutation_scale=13,
-                                  linewidth=lw, color=color, zorder=1)
-        ax.add_patch(arrow)
-        mx, my = p0[0], (p0[1] + p1[1]) / 2
-    else:
-        p0 = box_edge_point(src, c_dst)
-        p1 = box_edge_point(dst, c_src)
-        linestyle = "dashed" if style == "dashed" else "solid"
-        arrow = FancyArrowPatch(p0, p1, arrowstyle="-|>", mutation_scale=13,
-                                  linewidth=lw, color=color, linestyle=linestyle,
-                                  zorder=1)
-        ax.add_patch(arrow)
-        mx, my = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2 + 1.3
+    waypoints = WAYPOINT_BUILDERS[style](src, dst, a)
+    xs, ys = [p[0] for p in waypoints], [p[1] for p in waypoints]
+
+    ax.plot(xs, ys, color=color, linewidth=lw, zorder=1,
+            linestyle="dashed" if dashed else "solid",
+            solid_capstyle="round", dash_capstyle="round",
+            solid_joinstyle="round")
+    # A short FancyArrowPatch laid exactly over the final segment supplies
+    # the arrowhead; its own line redraws that one segment, which is
+    # harmless since it is identical in color/width to the line beneath it.
+    head = FancyArrowPatch(waypoints[-2], waypoints[-1], arrowstyle="-|>",
+                            mutation_scale=13, linewidth=lw, color=color,
+                            linestyle="dashed" if dashed else "solid",
+                            shrinkA=0, shrinkB=0, zorder=1)
+    ax.add_patch(head)
 
     if a.get("label"):
+        lengths = _segment_lengths(waypoints)
+        i = max(range(len(lengths)), key=lambda k: lengths[k])
+        (x0, y0), (x1, y1) = waypoints[i], waypoints[i + 1]
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
         ax.text(mx, my, a["label"], ha="center", va="center", fontsize=8.4,
                  fontweight="bold" if bold else "normal",
                  color=color,
@@ -245,8 +290,8 @@ def build_figure():
     PENDING_ROWS = []
     fig, ax = plt.subplots(figsize=(16.0, 12.6), dpi=150)
     ax.set_xlim(0, CANVAS_W)
-    # Extra headroom above the top row so the sample_sheet -> harmonisation
-    # arc (which bulges above both boxes' top edge) is never clipped.
+    # Extra headroom above the top row for the sample_sheet -> harmonisation
+    # arch, which clears "Prepare the references" by routing above it.
     ax.set_ylim(-7, CANVAS_H + 8)
     ax.axis("off")
     ax.set_aspect("equal")

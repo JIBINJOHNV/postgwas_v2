@@ -142,31 +142,43 @@ BOXES = [
                      ("FLAMES", wiki("docs/wiki/modules/flames.md#pipeline-mode"))]),
 ]
 
+# Every arrow is one of three orthogonal (right-angle) shapes -- see
+# generate.py's WAYPOINT_BUILDERS:
+#   straight -- two boxes already sharing a row or a column: a direct line.
+#   elbow    -- two boxes in different rows, not column-aligned: out of the
+#               near edge, one bend halfway across the gap, into the near
+#               edge of the other box.
+#   arch     -- two boxes in the SAME row with something between them: a
+#               staple that clears everything else in that row, over the
+#               top (side="top") or under the bottom (side="bottom").
+# No arrow is ever a diagonal line or a freehand curve.
 ARROWS = [
-    dict(src="sample_sheet", dst="harmonisation", style="arc", rad=-0.11),
+    dict(src="sample_sheet", dst="harmonisation", style="arch", side="top", offset=5),
     dict(src="references", dst="harmonisation", style="straight"),
-    dict(src="harmonisation", dst="qc_assessment", style="straight"),
-    # Routed through the blank band beneath both boxes (there is no box at
-    # x<55 between the downstream bar and this row), so the loop and its
-    # labels never cross either box's own text.
-    # anchored a few units left of QC assessment's center so this pair never
-    # crosses through the "optional" filtering arrow dropping from that same
-    # center point just below.
+    dict(src="harmonisation", dst="qc_assessment", style="elbow"),
+    # The feedback pair loops under both boxes (there is no box at x<55
+    # between the downstream bar and this row) rather than squeezing through
+    # the narrow side-gap between them. Anchored left of x=80 so neither
+    # loop crosses the "optional" filtering arrow dropping from that column.
     dict(src="qc_assessment", dst="imputation", label="VCF for imputation",
-         style="under", y=84.6, src_x=70),
+         style="arch", side="bottom", offset=2.8, src_x=70, dst_x=14),
     dict(src="imputation", dst="qc_assessment", label="Re-harmonised VCF",
-         style="under", y=82.4, bold=True, dst_x=70),
+         style="arch", side="bottom", offset=4.4, src_x=34, dst_x=76, bold=True),
     dict(src="qc_assessment", dst="visualization", style="straight"),
     dict(src="qc_assessment", dst="filtering", label="optional", style="straight"),
-    dict(src="qc_assessment", dst="downstream", style="straight"),
+    # (No separate QC-assessment -> downstream arrow: filtering sits
+    # directly beneath QC assessment in the same column, so that arrow would
+    # only ever be drawn underneath -- and hidden by -- the filtering box.
+    # The downstream bar's own description already states the VCF it
+    # receives is "optionally filtered".)
     dict(src="filtering", dst="downstream", style="straight"),
-    dict(src="geneset", dst="pathway_enrichment", style="dashed"),
-    dict(src="geneassoc", dst="gene_prioritisation", style="dashed"),
-    dict(src="geneassoc", dst="magmacovar", style="straight"),
-    dict(src="variantlocus", dst="finemapping", label="Standard clumping loci", style="straight", bold=True),
-    dict(src="gene_prioritisation", dst="caldera_flames", label="PoPS scores", style="down", bold=True),
-    dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="down", bold=True),
-    dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="down", bold=True),
+    dict(src="geneset", dst="pathway_enrichment", style="elbow", dashed=True),
+    dict(src="geneassoc", dst="gene_prioritisation", style="elbow", dashed=True),
+    dict(src="geneassoc", dst="magmacovar", style="elbow"),
+    dict(src="variantlocus", dst="finemapping", label="Standard clumping loci", style="elbow", bold=True),
+    dict(src="gene_prioritisation", dst="caldera_flames", label="PoPS scores", style="straight", bold=True),
+    dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="straight", bold=True),
+    dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="straight", bold=True),
 ]
 
 FOOTNOTE = [
