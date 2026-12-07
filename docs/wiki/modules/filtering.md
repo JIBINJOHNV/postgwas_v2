@@ -1,218 +1,80 @@
-# Filtering
+# GWAS-VCF filtering
+
+Use filtering to create an indexed GWAS-VCF containing variants that pass your
+rules. The pipeline uses that new VCF for later analyses. To see how many
+variants would pass without creating a filtered VCF, use
+[QC summary](qc-summary.md).
 
 ## On this page
 
-- [Purpose](#purpose)
-- [What the analysis does](#what-the-analysis-does)
-- [When to use it](#when-to-use-it)
 - [Input requirements](#input-requirements)
-- [Direct mode](#direct-mode)
 - [Pipeline mode](#pipeline-mode)
-  - [Explicit filtering policy](#explicit-filtering-policy)
-  - [Run filtering](#run-filtering)
+- [Read the counts](#read-the-counts)
 - [Filtering options](#filtering-options)
-- [Parameters](#parameters)
-- [Processing steps](#processing-steps)
+- [Pipeline options](#pipeline-options)
+- [Command examples](#command-examples)
+  - [Save and reuse a policy](#save-and-reuse-a-policy)
+  - [Explicit filtering policy](#explicit-filtering-policy)
+  - [Keep an audit copy of all variants](#keep-an-audit-copy-of-all-variants)
 - [Outputs](#outputs)
-- [QC and logs](#qc-and-logs)
-- [Interpretation](#interpretation)
-- [Common problems](#common-problems)
-- [Limitations](#limitations)
-- [Scientific references](#scientific-references)
-
-## Purpose
-
-Filtering materializes a QC-filtered, bgzip-compressed, indexed GWAS-VCF using
-one schema-validated filtering configuration. The same resolved configuration
-is used by the standalone command and the pipeline.
-
-## What the analysis does
-
-PostGWAS can filter on negative log10 P-value, minor-allele frequency,
-imputation quality, study/reference allele-frequency difference, variant type,
-palindromic-allele ambiguity, and a build-specific MHC interval. Missing-value
-actions are explicit for every nullable field used by an active rule.
-
-`minimum_neglog10_p` is compared with the configured `FORMAT/LP` field. It is
-not a raw P-value: genome-wide significance at P ≤ 5×10⁻⁸ corresponds to
-approximately `7.30103`.
-
-The genome build is inferred only from the authoritative harmonisation metadata
-line `##genome_build=<build>`. Each input must contain exactly one such line,
-and its complete value must match a build in `resources.genomes`. Filename text,
-`##reference`, contig `assembly`, and liftover metadata are not used as
-substitutes. This prevents inherited source-build metadata from overriding the
-build explicitly assigned to the merged VCF.
-
-When MHC removal is enabled, filtering selects the matching entry from
-`mhc_regions`, requires the header to declare contigs, and requires the
-configured chromosome to match a header contig. The equivalent `6`/`chr6`
-spelling is accepted and logged. A missing build-specific region or MHC contig
-is an error because continuing would silently retain the region.
-
-`--mhc-chrom`, `--mhc-start`, and `--mhc-end` optionally override the selected
-build-specific region. Each supplied value applies only to the build inferred
-from the current VCF; omitted values continue to come from that build's
-`mhc_regions` entry. A coordinate override is rejected unless MHC removal is
-enabled, preventing an apparently accepted but inactive region setting. CLI
-help displays the GRCh37 and GRCh38 defaults for each option directly from
-these schema-validated YAML entries rather than presenting an ambiguous single
-coordinate or `unset`.
-
-The packaged one-based, inclusive Genome Reference Consortium MHC intervals are
-GRCh37 `6:28,477,797–33,448,354` and GRCh38
-`6:28,510,120–33,480,577`. PostGWAS converts the selected start to zero-based,
-half-open BED coordinates when it invokes bcftools. These intervals describe
-the GRC MHC region, not a broader extended-MHC convention; edit the appropriate
-`mhc_regions` entry if an analysis protocol requires a different definition.
-
-## When to use it
-
-Use filtering after harmonisation when you need a reproducible GWAS-VCF subset
-for downstream analyses with explicit MAF, INFO, significance, variant-type,
-strand-ambiguity, reference-frequency, or MHC rules. Do not use it to repair an
-incorrect build, allele orientation, or study-sample mapping.
-
-The default output is a hard-filtered VCF containing only passing variants.
-When an audit needs record-level failure evidence, enable
-`write_soft_filter_vcf` or pass `--write-soft-filter-vcf`. This writes an
-additional VCF that retains every input record and adds one or more semantic
-FILTER IDs for the active removal rules that record failed. The hard-filtered
-VCF remains the pipeline output used by downstream modules.
+  - [Scientific reports](#scientific-reports)
+  - [Run records](#run-records)
+- [If the step fails](#if-the-step-fails)
+- [How filtering applies the rules](#how-filtering-applies-the-rules)
 
 ## Input requirements
 
-- A non-empty PostGWAS-harmonised `.vcf` or `.vcf.gz` with unique, non-empty
-  origin metadata: by default `postgwas_version`, `postgwas_dataset_id`, and
-  `postgwas_vcf_status`. Names come from the shared
-  `modules.formatting.input_contract.provenance_headers` configuration.
-- A VCF header containing exactly one authoritative `##genome_build=<build>`
-  declaration, active FORMAT/INFO tags, and,
-  when MHC removal is active, contigs.
-- The configured `bcftools`, `tabix`, and `bash` executables.
-- A filename-safe dataset ID and an output directory.
-- The correct reference-population INFO tag when AF concordance is active.
+Start with an indexed, single-sample PostGWAS-harmonised GWAS-VCF. Keep its
+`.tbi` or `.csi` index beside it. The VCF needs a supported
+`##genome_build=<build>` declaration, the PostGWAS provenance headers, and
+the required INFO and FORMAT fields. The pipeline checks these declarations
+and requires exactly one sample column before filtering starts.
 
-Filtering resolves bcftools from `resources.executables.bcftools`. Set that
-key in the run configuration if you use a nonstandard executable path.
-
-## Direct mode
-
-Filtering runs through the pipeline. To see the options for the single-step pipeline, run:
-
-```console
-postgwas pipeline --modules sumstat_filter --help
-```
+For the packaged frequency comparison, the VCF must contain `INFO/EUR`. Set
+`--reference-af-column` if your study uses a different compatible reference
+tag. The step uses the configured `bcftools`, `tabix`, and `bash`
+executables. [bcftools filtering documentation](https://samtools.github.io/bcftools/bcftools.html)
 
 ## Pipeline mode
 
-Each filtering switch is enabled by writing the option itself, for example
-`--include-indels` or `--write-soft-filter-vcf`. Omitting a switch supplies no
-CLI override, so the value continues to come from canonical YAML. These
-filtering settings do not expose duplicate `--no-*` aliases or accept a
-trailing `true`/`false` value. The packaged filtering defaults for
-`include_indels`, `remove_palindromic`, `remove_mhc`, and
-`write_soft_filter_vcf` are all `false`, so each behavior is opt-in. A custom
-run configuration remains authoritative when its value is not overridden by a
-presence flag.
-
-### Explicit filtering policy
+Replace the input path and dataset ID in this command.
 
 ```console
 postgwas pipeline \
   --modules sumstat_filter \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --dataset-id STUDY \
-  --output-directory results/filtering \
-  --minimum-maf 0.01 \
-  --minimum-info 0.7 \
-  --minimum-neglog10-p 7.30103 \
-  --maximum-neglog10-p 10 \
-  --maximum-maf 0.2 \
-  --remove-mhc \
-  --mhc-chrom 6 \
-  --mhc-start 28477797 \
-  --mhc-end 33448354
+  --output-directory results/filtering
 ```
 
-Use `--maximum-neglog10-p` to keep records at or below the upper
-`−log10(P)` bound. For example, `--maximum-neglog10-p 10` keeps
-`P ≥ 1e-10`. Use `--maximum-maf` to keep records at or below the upper
-study minor allele frequency bound, where `MAF = min(AF, 1 − AF)`.
-For example, `--maximum-maf 0.2` accepts study ALT frequencies of
-`AF ≤ 0.2` or `AF ≥ 0.8` subject to the other active rules. Both upper
-bounds are disabled by default, include equality, and follow the existing
-missing-value policy for their field. In a combined filter and QC summary
-pipeline, a shared CLI bound applies to both steps. Separate module YAML
-settings can specify different bounds.
+For this GRCh37 example, the passing VCF is
+`results/filtering/01_filter_pre_imp/STUDY_GRCh37_filtered.vcf.gz`.
 
-To add the all-record audit VCF without changing the downstream hard-filtered
-output, append `--write-soft-filter-vcf`.
+With the packaged settings, records need a study minor allele frequency of at
+least 1%, an imputation quality score of at least 0.70, and a study–reference
+allele-frequency difference of no more than 20 percentage points. The SNP-only
+rule is active. P-value bounds, upper MAF and INFO bounds, the palindromic rule,
+and MHC exclusion are off by default.
 
-Command-line option names are not always identical to the configuration keys
-they set: `--minimum-maf` sets `maf_min`, `--minimum-info` sets `info_min`, and
-`--maximum-info` sets `info_max`. The common QC-policy options use the same
-public names in `sumstat_filter` and the `qc_summary` pipeline step, including
-`--missing-pvalue-action`, `--missing-af-action`, and
-`--missing-info-action`. Use `postgwas pipeline --modules sumstat_filter --help` for the current
-option names and `postgwas config export --module filtering` for the current
-configuration keys.
+## Read the counts
 
-`info_max` accepts values from 0 through 2, inclusive; its default is `null`,
-so no upper INFO filter is applied unless the user selects one. The upper
-ceiling supports MaCH Rsq values through 2. Filtering does not infer the score
-type: choose the scientifically appropriate `--maximum-info` value for the VCF
-being filtered (for example, 1 or 1.05 for a standard INFO policy, or up to 2
-for MaCH Rsq).
+A variant can fail more than one rule. If 20 variants fail the MAF rule and 10
+fail the score rule, with five failing both, those two rules remove **25
+distinct variants**. If MAF comes first, the report assigns 20 primary
+removals to MAF and five to the score rule. The score rule still shows 10
+matches, including five that already failed MAF. Sum the primary removals
+to reconcile the total removed.
 
-Filtering and QC summary consume the same validated scientific-policy contract
-and have parity regression coverage when the same values are selected. Both
-set `info_max: null` by default. Both also leave the palindromic and MHC rules
-off by default.
-
-### Run filtering
-
-Start from an indexed, single-sample PostGWAS-harmonised VCF. Selecting
-`sumstat_filter` runs filtering as the requested pipeline analysis:
-
-```console
-postgwas pipeline \
-  --modules sumstat_filter \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --minimum-maf 0.01 \
-  --minimum-info 0.7 \
-  --dataset-id STUDY \
-  --output-directory results/filtering_pipeline
-```
-
-For both the hard-filtered downstream VCF and the additional all-record audit:
-
-```console
-postgwas pipeline \
-  --modules sumstat_filter \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --minimum-maf 0.01 \
-  --minimum-info 0.7 \
-  --write-soft-filter-vcf \
-  --dataset-id STUDY \
-  --output-directory results/filtering_audit_pipeline
-```
-
-The pipeline supplies the hard-filtered VCF to subsequent analyses, never the
-soft-filtered audit. `--apply-filter` instead requests filtering before another
-pipeline target. When combined with LD clumping, the explicit MHC switch applies to both steps.
-Use separate module YAML values for different MHC policies. See
-[Pipeline Workflow](../core/pipeline-workflow.md) for the scope of the coordinate overrides.
-
-For a YAML-only input, set `modules.filtering.inputs.vcf` to the indexed input
-VCF and pass the file containing the settings with `--run-config`. An explicit
-`--vcf` value takes precedence.
+In the reason TSV and summary CSV, `variants_matching_reason` is the count
+matching the rule and `variants_removed_for_this_reason` is the primary
+removal count. A `keep` policy may report missing values while allowing
+those records past that check.
 
 ## Filtering options
 
 | Option | What it changes and what filtering does | Packaged default |
 |---|---|---|
-| `--minimum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or above this minimum. Enter `−log10(P)`; for example `7.30103` keeps genome-wide-significant variants (`P ≤ 5×10⁻⁸`). | Off |
+| `--minimum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or above this minimum. Enter `−log10(P)`. A value of `7.30103` corresponds to approximately `P ≤ 5×10⁻⁸`. | Off |
 | `--maximum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or below this maximum. For example, `10` keeps `P ≥ 1e-10`. | Off |
 | `--missing-pvalue-action ACTION` | With a P-value bound active, use `remove` to fail variants with a missing P value or `keep` to let them pass. | `remove` |
 | `--minimum-maf VALUE` | Variants pass when study minor allele frequency (`MAF = min(AF, 1 − AF)`) is at or above this minimum. | 0.01 |
@@ -221,7 +83,7 @@ VCF and pass the file containing the settings with `--run-config`. An explicit
 | `--maximum-af-difference VALUE` | Variants pass when the absolute study–reference allele-frequency difference is at or below this maximum. | 0.20, or 20 percentage points |
 | `--missing-af-action ACTION` | Use `remove` to fail variants with a missing study or reference frequency, or `keep` to let them pass the affected MAF or concordance check. | `remove` |
 | `--minimum-info VALUE` | Variants pass when imputation quality is at or above this minimum. | 0.70 |
-| `--maximum-info VALUE` | Variants pass when imputation quality is at or below this maximum. Accepts 0 through 2, inclusive, so a MaCH Rsq score can be used directly; see [Explicit filtering policy](#explicit-filtering-policy) for choosing a scientifically appropriate value. | Off |
+| `--maximum-info VALUE` | Variants pass when imputation quality is at or below this maximum. Accepts 0 through 2, inclusive. Use the score provenance to choose a cutoff. | Off |
 | `--missing-info-action ACTION` | Use `remove` to fail variants with a missing imputation quality score, or `keep` to let them pass. | `remove` |
 | `--include-indels` | Lets indels and other non-SNP records pass if they meet the other active rules. Off by default, so only SNPs pass. | Off |
 | `--remove-palindromic` | Fails A/T and C/G SNPs whose study allele frequency falls within the bounds below. | Off |
@@ -233,228 +95,157 @@ VCF and pass the file containing the settings with `--run-config`. An explicit
 | `--mhc-end POSITION` | Overrides the one-based inclusive MHC end for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
 | `--write-soft-filter-vcf` | Also writes an indexed audit VCF that retains every input record, with FILTER IDs for each active rule it fails. The hard-filtered VCF remains the pipeline output used downstream. | Off |
 
-## Parameters
+Compare frequencies for the same allele and use a reference population
+appropriate for the study. Read the VCF's imputation-score provenance before
+setting `--maximum-info`. Both filtering and QC summary leave it unset by
+default.
 
-Export the complete canonical configuration before changing less common
-policies or field mappings:
+## Pipeline options
+
+| Option | When to use it |
+|---|---|
+| `--modules sumstat_filter` | Select filtering. Combine with other names, for example `--modules sumstat_filter qc_summary`, to run them in the same pipeline. |
+| `--vcf PATH` | Give the path to the harmonised, indexed input VCF. |
+| `--dataset-id NAME` | Set the dataset name used in reports and filenames. |
+| `--output-directory PATH` | Choose where the pipeline saves its numbered step directories. |
+| `--run-config PATH` | Load a pipeline YAML. Explicit CLI values override the same YAML settings. |
+| `--resume` | Reuse validated results when possible. This is the default. |
+| `--overwrite` | Start fresh and replace previous run outputs. Use this in place of `--resume`. |
+| `--hide-screen` | Hide terminal output while keeping the screen log. |
+| `--threads N` | Set the total CPU-thread budget. |
+| `--memory-gb GB` | Set the pipeline memory budget in gigabytes. |
+| `--seed N` | Set the seed for pipeline steps that use randomness. Filtering's rule evaluation is deterministic. |
+| `--help`, `-h` | Show the options for the selected pipeline steps and exit. |
+| `--apply-filter` | Add filtering before another selected analysis. Use `--modules sumstat_filter` for a filtering-only run. |
+| `--apply-imputation` | Add [summary-statistics imputation](imputation.md) to the plan. |
+| `--apply-manhattan` | Add a [Manhattan plot](manhattan.md) to the plan. |
+| `--heritability` | Add [LDSC heritability estimation](ldsc.md) to the plan. |
+
+Additional analysis steps can have their own input or resource requirements. Inspect the help for the combined plan before you run it. If
+the plan includes both filtering and QC summary, a shared CLI policy flag
+applies to both. Use separate YAML module settings when they need different
+values. To request filtering before another analysis, see the
+[pipeline workflow](../core/pipeline-workflow.md).
+
+## Command examples
+
+### Save and reuse a policy
+
+Export a **pipeline configuration** for use with `--run-config`.
 
 ```console
-postgwas config export --module filtering --style full --output filtering.yaml
+postgwas pipeline --modules sumstat_filter --help
+postgwas config export --pipeline sumstat_filter --style full --output filtering.yaml
+postgwas config validate --config filtering.yaml
 ```
 
-Important keys include:
+Edit the filtering settings under `modules.filtering`, then run:
 
-- `mhc_regions` (separate GRCh37 and GRCh38 intervals) and the optional
-  `mhc_region_override`
-- `maf_min`, `maf_max`, `info_min`, `info_max`, `minimum_neglog10_p`, and
-  `maximum_neglog10_p`
-- `missing_af_action`, `missing_info_action`, and `missing_pvalue_action`
-- `reference_population_tag` and `frequency_difference_max`
-- `include_indels`, `remove_palindromic`, and `remove_mhc`
-- `write_soft_filter_vcf` (default `false`)
-- `filter_reason_ids`, which defines the stable semantic VCF FILTER IDs
-- `vcf_fields`, `output_layout`, `sort_output`, and `report_missing_counts`
+```console
+postgwas pipeline \
+  --modules sumstat_filter \
+  --run-config filtering.yaml \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results/filtering_configured
+```
 
-VCF tags and output path patterns are validated before execution. In
-particular, `reference_population_tag` cannot contain shell syntax, and all
-configured outputs must remain below the output directory.
+You can also supply the VCF through `modules.filtering.inputs.vcf`. An explicit
+CLI value overrides the matching YAML setting.
 
-## Processing steps
+### Explicit filtering policy
 
-PostGWAS validates configuration, executables, input metadata, build, contigs,
-and active VCF tags before constructing expressions. It then performs a
-single-stream reason audit, runs a pipefail-protected bcftools pipeline, creates
-the tabix index, counts the result, and reconciles mutually exclusive primary
-reasons with the observed number removed.
+This example keeps P values between approximately 10⁻¹⁰ and 5×10⁻⁸ and
+MAF between 1% and 20%. The upper −log₁₀(P) bound removes variants with
+P smaller than 10⁻¹⁰. It also enables MHC exclusion for the supplied GRCh37
+interval. These settings are examples of a specific policy.
 
-Immediately after the combined input-validation and record-count stage
-completes, the terminal and canonical log show an **Input VCF validation**
-block. It records the input basename, authoritative genome build, number of
-declared contigs, indexed variant count, and the number of required INFO/FORMAT
-fields declared. The successful card also identifies the VCF fields used for
-each active scientific measurement and reports configured PostGWAS
-field provenance as `AVAILABLE`, `PARTIAL`, or `UNAVAILABLE`. The separate
-PostGWAS-origin gate requires the configured version, dataset-ID, and status
-headers before variant counting or filtering. Missing, blank, duplicated, or
-malformed origin metadata rejects the study VCF and instructs the user to rerun
-harmonisation on the original summary statistics, not to add headers manually.
-Additional AF, P-value, and score-source metadata remains informational and may
-be incomplete. If the field contract fails, the card expands to show every
-required field, the rule requiring it, and whether its header declaration is present;
-stage 1 then stops before record counting or filtering begins.
+```console
+postgwas pipeline \
+  --modules sumstat_filter \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results/filtering_custom \
+  --minimum-neglog10-p 7.30103 \
+  --maximum-neglog10-p 10 \
+  --minimum-maf 0.01 \
+  --maximum-maf 0.20 \
+  --remove-mhc \
+  --mhc-chrom 6 \
+  --mhc-start 28477797 \
+  --mhc-end 33448354
+```
 
-Declared numeric fields configured for filtering are validated even when their
-optional thresholds are disabled. AF must lie in [0, 1], −log10(P) must be
-finite and nonnegative, and the supported imputation score range is [0, 2].
-A malformed value or cardinality fails validation with field-level counts and
-an example locus. A VCF missing marker continues to follow the configured
-missing-value policy. Configured INFO and FORMAT tags must appear at most once
-per record. Use distinct FORMAT tags for study AF, −log10(P), and imputation
-quality, and distinct INFO tags for study and reference AF.
+MHC endpoints are one-based and inclusive. When MHC exclusion is enabled,
+omitted coordinates come from the VCF build's configured interval. The
+packaged intervals are GRCh37 `6:28,477,797–33,448,354` and GRCh38
+`6:28,510,120–33,480,577`. Supply custom coordinates on the input VCF's
+genome build. PostGWAS validates the interval and checks that the chromosome
+is declared in the VCF header. Verify the VCF build before reusing an interval. [GRCh37 MHC coordinates](https://www.ncbi.nlm.nih.gov/grc/human/regions/MHC?asm=GRCh37) · [GRCh38 MHC coordinates](https://www.ncbi.nlm.nih.gov/grc/human/regions/MHC?asm=GRCh38)
 
-Header presence and record-level completeness are distinct. A field reported
-as `present` is defined by an appropriate `##INFO` or `##FORMAT` header line;
-individual records may still contain `.` for that field. Those record-level
-missing-value rules and their removal effects appear in audit order alongside
-all other rules in the unified **Filtering results by rule** section.
-Related rules are placed beneath field-aware family headings for statistical
-significance, allele frequency, imputation quality, study/reference frequency
-concordance, variant type, palindromic ambiguity, and genomic region. These
-headings only organize the presentation: they never combine or reorder rules.
-Every subrule retains its complete name, configured threshold or region, total
-failure count, first exclusion count, earlier-rule overlap count, action, FILTER
-ID, expression, and machine-readable CSV/TSV representation.
+### Keep an audit copy of all variants
 
-The shared live display reports five measured stages: combined input-contract
-validation and input-variant counting, active-rule auditing, hard-filtered VCF
-creation and indexing, removal-account reconciliation, and report publication.
-A failed stage remains below 100% and is not printed as completed.
+Add `--write-soft-filter-vcf` to save a separate indexed VCF containing
+all input records. A failed record carries a FILTER ID for each removal rule
+it fails. The pipeline continues with the passing VCF.
 
-After the input card and before rule auditing, the terminal prints a
-**Filtering plan** generated from the same ordered rule objects used by the
-reason engine. Each row is displayed in the terminal's default colour, numbered,
-and marked `EXCLUDE` or `KEEP`. The first failed `EXCLUDE` rule in this displayed
-order becomes the variant's mutually exclusive primary removal reason. The final
-summary later reports the observed counts under **Filtering results by rule**,
-so the plan and its consequences remain visually distinct. The machine-readable
-configuration and CSV continue to use the stable internal actions `remove` and
-`keep`.
-
-Reason tags are aggregated with exact delimiter-bounded matching in a Polars
-streaming query. Thus a configured ID such as `PGWAS_MAF` cannot be confused
-with a longer ID that merely contains the same text. The hard non-SNP rule and
-its reason tag use the same bcftools `TYPE != 'snp'` expression, including for
-mixed multiallelic records. A failed reason audit, unavailable reconciliation,
-hard/reason count mismatch, soft/input record-count mismatch, or zero passing records stops the run;
-the VCFs and reason report are not published.
-
-The reason-count aggregation runs in a fresh worker with
-`POLARS_MAX_THREADS` set before Polars import and verifies that the observed
-pool equals resolved `execution.threads`. The requested size, observed Polars
-pool, and enforcement status are recorded in the filtering log, summary CSV,
-HTML report, and returned result. The same thread value is passed to the final
-bcftools BGZF compression stage; bcftools documents that `--threads` primarily
-affects compression/decompression rather than the filtering expressions
-themselves. See the [Polars thread-pool contract](https://docs.pola.rs/api/python/stable/reference/api/polars.thread_pool_size.html)
-and [bcftools scaling guidance](https://samtools.github.io/bcftools/howtos/scaling.html).
-
-Filter expressions and paths are shell-quoted. The VCFs, indexes, MHC BED, and
-three report formats are written to temporary paths and published as one
-validated artifact set. If publication fails partway through, newly promoted
-files are removed and any previous outputs are restored. A failed command
-therefore leaves no zero-byte or partially updated successful result; the
-canonical log records `STATUS: FAILED` and temporary artifacts are removed.
+```console
+postgwas pipeline \
+  --modules sumstat_filter \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results/filtering_audit \
+  --write-soft-filter-vcf
+```
 
 ## Outputs
 
-With the packaged output layout, dataset `STUDY` and build `GRCh37` produce:
+Paths below are relative to the numbered filtering step directory. A
+filtering-only run uses `01_filter_pre_imp/`. Filtering after imputation
+uses the numbered `filter_post_imp` directory.
 
-- `STUDY_GRCh37_filtered.vcf.gz`
-- `STUDY_GRCh37_filtered.vcf.gz.tbi`
-- `STUDY_GRCh37_soft_filtered.vcf.gz` and `.tbi` only when
-  `write_soft_filter_vcf: true`
-- `qc_summary/STUDY_GRCh37_filter_reason_summary.tsv`
-- `qc_summary/STUDY_GRCh37_filter_summary.csv`
-- `reports/STUDY_GRCh37_filter_report.html`
-- `logs/STUDY_GRCh37_filter_gwas_vcf_bcftools.log`
-- `STUDY_GRCh37_mhc_exclude.bed` when MHC removal is active
+### Scientific reports
 
-If validation fails before a build can be inferred, the failure is recorded in
-`logs/STUDY_filter_preflight.log` instead of fabricating a build-specific name.
+| File | What it contains |
+|---|---|
+| `<dataset>_<build>_filtered.vcf.gz` | The variants that pass every active filtering rule. |
+| `<dataset>_<build>_filtered.vcf.gz.tbi` | The Tabix index for the passing VCF. |
+| `<dataset>_<build>_soft_filtered.vcf.gz` | Every input record, with FILTER IDs for each removal rule the record fails. Produced when `--write-soft-filter-vcf` is enabled. |
+| `<dataset>_<build>_soft_filtered.vcf.gz.tbi` | The Tabix index for the optional audit VCF. |
+| `qc_summary/<dataset>_<build>_filter_reason_summary.tsv` | One row per rule, including its condition, action, FILTER ID, number of matching variants, first-failure count, and overlap with earlier removal rules. |
+| `qc_summary/<dataset>_<build>_filter_summary.csv` | Overall input, passing, and removed counts, plus rule results, input validation, and report paths. |
+| `reports/<dataset>_<build>_filter_report.html` | Input validation, before-and-after counts, results by rule, first-failure accounting, resolved settings, and links to the supporting files. |
+| `<dataset>_<build>_mhc_exclude.bed` | The MHC interval used for filtering in zero-based, half-open BED coordinates. Produced when MHC exclusion is active. |
 
-## QC and logs
+### Run records
 
-The log records the resolved filtering configuration, resolved executable
-paths and versions, active expressions, build/field validation, variant counts,
-outputs, runtime, warnings, and final status. An unavailable diagnostic count
-is reported as unavailable rather than zero.
+| File | What it contains |
+|---|---|
+| `logs/<dataset>_<build>_filter_gwas_vcf_bcftools.log` | The resolved configuration, software commands and versions, input checks, timing, warnings or errors, and final status. |
+| `logs/<dataset>_filter_preflight.log` | Early filtering errors that occur before a build-specific log can be opened. |
 
-The aligned terminal summary, CSV, and self-contained HTML report are rendered
-from the same reconciled evidence object. The CSV contains an overall record
-and one ordered record for every active rule; its overall row includes input
-validation status, input path, declared-contig count, and required-field totals.
-The terminal summary ends with the VCF counts before and after filtering and the
-retained percentage, placing the overall result after the rule details,
-reconciliation, and saved-report paths. The HTML retains its headline outcome
-metrics at the top for rapid report navigation.
-The HTML begins with a detailed input-validation section containing the header
-contract, PostGWAS provenance availability, active measurement fields, and the
-complete field-dependency table. It is followed by variant flow, overlap and
-first-failure accounting, resolved scientific settings, rule-level counts and
-expressions, output links, and execution provenance. Neither report rereads the
-VCF or calculates an independent set of scientific metrics.
+The pipeline also saves workflow records under the **pipeline output root**,
+for example `results/run_metadata/`, outside the numbered step directory:
+its screen transcript, input-validation audit, and a per-step checkpoint
+record used to decide whether `--resume` can reuse this step's results.
 
-## Interpretation
+## If the step fails
 
-The output contains records passing the conjunction of all active include
-rules and none of the active exclusion rules. Independent failure counts can
-overlap. Primary-reason counts use deterministic first-failure attribution so
-they can be reconciled without claiming that a variant failed only one rule.
+| What you see | What to check |
+|---|---|
+| The pipeline refuses the VCF | Check the pipeline input-validation audit for the VCF, index, sample count, and required PostGWAS metadata. If the VCF was prepared outside PostGWAS, run harmonisation on the original summary statistics. |
+| Filtering refuses to start | Read the preflight or service log for a missing or malformed PostGWAS provenance header, an unsupported build declaration, a missing required INFO or FORMAT tag, or an active MHC rule whose chromosome is absent from the VCF header. |
+| The input declares a PostGWAS FILTER ID | The input header already contains a configured removal ID. Start from the original harmonised VCF so the audit describes the current filtering run. |
+| No variants pass | Review your cutoffs and missing-value rules. Filtering stops before publishing a new VCF when no records pass. |
+| Filter-reason reconciliation fails | The observed variant counts disagree with the rule audit or with the expected audit VCF count. The log records the discrepancy and the step stops before publishing results. |
+| Resume refuses a result | Check the checkpoint event log for an output that changed after validation. Review it before using `--overwrite`. |
 
-Every active removal rule reports three related counts:
+## How filtering applies the rules
 
-1. **Variants failing this rule** is the independent number satisfying that
-   rule's failure expression. The same variant can be present under multiple
-   rules, so these counts must not be summed.
-2. **Primary removals assigned here** is the subset first encountered at that
-   rule in the recorded audit order. These values are mutually exclusive and
-   sum to the number removed from the hard-filtered VCF.
-3. **Overlapping earlier removal rules** is the difference between the first
-   two values. These variants still fail the current rule and are still removed,
-   but their primary removal reason was already assigned to an earlier rule.
-
-The terminal presents that accounting in direct language beneath each rule:
-
-```text
-N variants failed this rule and were removed:
-    • P failed no earlier EXCLUDE rule
-    • O also failed one or more earlier EXCLUDE rules
-```
-
-Here, `N = P + O`. The two indented lines distinguish variants first failing at
-the current rule from variants that also failed a preceding rule, without
-changing the stable audit terminology in the detailed reports.
-
-For each removal rule, the exact identity is:
-
-```text
-overlapping earlier removal rules = variants failing this rule - primary removals assigned here
-```
-
-The detailed HTML report presents these definitions, the formula, a worked
-example selected from the current run, and all three values beside every rule.
-The stable CSV and reason-TSV columns `variants_matching_reason` and
-`variants_removed_for_this_reason` contain the first and second values,
-respectively.
-
-The optional soft VCF retains every input record. Its FILTER column contains
-all active removal reasons that apply, so one record can carry several
-`PGWAS_*` IDs. A missing-value policy set to `keep` is reported in the reason
-summary but is not written as a failure FILTER ID. The reason TSV records the
-configured FILTER ID beside each removal rule.
-
-## Common problems
-
-- A missing configured FORMAT or INFO tag stops preflight before filtering.
-- A missing, duplicate, or unsupported `##genome_build` declaration stops the run.
-- An MHC rule requires the configured chromosome to exist in the VCF header.
-- Missing values follow their explicit `missing_*_action`; they are never
-  silently treated as passing values.
-- An input that already declares a configured `filter_reason_ids` value is
-  rejected so an older annotation cannot be misattributed to the current run.
-
-## Limitations
-
-Filtering does not correct upstream allele, build, or metadata errors.
-The origin headers are provenance declarations, not cryptographic authentication
-or proof of complete scientific QC. They apply to the study input, not external
-reference-panel VCFs.
-
-## Scientific references
-
-- [bcftools filtering expressions and target-file behavior](https://samtools.github.io/bcftools/bcftools.html)
-- [PLINK 2.0 MaCH Rsq filtering range](https://www.cog-genomics.org/plink/2.0/filter)
-- [GWAS-VCF specification](https://github.com/MRCIEU/gwas-vcf-specification)
-- [GWAS Catalog summary-statistics format](https://www.ebi.ac.uk/gwas/docs/summary-statistics-format)
-- [Genome Reference Consortium GRCh37 MHC interval](https://www.ncbi.nlm.nih.gov/grc/human/regions/MHC?asm=GRCh37)
-- [Genome Reference Consortium GRCh38 MHC interval](https://www.ncbi.nlm.nih.gov/grc/human/regions/MHC?asm=GRCh38)
+Filtering builds the passing VCF from the active rules. A separate pass
+counts failures by rule. When you request the soft-filtered VCF, that pass
+also saves the tagged records. PostGWAS checks that the difference between
+the input and passing counts agrees with the number of distinct removals in
+the audit. The optional soft-filtered VCF must contain the same number of
+records as the input. The step publishes the VCFs and reports after these
+checks pass.
