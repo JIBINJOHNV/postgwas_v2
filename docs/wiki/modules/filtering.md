@@ -166,10 +166,9 @@ being filtered (for example, 1 or 1.05 for a standard INFO policy, or up to 2
 for MaCH Rsq).
 
 Filtering and QC summary consume the same validated scientific-policy contract
-and have parity regression coverage when the same values are selected. Their
-packaged upper-INFO defaults differ: filtering keeps `info_max: null`, whereas
-the QC assessment uses `info_max: 1.05`. Both leave the palindromic rule
-off by default. Both leave the MHC rule off by default.
+and have parity regression coverage when the same values are selected. Both
+set `info_max: null` by default. Both also leave the palindromic and MHC rules
+off by default.
 
 ### Run filtering
 

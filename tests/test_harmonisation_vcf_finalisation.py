@@ -247,3 +247,43 @@ def test_qc_optional_policy_defaults():
     assert modules.qc_summary.rules.maf_max is None
     assert not modules.qc_summary.rules.remove_mhc
     assert not modules.filtering.remove_mhc
+
+
+@pytest.mark.parametrize(("maximum", "expected_passed"), [(None, 2), (1.05, 1)])
+def test_qc_upper_info_cutoff_is_opt_in(tmp_path, maximum, expected_passed):
+    from postgwas.modules.qc_summary.assessment import assess_variant_table
+    from postgwas.modules.qc_summary.reporting import render_qc_summary_html
+
+    modules = load_configuration().modules
+    assert modules.filtering.info_max is modules.qc_summary.rules.info_max is None
+    qc = modules.qc_summary
+    if maximum is not None:
+        qc = load_configuration(cli_overrides={
+            "modules.qc_summary.rules.info_max": maximum,
+        }).modules.qc_summary
+
+    table = tmp_path / "scores.tsv"
+    table.write_text(
+        "CHROM\tPOS\tREF\tALT\tINFO_AF\tINFO_EXTERNAL_AF\tFORMAT_AF\t"
+        "FORMAT_SI\tFORMAT_LP\tFORMAT_NEF\n"
+        + "".join(
+            f"1\t{position}\tA\tG\t0.2\t0.2\t0.2\t{score}\t8\t1000\n"
+            for position, score in enumerate(("0.6", ".", "1.05", "1.1"), 1)
+        ),
+        encoding="utf-8",
+    )
+    assessment = assess_variant_table(
+        table, qc, "GRCh37", qc.reference_af_column, qc.vcf_fields.model_dump(),
+        delimiter=qc.table.delimiter, null_values=qc.table.null_values,
+    )
+    rule = next(item for item in assessment["rules"] if item["key"] == "imputation_quality")
+    details = {item["key"]: item["matched_raw"] for item in rule["details"]}
+    expected_details = {"missing": 1, "below_minimum": 1}
+    if maximum is not None:
+        expected_details["above_maximum"] = 1
+    assert details == expected_details
+    assert assessment["qc_passed"]["num_records"] == expected_passed
+    upper_plan = [item for item in assessment["decision_plan"]
+                  if item["label"].startswith("Imputation quality above")]
+    assert bool(upper_plan) is (maximum is not None)
+    assert ("above the maximum" in render_qc_summary_html(assessment)) is (maximum is not None)

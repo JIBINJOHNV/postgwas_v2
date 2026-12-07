@@ -15,7 +15,7 @@ rules:
   maf_max: null
   missing_af_action: remove
   info_min: 0.7
-  info_max: 1.05
+  info_max: null
   missing_info_action: remove
   maximum_af_difference: 0.2
   include_indels: false

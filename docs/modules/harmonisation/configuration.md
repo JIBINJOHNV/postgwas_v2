@@ -387,8 +387,9 @@ range](https://www.ebi.ac.uk/gwas/docs/summary-statistics-format),
 [PLINK's documented MaCH Rsq upper filter range](https://www.cog-genomics.org/plink/2.0/filter),
 and [REGENIE's distinction between MaCH Rsq and IMPUTE
 INFO](https://rgcgithub.github.io/regenie/options/). The QC assessment uses its own
-`modules.qc_summary.rules.info_max` threshold. A stricter QC maximum can count a retained MaCH Rsq value as a QC
-failure, but it does not remove that value from the delivered raw merged VCF.
+`modules.qc_summary.rules.info_max` threshold when set. The default is unset.
+A QC maximum can flag a retained MaCH Rsq value in the report. Flagged records
+remain in the delivered raw merged VCF.
 
 ### Chromosome scope and PLINK aliases
 

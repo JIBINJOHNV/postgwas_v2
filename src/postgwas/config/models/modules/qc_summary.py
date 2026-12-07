@@ -50,7 +50,7 @@ class QCSummaryRulesConfig(StrictModel):
     )
     missing_af_action: Literal["keep", "remove"]
     info_min: float = Field(ge=0, le=1, allow_inf_nan=False)
-    info_max: float = Field(
+    info_max: float | None = Field(
         ge=0, le=MAXIMUM_SUPPORTED_INFO_SCORE, allow_inf_nan=False,
     )
     missing_info_action: Literal["keep", "remove"]
@@ -87,7 +87,7 @@ class QCSummaryRulesConfig(StrictModel):
                 "--qc-mhc-chrom, --qc-mhc-start and --qc-mhc-end require "
                 "--remove-mhc or rules.remove_mhc: true"
             )
-        if self.info_max < self.info_min:
+        if self.info_max is not None and self.info_max < self.info_min:
             raise ValueError("info_max must be greater than or equal to info_min")
         if self.palindromic_upper <= self.palindromic_lower:
             raise ValueError(

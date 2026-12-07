@@ -93,7 +93,7 @@ diagnostic removes variants from the passing subset.
 | `--maximum-af-difference VALUE` | Sets how far apart study and reference frequencies can be. QC reports how many variants exceed that difference. | 0.20, or 20 percentage points |
 | `--missing-af-action ACTION` | Use `remove` to fail variants with missing frequencies or `keep` to let them pass the affected MAF or reference comparison check. QC still reports the missing counts. | `remove` |
 | `--minimum-info VALUE` | Sets the lowest imputation quality score allowed. QC reports how many variants score below it. | 0.70 |
-| `--maximum-info VALUE` | Sets the highest imputation quality score allowed. QC reports how many variants score above it. | 1.05 |
+| `--maximum-info VALUE` | Sets the highest imputation quality score allowed. When set, QC reports how many variants score above it. | Off |
 | `--missing-info-action ACTION` | Use `remove` to fail variants with missing imputation quality scores or `keep` to let them pass this check. QC still reports how many scores are missing. | `remove` |
 | `--include-indels` | Turns off the SNP-only rule. Indels and other non-SNP records can appear in the QC-passed counts if they pass the remaining rules. | Off |
 | `--remove-palindromic` | Counts A/T and C/G SNPs whose study allele frequencies fall within the bounds below and excludes them from the reported passing subset. | Off |

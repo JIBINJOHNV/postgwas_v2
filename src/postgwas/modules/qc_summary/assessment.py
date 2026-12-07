@@ -744,52 +744,49 @@ def build_qc_rules(
     rules.append(maf_rule)
 
     info_min = float(policy.info_min)
-    info_max = float(policy.info_max)
+    info_max = policy.info_max
     info_missing_action = policy.missing_info_action
+    remove_missing_info = info_missing_action == "remove"
     missing_info = _missing("FORMAT_SI")
     below_info = _present("FORMAT_SI") & (info < info_min)
-    above_info = _present("FORMAT_SI") & (info > info_max)
-    outside_info = below_info | above_info
+    info_failure = below_info | (missing_info if remove_missing_info else pl.lit(False))
+    info_criterion = f"{info_min:.6g} ≤ {format_info_label}"
+    info_plan = [
+        {"label": f"Missing {format_info_label}", "removes": remove_missing_info},
+        {"label": f"Imputation quality below {format_info_label} {info_min:.6g}", "removes": True},
+    ]
+    info_details = [
+        {"key": "missing", **info_plan[0], "mask": missing_info},
+        {"key": "below_minimum", "label": f"{format_info_label} below {info_min:.6g}",
+         "mask": below_info, "removes": True},
+    ]
+    if info_max is not None:
+        above_info = _present("FORMAT_SI") & (info > info_max)
+        info_failure = info_failure | above_info
+        info_criterion += f" ≤ {info_max:.6g}"
+        info_plan.append({
+            "label": f"Imputation quality above {format_info_label} {info_max:.6g}",
+            "removes": True,
+        })
+        info_details.append({
+            "key": "above_maximum", "label": f"{format_info_label} above {info_max:.6g}",
+            "mask": above_info, "removes": True,
+        })
     rules.append({
         "key": "imputation_quality",
         "label": "Imputation quality score",
         "category": "Score quality and completeness",
         "purpose": (
-            "Applies the configured imputation-quality score range and "
+            "Applies the configured imputation-quality score limits and "
             "missing-value policy. "
             "The VCF provenance determines whether this is study-measured or "
             "an external proxy."
         ),
-        "criterion": "%.6g ≤ %s ≤ %.6g; missing values %s"
-        % (info_min, format_info_label, info_max, _missing_outcome(info_missing_action)),
+        "criterion": f"{info_criterion}; missing values {_missing_outcome(info_missing_action)}",
         **rule_display_groups["imputation_quality"],
-        "plan_items": [
-            {
-                "label": "Missing %s" % format_info_label,
-                "removes": info_missing_action == "remove",
-            },
-            {
-                "label": "Imputation quality below %s %.6g"
-                % (format_info_label, info_min),
-                "removes": True,
-            },
-            {
-                "label": "Imputation quality above %s %.6g"
-                % (format_info_label, info_max),
-                "removes": True,
-            },
-        ],
-        "failure": outside_info | (
-            missing_info if info_missing_action == "remove" else pl.lit(False)
-        ),
-        "details": [
-            {"key": "missing", "label": "Missing %s" % format_info_label, "mask": missing_info,
-             "removes": info_missing_action == "remove"},
-            {"key": "below_minimum", "label": "%s below %.6g" % (format_info_label, info_min),
-             "mask": below_info, "removes": True},
-            {"key": "above_maximum", "label": "%s above %.6g" % (format_info_label, info_max),
-             "mask": above_info, "removes": True},
-        ],
+        "plan_items": info_plan,
+        "failure": info_failure,
+        "details": info_details,
     })
 
     difference_cutoff = float(policy.maximum_af_difference)

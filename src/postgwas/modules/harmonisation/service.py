@@ -5145,12 +5145,13 @@ def _run_post_merge_stages(
             "the QC build is inferred from the VCF header."
             % comparison_cols
         )
+        qc_info_max = qc_configuration.rules.info_max
         if (
             (dataset_extra.get("study_decisions") or {}).get(
                 "info_score_type"
             ) == "mach_rsq"
-            and float(qc_configuration.rules.info_max)
-            < float(policies.get("info.mach_rsq_max"))
+            and qc_info_max is not None
+            and qc_info_max < float(policies.get("info.mach_rsq_max"))
         ):
             ctx.warn(
                 "The resolved imputation-quality type is mach_rsq, whose "
@@ -5160,7 +5161,7 @@ def _run_post_merge_stages(
                 "flagged by the QC assessment."
                 .format(
                     float(policies.get("info.mach_rsq_max")),
-                    float(qc_configuration.rules.info_max),
+                    qc_info_max,
                 )
             )
         assessment = run_qc_assessment(

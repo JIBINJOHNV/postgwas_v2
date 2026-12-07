@@ -1498,12 +1498,16 @@ def _html_key_findings(assessment: Mapping[str, Any]) -> str:
     if score_rule:
         missing = _rule_detail(score_rule, "missing").get("matched_raw")
         low = _rule_detail(score_rule, "below_minimum").get("matched_raw")
-        high = _rule_detail(score_rule, "above_maximum").get("matched_raw")
+        counts = [
+            f"{format_metric_count(missing)} missing",
+            f"{format_metric_count(low)} below the minimum",
+        ]
+        above = _rule_detail(score_rule, "above_maximum")
+        if above:
+            counts.append(f'{format_metric_count(above.get("matched_raw"))} above the maximum')
         findings.append(
-            "For the imputation quality score, %s variants are missing, %s are "
-            "below the minimum, and %s are above the maximum. Interpret these "
-            "counts using the VCF provenance shown below."
-            % tuple(format_metric_count(value) for value in (missing, low, high))
+            "Imputation quality scores: %s. See the VCF field provenance below."
+            % ", ".join(counts)
         )
     findings.append(
         "%s variants match more than one active condition; per-rule totals must "
@@ -1632,7 +1636,8 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
         ("Maximum MAF", policy.get("maf_max")),
         ("Missing AF decision", _missing_policy_label(policy.get("missing_af_action"))),
         ("Minimum imputation quality score", policy.get("info_min")),
-        ("Maximum imputation quality score", policy.get("info_max")),
+        ("Maximum imputation quality score",
+         "Off" if policy.get("info_max") is None else policy["info_max"]),
         ("Missing imputation quality score decision", _missing_policy_label(policy.get("missing_info_action"))),
         ("Maximum absolute AF difference", policy.get("maximum_af_difference")),
         ("Include indels/non-SNPs", policy.get("include_indels")),
