@@ -647,7 +647,7 @@ rejected. These frequency rules follow the principle
 used by [TwoSampleMR](https://mrcieu.github.io/TwoSampleMR/articles/harmonise.html),
 while the study-wide consensus follows the [GWAS Catalog orientation
 method](https://ebispot.github.io/gwas-sumstats-harmoniser-documentation/Introduction/Orientation-of-palindromic-variants/).
-The defaults reject unmatched or ambiguous rows with explicit provenance.
+By default, unmatched rows receive a genome FASTA check and ambiguous rows are rejected with explicit provenance.
 After the final internal or external EAF is known,
 `strand_af_difference` compares it with the aligned population AF. A large
 difference is supporting QC evidence, not a reason to reorient the row.

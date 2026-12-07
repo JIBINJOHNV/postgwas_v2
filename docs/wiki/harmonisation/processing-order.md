@@ -825,22 +825,17 @@ decisive internal-EAF evidence must agree; a conflict is rejected. PostGWAS
 then updates allele-specific statistics and records the result in
 `strand_action`.
 
-When no allele ordering matches the population-frequency reference,
-`strand.unmatched_action` rejects the row by default. The explicit `retain`
-choice preserves a row in its supplied effect-allele order; under a strong
-reverse study consensus it first reverse-complements an SNV without swapping
-the effect allele. An unmatched palindrome is eligible for this path only
-when the whole-study consensus is strong. The row is marked as
-`reference_unmatched_retained` (or the reverse-complement form), receives no
-aligned population-reference AF, and must still pass the configured EAF and
-final-completeness policies. Retention does not claim a population-reference
-match. GWAS-to-VCF must subsequently validate its REF allele against the
-build-matched genome FASTA, and exact exported-row versus VCF-record
-accounting stops the chromosome if the adapter skips it. An unmatched A/T
-or C/G palindrome without strong study-wide consensus remains governed by
-`strand.ambiguous_action`; FASTA allele matching alone cannot identify which
-reported study allele direction is correct. `fail` stops the chromosome as
-soon as any unmatched row is detected.
+When no allele ordering matches the population-frequency reference, the
+default `strand.unmatched_action: retain` checks the two possible REF
+assignments against the build-matched genome FASTA before assigning EAF.
+A unique match can proceed. A swap changes the sign of BETA and Z, and
+frequency is aligned to the resulting effect allele. The row still lacks
+orientation-panel AF. The separate comparison panel may annotate it later.
+If neither or both orders match, PostGWAS records a per-variant rejection.
+Unmatched palindromic SNPs in automatic mode still require strong study-wide
+strand consensus, and unresolved multiallelic study SNPs remain guarded.
+The GWAS-to-VCF adapter verifies accepted REF alleles again. Exported row
+counts and indexed VCF record counts must agree.
 
 It then validates the selected internal EAF or, only when no internal EAF
 column was selected, allele-matches the configured external EAF. An external

@@ -374,7 +374,7 @@ for what the file can hold.
 | `--orientation-af-source SOURCE` | Selects the named tabular orientation panel. Choices: `ALFA` (default), `wgs_ukb`, `panukb`, `1000G`, `fingen`. |
 | `--orientation-af-column COLUMN` | Selects its ALT-frequency column, such as `EUR`, `AFR`, or `EAS` — whichever columns the chosen source's files provide. Default `EUR`. |
 | `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
-| `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `reject`, `retain`, and `fail`. Default `reject`. |
+| `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `retain`, `reject`, and `fail`. Default `retain` tries genome FASTA matching and keeps a unique allele assignment. |
 | `--strand-ambiguous-action ACTION` | Effect-allele orientation remains uncertain. Choices `reject` and `fail`. Default `reject`. |
 | `--strand-multiallelic-action ACTION` | Effect swaps at uniquely oriented multiallelic study SNP sites. Choices `reject`, `assume-pairwise`, and `fail`. Default `reject`. Use `assume-pairwise` only with an explicitly assumed pairwise contrast and an approved external ALT-frequency source. |
 | `--eaf-missing-action ACTION` | Export policy for missing EAF. Choices `retain`, `reject`, and `fail`. Default `retain`. |

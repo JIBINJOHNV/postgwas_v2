@@ -219,7 +219,7 @@ Find the analysis you want below, then open its guide for the inputs you need, e
      --output-directory results/harmonisation
    ```
 
-   See [harmonisation options](docs/wiki/harmonisation/run-harmonisation.md#cli-options) for dataset selection, concordance validation and run configuration. During chromosome Step 04, PostGWAS aligns variants to the reference alleles, then checks the aligned effect-allele frequencies. Use the strand and retention options to control reference matching, missing EAF, and out-of-range INFO. See how these checks work and when variants are excluded in the [processing guide](docs/wiki/harmonisation/processing-order.md#chromosome-step-4--orient-alleles-and-obtain-eaf).
+   See [harmonisation options](docs/wiki/harmonisation/run-harmonisation.md#cli-options) for dataset selection, concordance validation and run configuration. During chromosome Step 04, PostGWAS aligns variants to the reference alleles, then checks the aligned effect-allele frequencies. Use the strand and retention options to control FASTA fallback for variants missing from the orientation panel, missing EAF, and out-of-range INFO. See how these checks work and when variants are excluded in the [processing guide](docs/wiki/harmonisation/processing-order.md#chromosome-step-4--orient-alleles-and-obtain-eaf).
 
 4. **Review the harmonisation outputs.** Start with
    `run_metadata/harmonisation_run_report.html`. It brings all selected datasets

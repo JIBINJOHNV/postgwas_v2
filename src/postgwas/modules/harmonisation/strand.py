@@ -34,9 +34,10 @@ from typing import Any, Dict, Optional, Tuple
 from pathlib import Path
 
 import polars as pl
+import pysam
 
 from postgwas.core.values import optional_text
-from postgwas.core.dataframes import collect_streaming
+from postgwas.core.dataframes import LEFT_JOIN_ORDER, collect_streaming
 from postgwas.core.input_validation import capture_preflight_file_identities
 
 from .chromosome_partition import _validate_source_row_ids
@@ -94,6 +95,13 @@ REFERENCE_UNMATCHED_RETAINED_ACTIONS = (
     "reference_unmatched_retained",
     "reference_unmatched_retained_reverse_complement",
 )
+FASTA_UNMATCHED_ACTIONS = (
+    "reference_unmatched_fasta_direct",
+    "reference_unmatched_fasta_swapped",
+    "reference_unmatched_fasta_reverse_complement",
+    "reference_unmatched_fasta_reverse_complement_swapped",
+)
+REFERENCE_UNMATCHED_RETAINED_ACTIONS += FASTA_UNMATCHED_ACTIONS
 EXPORTABLE_STRAND_ACTIONS = (
     RESOLVED_STRAND_ACTIONS + REFERENCE_UNMATCHED_RETAINED_ACTIONS
 )
@@ -922,6 +930,35 @@ def resolve_palindromic_frequency_evidence(
     ).select(output_columns)
 
 
+def _fasta_unmatched_assignments(rows, source, row, chromosome, position, ea, oa, reverse):
+    """Select a unique REF from the same build sequence used by GWAS2VCF."""
+    assignments = []
+    with pysam.FastaFile(str(source)) as reference:
+        for row_id, chrom, pos, effect, other, complement in rows.select(
+            row, chromosome, position, ea, oa, reverse,
+        ).iter_rows():
+            start = pos - 1
+            length = reference.get_reference_length(chrom)
+            match_effect = start + len(effect) <= length and (
+                reference.fetch(chrom, start, start + len(effect)).upper() == effect
+            )
+            match_other = start + len(other) <= length and (
+                reference.fetch(chrom, start, start + len(other)).upper() == other
+            )
+            action = (
+                FASTA_UNMATCHED_ACTIONS[2 * int(complement) + int(match_effect)]
+                if match_effect != match_other else None
+            )
+            assignments.append((row_id, action, match_effect if action else None))
+    return pl.DataFrame(
+        assignments, schema={
+            row: rows.schema[row],
+            "__strand_fasta_action": pl.String,
+            "__strand_fasta_swap": pl.Boolean,
+        }, orient="row",
+    )
+
+
 def harmonise_strand_orientation(
     chromosome: str,
     df: pl.DataFrame,
@@ -934,6 +971,7 @@ def harmonise_strand_orientation(
     logger=None,
     ctx=None,
     rejects=None,
+    genome_fasta_file=None,
 ) -> Tuple[pl.DataFrame, Dict[str, Any], dict]:
     """Orient one chromosome after effect estimates have reached beta scale."""
     pol = resolve_policies(policies)
@@ -1338,6 +1376,10 @@ def harmonise_strand_orientation(
 
     unmatched = pl.col("__strand_candidates") == 0
     unmatched_action = str(pol.get("strand.unmatched_action"))
+    # Reference-table-only callers cannot verify a FASTA fallback. The public
+    # worker always supplies its validated input-build FASTA.
+    if unmatched_action == "retain" and genome_fasta_file is None:
+        unmatched_action = "reject"
     unmatched_palindromic_orientation_unavailable = (
         unmatched
         & pl.col("__strand_is_palindromic")
@@ -1394,14 +1436,8 @@ def harmonise_strand_orientation(
         )
         n_unmatched_retained = 0
     elif unmatched_action == "retain":
-        # The population-frequency panel could not orient these rows. Preserve
-        # their supplied effect-allele order as explicit unverified provenance;
-        # a strong reverse study consensus can still establish the strand of an
-        # SNV, so apply only that complement here. The GWAS-to-VCF adapter later
-        # requires the resulting REF allele (or its swap) to match the genome
-        # FASTA, and record-count validation fails the chromosome if it skips a
-        # retained row. This opt-in therefore relaxes panel coverage, not the
-        # final reference-genome contract.
+        # A study-wide reverse consensus can justify complementing SNP letters.
+        # FASTA then chooses REF, while the upstream guards handle unresolved effects.
         retained_unmatched = (
             unmatched & ~unmatched_palindromic_orientation_unavailable
             & ~(pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2)
@@ -1451,15 +1487,40 @@ def harmonise_strand_orientation(
             .otherwise(pl.col("__strand_resolution_basis"))
             .alias("__strand_resolution_basis"),
         ])
-        n_unmatched = 0
-        n_unmatched_retained = tagged.filter(retained_unmatched).height
+        reverse_col = "__strand_fasta_reverse"
+        pending_col = "__strand_fasta_pending"
+        tagged = tagged.with_columns(
+            retained_unmatched.alias(pending_col), reverse_unmatched.alias(reverse_col),
+        )
+        assignments = _fasta_unmatched_assignments(
+            tagged.filter(pl.col(pending_col)), genome_fasta_file, row_col, chr_col, pos_col,
+            "__strand_output_ea", "__strand_output_oa", reverse_col,
+        )
+        tagged = tagged.join(assignments, on=row_col, how="left", coalesce=True, **LEFT_JOIN_ORDER)
+        tagged, n_unmatched = reject_rows(
+            tagged, pl.col(pending_col) & pl.col("__strand_fasta_action").is_null(),
+            step_label=STEP_LABEL, reason="reference_unmatched", context=ctx, collector=rejects,
+            detail="no unique REF assignment after genome FASTA matching",
+            check_name="reference-unmatched FASTA fallback", warn_on_remove=True,
+        )
+        swap_fasta = pl.col("__strand_fasta_swap").fill_null(False)
+        tagged = tagged.with_columns(
+            pl.when(swap_fasta).then(pl.col("__strand_output_oa"))
+            .otherwise(pl.col("__strand_output_ea")).alias("__strand_output_ea"),
+            pl.when(swap_fasta).then(pl.col("__strand_output_ea"))
+            .otherwise(pl.col("__strand_output_oa")).alias("__strand_output_oa"),
+            pl.when(pl.col(pending_col)).then(swap_fasta)
+            .otherwise(pl.col("__strand_swapped")).alias("__strand_swapped"),
+            pl.coalesce("__strand_fasta_action", STRAND_ACTION_COLUMN).alias(STRAND_ACTION_COLUMN),
+        )
+        n_unmatched_retained = tagged.filter(pl.col(pending_col)).height
+        tagged = tagged.drop(pending_col, reverse_col, "__strand_fasta_action", "__strand_fasta_swap")
         if ctx is not None:
             ctx.qc(
                 "reference-unmatched variants",
                 "%s variants had no compatible allele row in the configured "
                 "population-frequency reference. strand.unmatched_action is "
-                "'retain', so they remain with no aligned panel AF and must "
-                "still pass genome-FASTA validation during GWAS-to-VCF."
+                "'retain', so these rows passed unique genome FASTA matching without an aligned panel AF."
                 % n_unmatched_retained,
                 tagged.height,
                 tagged.height,
@@ -1467,14 +1528,6 @@ def harmonise_strand_orientation(
                 warn=n_unmatched_retained > 0,
                 step=STEP_LABEL,
             )
-            if n_unmatched_retained:
-                ctx.warn(
-                    "Retained %s reference-unmatched variants by explicit "
-                    "policy. They have no population-reference AF comparison; "
-                    "GWAS-to-VCF will stop the chromosome if any supplied "
-                    "allele pair cannot be validated against the genome FASTA."
-                    % n_unmatched_retained
-                )
     elif unmatched_action == "fail":
         # The non-zero case stopped above. Keeping the zero-count path explicit
         # avoids treating the valid configured policy itself as unsupported.

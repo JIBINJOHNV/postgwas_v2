@@ -107,6 +107,7 @@ from .shared.variant_columns import (
 from .summary_statistics_io import DEFERRED_DUPLICATE_COLUMN, resolve_duplicate_variants
 from .rejects import SOURCE_INPUT_ROW_COLUMN
 from .strand import (
+    FASTA_UNMATCHED_ACTIONS,
     POLICY_KEYS as STRAND_POLICY_KEYS,
     REFERENCE_AF_COLUMN,
     RESOLVED_STRAND_ACTIONS,
@@ -861,7 +862,16 @@ def _replacement_candidate_keys(
         reverse_complement_expression(pl.col(keys["ea"])).alias(keys["ea"]),
         reverse_complement_expression(pl.col(keys["oa"])).alias(keys["oa"]),
     )
-    return pl.concat([candidates, original, reverse]).unique(subset=columns, maintain_order=True)
+    frames = [candidates, original, reverse]
+    if policies.get("strand.unmatched_action") == "retain":
+        matched = matches.select(SOURCE_INPUT_ROW_COLUMN).unique()
+        for strand_keys in (original, reverse):
+            frames.append(strand_keys.join(matched, on=SOURCE_INPUT_ROW_COLUMN, how="anti")
+                .with_columns(
+                    pl.col(keys["ea"]).alias(keys["oa"]),
+                    pl.col(keys["oa"]).alias(keys["ea"]),
+                ))
+    return pl.concat(frames).unique(subset=columns, maintain_order=True)
 
 
 def _reserve_assignment_columns(assignments, assignment, working, *, reserved=()):
@@ -2842,7 +2852,7 @@ def _finalize_external_allele_frequencies(
     has_key_match = pl.col(orientation_col).is_not_null()
     matched_palindromic = is_palindromic & has_key_match
     orientation_resolved = (
-        pl.col(STRAND_ACTION_COLUMN).is_in(list(RESOLVED_STRAND_ACTIONS))
+        pl.col(STRAND_ACTION_COLUMN).is_in(list(RESOLVED_STRAND_ACTIONS + FASTA_UNMATCHED_ACTIONS))
         if STRAND_ACTION_COLUMN in matched_all.columns
         else pl.lit(False)
     ).fill_null(False)
@@ -3208,6 +3218,7 @@ def harmonise_allele_frequency(
     step_number: int = 4,
     step_total: int = 16,
     study_decision: Optional[Any] = None,
+    genome_fasta_file: Optional[str] = None,
 ) -> Tuple[pl.DataFrame, Dict, dict]:
     """Give every variant an effect allele frequency.
 
@@ -3307,6 +3318,7 @@ def harmonise_allele_frequency(
                 df=df,
                 sample_column_dict=sample_column_dict,
                 reference_file=default_eaf_file,
+                genome_fasta_file=genome_fasta_file,
                 population_col=default_eaf_column,
                 reference_colmap=default_eaf_colmap,
                 study_decision=study_decision,
@@ -3472,7 +3484,8 @@ def harmonise_allele_frequency(
                         else:
                             if STRAND_ACTION_COLUMN in cleaned_df.columns:
                                 swapped = pl.col(STRAND_ACTION_COLUMN).is_in([
-                                    "forward_swapped", "reverse_complement_swapped"
+                                    "forward_swapped", "reverse_complement_swapped",
+                                    *FASTA_UNMATCHED_ACTIONS[1::2]
                                 ])
                                 cleaned_df = cleaned_df.with_columns(
                                     pl.when(swapped)

@@ -34,6 +34,7 @@ from ..shared.variant_columns import (
 )
 from ..strand import (
     EXPORTABLE_STRAND_ACTIONS,
+    FASTA_UNMATCHED_ACTIONS,
     RESOLVED_STRAND_ACTIONS,
     STRAND_ACTION_COLUMN,
 )
@@ -1704,7 +1705,7 @@ def compare_input_partition(
         and settings.palindromic_action == "compare_resolved"
     )
     row_action_resolved = (
-        pl.col(STRAND_ACTION_COLUMN).is_in(list(RESOLVED_STRAND_ACTIONS))
+        pl.col(STRAND_ACTION_COLUMN).is_in(list(RESOLVED_STRAND_ACTIONS + FASTA_UNMATCHED_ACTIONS))
         if use_row_actions else pl.lit(False)
     ).fill_null(False)
     row_action_swapped = (

@@ -632,8 +632,8 @@ def harmonisation_qc_takeaway_lines(
                     "warning",
                     "Reference unmatched retained",
                     "%s variants were absent or allele-incompatible in the "
-                    "population-frequency panel and were retained by explicit "
-                    "policy for mandatory genome-FASTA validation; no aligned "
+                    "population-frequency panel and were retained under the configured "
+                    "FASTA fallback policy; no aligned "
                     "panel AF comparison is available for them"
                     % format_metric_count(
                         orientation["reference_unmatched_retained"]

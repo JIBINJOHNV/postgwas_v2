@@ -2870,28 +2870,20 @@ policies:
         minimum: 0.0
         number_kind: float
     unmatched_action:
-      default: reject
+      default: retain
       cli_help: |-
         Handle variants with no compatible allele pair in the orientation panel.
-        • retain sends eligible rows to GWAS2VCF for FASTA validation.
+        • retain checks both allele orders against the genome FASTA and keeps unique assignments.
         • reject excludes the variant.
         • fail stops the chromosome.
       help: |-
-        What it does: Controls variants for which no REF/ALT ordering at the coordinate matches the
-          supplied chromosome reference under forward, swap, reverse-complement or both operations.
-        When it applies: chromosome step 04 after the single coordinate join.
-        Values: reject writes the original row with reason reference_unmatched and continues; retain
-          preserves the supplied effect-allele order with explicit reference-unmatched provenance,
-          leaves population-reference AF unavailable, and requires the GWAS-to-VCF adapter to validate
-          the resulting REF allele against the genome FASTA; fail stops that chromosome with an
-          actionable error. Under a strong reverse study consensus, retained unmatched SNVs are
-          reverse-complemented before FASTA validation. Retain does not guarantee output: exact
-          adapter row-count validation fails the chromosome if any retained allele pair cannot be
-          represented against the FASTA. An unmatched palindrome still requires strong study-wide
-          consensus; without it, strand.ambiguous_action applies because FASTA allele matching alone
-          cannot establish the study effect direction of A/T or C/G.
-        Example: study A/G at a reference G/T site matches none of the four representations and is
-          rejected by default.
+        What it does: Controls variants without a compatible allele pair in the orientation panel.
+        When it applies: Chromosome step 04, before EAF assignment and GWAS-to-VCF conversion.
+        Values: retain checks both allele orders against the genome FASTA and records a
+          per-variant rejection when neither or both orders match; reject excludes the row at
+          panel matching; fail stops the chromosome. Unresolved palindromic strand and
+          multiallelic study-effect safeguards still apply. GWAS-to-VCF verifies accepted REF
+          alleles again and PostGWAS reconciles exported rows with the indexed VCF.
       origin: strand.py:harmonise_strand_orientation
       recommendation: null
       type: enum

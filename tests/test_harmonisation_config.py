@@ -45,10 +45,10 @@ from postgwas.modules.harmonisation.input_validation import validate_header
 
 
 class HarmonisationConfigTests(unittest.TestCase):
-    def test_reference_unmatched_retain_is_opt_in_and_reject_remains_default(self):
+    def test_reference_unmatched_retain_is_default_and_reject_is_available(self):
         policies = default_policies()
 
-        self.assertEqual(policies.get("strand.unmatched_action"), "reject")
+        self.assertEqual(policies.get("strand.unmatched_action"), "retain")
         self.assertEqual(
             policies.with_overrides({
                 "strand.unmatched_action": "retain",

@@ -157,3 +157,42 @@ def test_orientation_frequency_fallback_excludes_self_comparison(tmp_path):
     assert qc["strand_af_comparable"] == 1
     audit = pl.read_csv(tmp_path / "eaf_qc/study_missing_chr1.tsv", separator="\t")
     assert audit["__postgwas_orientation_eaf_fallback"].to_list() == [True]
+
+
+def test_default_unmatched_fasta_retention_records_each_outcome(tmp_path):
+    import polars as pl
+    import pysam
+
+    from postgwas.modules.harmonisation.strand import harmonise_strand_orientation
+
+    reference = tmp_path / "orientation.tsv"
+    reference.write_text("CHR\tPOS\tREF\tALT\tEUR\n1\t10\tG\tA\t0.30\n")
+    fasta = tmp_path / "genome.fa"
+    fasta.write_text(">1\n" + "G" * 11 + "ACGG" + "\n")
+    pysam.faidx(str(fasta))
+    frame = pl.DataFrame({
+        "CHR": ["1"] * 5, "POS": [10, 11, 12, 13, 14],
+        "EA": ["A", "A", "A", "A", "GG"], "OA": ["G", "G", "G", "G", "G"],
+        "EAF": [0.1, 0.2, 0.3, 0.4, 0.5], "BETA": [0.2] * 5, "Z": [2.0] * 5,
+    })
+    columns = {
+        "chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+        "eaf_col": "EAF", "beta_or_col": "BETA", "imp_z_col": "Z",
+    }
+    panel = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    config = cli.resolve_harmonisation_configuration([])
+    result, qc, _ = harmonise_strand_orientation(
+        "1", frame, columns, str(reference), "EUR", panel,
+        genome_fasta_file=str(fasta),
+        study_decision={"strand": "forward", "eaf_is_maf": False, "effect_type": "beta"},
+        policies=load_policies(config.modules.harmonisation.policies),
+    )
+    assert result["POS"].to_list() == [10, 11, 12]
+    assert result["EA"].to_list() == ["A", "A", "G"]
+    assert result["BETA"].to_list() == [0.2, 0.2, -0.2]
+    assert result["Z"].to_list() == [2.0, 2.0, -2.0]
+    assert result["EAF"].to_list() == pytest.approx([0.1, 0.2, 0.7])
+    assert result["strand_reference_af"].to_list() == [0.3, None, None]
+    assert qc["reference_unmatched_detected"] == 4
+    assert qc["reference_unmatched_retained"] == 2
+    assert qc["reference_unmatched"] == 2

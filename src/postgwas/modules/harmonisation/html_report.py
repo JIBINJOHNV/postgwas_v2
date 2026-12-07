@@ -343,7 +343,7 @@ def _strand_section(record: Mapping[str, Any]) -> str:
         ("Reverse complement", record.get("strand_reverse_complement")),
         ("Reverse-complement swapped", record.get("strand_reverse_complement_swapped")),
         ("Reference unmatched detected", record.get("strand_reference_unmatched_detected")),
-        ("Reference unmatched retained by opt-in policy", record.get("strand_reference_unmatched_retained")),
+        ("Reference unmatched retained", record.get("strand_reference_unmatched_retained")),
         ("Reference unmatched removed", record.get("strand_reference_unmatched")),
         ("Palindromic frequency conflict", record.get("strand_palindromic_frequency_conflict")),
         ("Palindromic orientation unavailable", record.get("strand_palindromic_orientation_unavailable")),

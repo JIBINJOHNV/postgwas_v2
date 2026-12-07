@@ -24,6 +24,7 @@ modules:
     enabled: true
     policies:
       strand:
+        unmatched_action: retain
         multiallelic_action: reject
       eaf:
         missing_action: retain
