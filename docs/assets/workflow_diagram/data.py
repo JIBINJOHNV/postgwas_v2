@@ -26,40 +26,45 @@ LINK_COLOR = "#205d88"  # same accent used for hover/focus in the HTML CSS
 
 BOXES = [
     # --- Setup row ---
-    dict(id="sample_sheet", x=2, y=108, w=49, h=13, style=SETUP, number=1,
+    dict(id="sample_sheet", x=2, y=111, w=49, h=13, style=SETUP, number=1,
          title="Prepare the sample sheet",
          href=wiki("docs/wiki/harmonisation/sample-sheet.md"),
          desc=["Map study files and columns.", "Verify the study metadata."]),
-    dict(id="references", x=55, y=108, w=49, h=13, style=SETUP, number=2,
+    dict(id="references", x=55, y=111, w=49, h=13, style=SETUP, number=2,
          title="Prepare the references",
          href=wiki("docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree"),
          desc=["Assemble the harmonisation", "references and required indexes."]),
-    dict(id="harmonisation", x=109, y=108, w=49, h=13, style=SETUP, number=3,
+    dict(id="harmonisation", x=109, y=111, w=49, h=13, style=SETUP, number=3,
          title="Run harmonisation",
          href=wiki("docs/wiki/harmonisation/run-harmonisation.md#command-examples"),
          desc=["Produce indexed GRCh37 and", "GRCh38 GWAS-VCFs."],
          tools=["bcftools", "tabix"]),
 
-    # --- Imputation loop / QC assessment / Visualization ---
-    dict(id="imputation", x=2, y=86, w=49, h=17, style=BLUE,
+    # --- Imputation loop / Visualization / QC assessment ---
+    # QC assessment sits directly under "Run harmonisation" (same column),
+    # so that connection is a plain vertical line; Visualization takes QC's
+    # old (middle) spot. The extra gap below this row (vs. the original
+    # layout) gives the imputation feedback loop room to run the full width
+    # beneath all three boxes without crowding "Variant filtering"'s arrow.
+    dict(id="imputation", x=2, y=89, w=49, h=17, style=BLUE,
          title="Optional GWAS summary-statistics\nimputation",
          href=wiki("docs/wiki/modules/imputation.md"),
          desc=["Impute with PRED-LD → Re-harmonise",
                "Send the new VCF back for QC review."],
          bold_desc_line=0),
-    dict(id="qc_assessment", x=58, y=86, w=44, h=17, style=GREEN,
+    dict(id="visualization", x=58, y=89, w=44, h=17, style=GREEN,
+         title="Visualization",
+         href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
+         desc=["Manhattan plot"]),
+    dict(id="qc_assessment", x=109, y=89, w=49, h=17, style=GREEN,
          title="QC assessment",
          href=wiki("docs/wiki/modules/qc-summary.md"),
          desc=["Review harmonisation outputs and VCF QC.",
                "Match the indexed VCF to your reference build."],
          tools=["bcftools"]),
-    dict(id="visualization", x=109, y=86, w=49, h=17, style=GREEN,
-         title="Visualization",
-         href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
-         desc=["Manhattan plot"]),
 
-    # --- Variant filtering (sibling of QC assessment, not a sequel to it) ---
-    dict(id="filtering", x=58, y=64, w=44, h=17, style=GREEN,
+    # --- Variant filtering: directly under QC assessment (same column) ---
+    dict(id="filtering", x=109, y=64, w=49, h=17, style=GREEN,
          title="Variant filtering (optional)",
          href=wiki("docs/wiki/modules/filtering.md#filtering-options"),
          desc=["Apply explicit MAF / INFO / significance /",
@@ -111,10 +116,20 @@ BOXES = [
          tools_label=""),
 
     # --- Row of 4: pathway enrichment / gene prioritisation / magmacovar / fine-mapping ---
-    dict(id="pathway_enrichment", x=2, y=12, w=38, h=16, style=GRAY,
+    dict(id="pathway_enrichment", x=2, y=12, w=38, h=18, style=GRAY,
          title="Pathway enrichment",
          href=wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does"),
-         desc=["Selected human gene symbols.", "Standalone follow-up."]),
+         desc=["Selected human gene symbols.", "Standalone follow-up."],
+         tools=[("OmniPath", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("DSigDB/WebGestaltR", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("BioGRID", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("DAVID", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("DGIdb", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("Enrichr", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("g:Profiler", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("ToppGene", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does")),
+                ("STRINGdb", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does"))],
+         tools_label=""),
     dict(id="gene_prioritisation", x=42, y=12, w=38, h=16, style=WHITE,
          title="Gene prioritisation",
          href=wiki("docs/wiki/modules/pops.md"),
@@ -162,23 +177,33 @@ ARROWS = [
     # "Prepare the references" sits directly between these two boxes in the
     # same row, so a direct line would run straight through it -- arch is
     # the only option that does not cross another box.
-    dict(src="sample_sheet", dst="harmonisation", style="arch", side="top", offset=5),
+    dict(src="sample_sheet", dst="harmonisation", style="arch", side="top", offset=4),
     dict(src="references", dst="harmonisation", style="straight"),
-    dict(src="harmonisation", dst="qc_assessment", style="direct"),
+    # "Run harmonisation" and "QC assessment" are now in the same column
+    # (QC sits directly beneath it), so this is a plain vertical line.
+    dict(src="harmonisation", dst="qc_assessment", style="straight"),
     # This feedback pair's two labels ("VCF for imputation" /
     # "Re-harmonised VCF") are each wider than the gap between the boxes
-    # (~15 data units of text in a ~7-unit gap), so a direct line here would
-    # bury the label text under both boxes' own content; routed below
-    # instead, through the blank band beneath both of them (there is no box
-    # at x<55 between the downstream bar and this row). Anchored left of
-    # x=80 so neither loop crosses the "optional" filtering arrow dropping
-    # from that column.
+    # (~15 data units of text), so they are routed through the blank band
+    # beneath the whole row rather than drawn direct. QC assessment is now
+    # the rightmost box in its row, so the loop spans the full row width.
+    # The two tracks are nested (like parentheses) rather than overlapping:
+    # the outer one (wider span, offset=6) fully contains the inner one
+    # (offset=3), so neither track's drop-stub crosses the other's
+    # horizontal run. Both QC-side anchors (116, 148) stay left of x=155 --
+    # the "optional" filtering arrow's own anchor -- so neither loop track
+    # crosses it either.
     dict(src="qc_assessment", dst="imputation", label="VCF for imputation",
-         style="arch", side="bottom", offset=2.8, src_x=70, dst_x=14),
+         style="arch", side="bottom", offset=6, src_x=148, dst_x=10),
     dict(src="imputation", dst="qc_assessment", label="Re-harmonised VCF",
-         style="arch", side="bottom", offset=4.4, src_x=34, dst_x=76, bold=True),
+         style="arch", side="bottom", offset=3, src_x=38, dst_x=116, bold=True),
+    # Visualization is now to QC assessment's left in the same row.
     dict(src="qc_assessment", dst="visualization", style="straight"),
-    dict(src="qc_assessment", dst="filtering", label="optional", style="straight"),
+    # Anchored at x=155 (QC assessment's right edge, under "Run
+    # harmonisation"'s own right half) so it stays clear of both imputation
+    # loop anchors (112, 140) above -- the fix for the three-way congestion
+    # this region used to have.
+    dict(src="qc_assessment", dst="filtering", label="optional", style="straight", x=155),
     # (No separate QC-assessment -> downstream arrow: filtering sits
     # directly beneath QC assessment in the same column, so that arrow would
     # only ever be drawn underneath -- and hidden by -- the filtering box.
