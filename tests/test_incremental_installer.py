@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import venv
+import zipfile
 
 import pytest
 
@@ -100,12 +101,15 @@ build-backend="setuptools.build_meta"
 [project]
 name="postgwas"
 version="1.0.0"
+license={file="LICENSE"}
 [project.optional-dependencies]
 analysis=["scdrs @ git+https://github.com/example/tool.git@0123456789012345678901234567890123456789"]
 [tool.setuptools.packages.find]
 where=["src"]
 ''')
     code = package / "__init__.py"
+    license_text = "Example project license\n"
+    (source / "LICENSE").write_text(license_text)
     code.write_text("value = 1\n")
     obsolete = package / "obsolete.py"
     obsolete.write_text("# Removed by the next update\n")
@@ -134,6 +138,10 @@ where=["src"]
     _, sources = runtime.project_sources(source)
     cache_key = hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()
     previous_wheel, = (tmp_path / "wheels").glob("*/*.whl")
+    assert "LICENSE" in sources
+    with zipfile.ZipFile(previous_wheel) as archive:
+        license_path, = (name for name in archive.namelist() if name.endswith("/LICENSE"))
+        assert archive.read(license_path).decode() == license_text
     cached_wheel = tmp_path / "wheels" / cache_key / previous_wheel.name
     cached_wheel.parent.mkdir()
     wheel_bytes = previous_wheel.read_bytes()

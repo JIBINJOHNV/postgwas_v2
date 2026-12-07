@@ -84,6 +84,9 @@ def project_sources(root):
         paths.add(root / readme)
     elif isinstance(readme, dict) and "file" in readme:
         paths.add(root / readme["file"])
+    license_metadata = configuration["project"].get("license")
+    if isinstance(license_metadata, dict) and "file" in license_metadata:
+        paths.add(root / license_metadata["file"])
     hashes = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
               for p in sorted(paths) if p.is_file() and "__pycache__" not in p.parts}
     return configuration, hashes
