@@ -320,9 +320,7 @@ def build_figure():
     PENDING_ROWS = []
     fig, ax = plt.subplots(figsize=(16.0, 12.6), dpi=150)
     ax.set_xlim(0, CANVAS_W)
-    # Extra headroom above the top row for the sample_sheet -> harmonisation
-    # arch, which clears "Prepare the references" by routing above it.
-    ax.set_ylim(-7, CANVAS_H + 8)
+    ax.set_ylim(10, CANVAS_H + 3)
     ax.axis("off")
     ax.set_aspect("equal")
 
@@ -331,7 +329,7 @@ def build_figure():
     for b in BOXES:
         draw_box(ax, b)
 
-    fy = -6.2
+    fy = 13.8
     for line in FOOTNOTE:
         ax.text(2, fy, line, ha="left", va="top", fontsize=8.6, color="#374151")
         fy -= 1.9
