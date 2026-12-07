@@ -55,13 +55,15 @@ BOXES = [
          desc=["Impute with PRED-LD → Re-harmonise",
                "Send the new VCF back for QC review."],
          bold_desc_line=0),
-    dict(id="qc_filter", x=55, y=89, w=49, h=17, style=GREEN,
+    dict(id="qc_filter", x=65, y=89, w=49, h=17, style=GREEN,
          title="QC and variant filtering",
          href=wiki("docs/wiki/modules/qc-summary.md"),
          desc=["Review harmonisation outputs and VCF QC.",
                "Match the indexed VCF to your reference build.",
                "Apply variant filters if needed."]),
-    dict(id="visualization", x=109, y=89, w=49, h=17, style=GREEN,
+    # Smaller than its row neighbours: just a title, no description, so it
+    # doesn't need their width. Right-aligned with row 1's right edge (158).
+    dict(id="visualization", x=123, y=89, w=35, h=17, style=GREEN,
          title="Manhattan plots",
          href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
          desc=[]),
@@ -177,18 +179,17 @@ ARROWS = [
     # side nearer each other (harmonisation's left-of-center, qc_filter's
     # right-of-center), clear of every other connector in both rows.
     dict(src="harmonisation", dst="qc_filter", style="elbow",
-         src_x=120, dst_x=95, bend_frac=0.5),
-    # The imputation feedback loop now runs within ONE row (imputation and
-    # qc_filter are side by side, only a few units apart) -- a same-row
-    # "straight" line at any height inside the row would run directly
-    # through one box's own title/desc text. Each leg is instead a small
-    # "arch" that hops up into the row 1/2 gap and back down, clearing
-    # both boxes' text entirely; the two legs use different offsets so
-    # they read as two parallel lines, not one.
+         src_x=120, dst_x=105, bend_frac=0.5),
+    # The imputation feedback loop: two straight same-row lines connecting
+    # the boxes' facing edges directly (qc_filter now sits far enough to
+    # the right of imputation -- 14 units of gap, not 4 -- for this to read
+    # cleanly), one each direction, offset a little above and below the
+    # row's vertical middle so the two read as parallel lines rather than
+    # one.
     dict(src="qc_filter", dst="imputation", label="VCF for imputation",
-         style="arch", src_x=70, dst_x=30, offset=1.2),
+         style="straight", y=99.5),
     dict(src="imputation", dst="qc_filter", label="Re-harmonised VCF",
-         style="arch", src_x=15, dst_x=90, offset=3.8, bold=True),
+         style="straight", y=95.5, bold=True),
     # qc_filter -> Manhattan plots: same row, straight line to the right.
     dict(src="qc_filter", dst="visualization", style="straight"),
     dict(src="qc_filter", dst="downstream", style="straight"),
