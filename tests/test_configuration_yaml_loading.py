@@ -147,3 +147,43 @@ def test_changed_run_and_include_files_are_reread_even_with_same_size_and_mtime(
     second = loader.load_configuration(run)
     assert first.execution.threads == 3 and first.logging.show_screen is True
     assert second.execution.threads == 7 and second.logging.show_screen is False
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--maximum-neglog10-p", "-1"], "maximum_neglog10_p"),
+        (["--maximum-maf", "0.51"], "maf_max"),
+        (["--maximum-maf", "nan"], "maf_max"),
+        (["--minimum-neglog10-p", "10", "--maximum-neglog10-p", "8"],
+         "--maximum-neglog10-p must be at least --minimum-neglog10-p"),
+        (["--minimum-maf", "0.2", "--maximum-maf", "0.1"],
+         "--maximum-maf must be at least --minimum-maf"),
+    ],
+)
+def test_filtering_upper_bounds_reject_invalid_cli_overrides(options, message):
+    from postgwas.cli.common import get_common_sumstat_filter_parser
+    from postgwas.modules.filtering.service import resolve_filtering_configuration
+
+    args = get_common_sumstat_filter_parser().parse_args(options)
+    with pytest.raises(ConfigurationError, match=message):
+        resolve_filtering_configuration(args)
+
+
+def test_filtering_upper_bounds_resolve_yaml_and_cli(tmp_path):
+    from postgwas.cli.common import get_common_sumstat_filter_parser
+    from postgwas.modules.filtering.service import resolve_filtering_configuration
+
+    path = tmp_path / "pipeline.yaml"
+    path.write_text(
+        "modules:\n  filtering:\n    maximum_neglog10_p: 10\n    maf_max: 0.2\n"
+    )
+    parser = get_common_sumstat_filter_parser()
+    defaults = resolve_filtering_configuration(parser.parse_args([])).modules.filtering
+    assert defaults.maximum_neglog10_p is None
+    assert defaults.maf_max is None
+    args = parser.parse_args(["--maximum-maf", "0.15"])
+    args.run_config = path
+    resolved = resolve_filtering_configuration(args).modules.filtering
+    assert resolved.maximum_neglog10_p == 10
+    assert resolved.maf_max == 0.15

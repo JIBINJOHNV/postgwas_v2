@@ -256,7 +256,6 @@ MODULES = (
     ModuleSpec(
         "sumstat_filter",
         "Filter summary statistics using explicit QC policies.",
-        cli_entrypoint="postgwas.modules.filtering.cli:main",
         parser_factories=COMMON + (
             "postgwas.cli.common:get_common_sumstat_filter_parser",
         ),

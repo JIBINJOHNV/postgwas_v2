@@ -893,9 +893,11 @@ def render_filtering_html(summary: Mapping[str, Any]) -> str:
     execution = (summary.get("resolved_configuration") or {}).get("execution") or {}
     settings = (
         ("Minimum MAF", module.get("maf_min")),
+        ("Maximum MAF", module.get("maf_max")),
         ("Minimum INFO", module.get("info_min")),
         ("Maximum INFO", module.get("info_max")),
         ("Minimum -log10(P)", module.get("minimum_neglog10_p")),
+        ("Maximum -log10(P)", module.get("maximum_neglog10_p")),
         ("Maximum study/reference AF difference", module.get("frequency_difference_max")),
         ("Reference population tag", module.get("reference_population_tag")),
         ("Include indels and other non-SNPs", module.get("include_indels")),

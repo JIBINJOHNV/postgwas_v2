@@ -13,7 +13,6 @@ import json
 import tempfile
 import time
 from dataclasses import dataclass, field
-from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -34,6 +33,7 @@ from postgwas.core.polars_runtime import (
 from postgwas.core.ui import StageProgress
 from postgwas.core.variant_qc import (
     VariantQCPolicy,
+    complementary_allele_frequency,
     length_changing_variant,
     single_base_variant,
     variant_qc_rule_display_groups,
@@ -686,7 +686,7 @@ def build_qc_rules(
     maf = float(policy.maf_min)
     # Complement the configured decimal threshold before casting to Float64
     # so the upper AF endpoint agrees with the decimal value in the VCF.
-    high_af = float(1 - Decimal(str(maf)))
+    high_af = complementary_allele_frequency(maf)
     af_missing_action = policy.missing_af_action
     missing_format_af = _missing("FORMAT_AF")
     below_af = _present("FORMAT_AF") & (af < maf)
@@ -730,7 +730,7 @@ def build_qc_rules(
         maf_max = policy.maf_max
         # MAF = min(AF, 1 - AF). Values above the maximum lie between the
         # complementary AF bounds. Strict comparisons keep both endpoints.
-        high_af_for_max = float(1 - Decimal(str(maf_max)))
+        high_af_for_max = complementary_allele_frequency(maf_max)
         above_maf_max = _present("FORMAT_AF") & (af > maf_max) & (af < high_af_for_max)
         upper_label = f"Minor allele frequency above {maf_max:.6g}"
         maf_rule["purpose"] = "Checks study minor allele frequency against the configured bounds."

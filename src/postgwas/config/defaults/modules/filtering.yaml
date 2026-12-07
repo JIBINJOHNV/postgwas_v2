@@ -4,11 +4,13 @@ inputs:
   dataset_id: null
 output_directory: null
 maf_min: 0.01
+maf_max: null
 missing_af_action: remove
 info_min: 0.7
 info_max: null
 missing_info_action: remove
 minimum_neglog10_p: null
+maximum_neglog10_p: null
 missing_pvalue_action: remove
 reference_population_tag: EUR
 frequency_difference_max: 0.2
@@ -38,8 +40,10 @@ filter_reason_ids:
   empty_expression: PGWAS_EMPTY_POLICY
   missing_pvalue: PGWAS_MISSING_LP
   pvalue_below_threshold: PGWAS_LOW_LP
+  pvalue_above_threshold: PGWAS_HIGH_LP
   missing_study_af: PGWAS_MISSING_AF
   maf_outside_range: PGWAS_MAF
+  maf_above_threshold: PGWAS_HIGH_MAF
   missing_imputation_quality: PGWAS_MISSING_SI
   imputation_quality_outside_range: PGWAS_INFO
   missing_study_info_af: PGWAS_MISSING_INFO_AF

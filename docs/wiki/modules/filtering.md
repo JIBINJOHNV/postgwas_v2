@@ -73,23 +73,18 @@ VCF remains the pipeline output used by downstream modules.
 - A filename-safe dataset ID and an output directory.
 - The correct reference-population INFO tag when AF concordance is active.
 
+Filtering resolves bcftools from `resources.executables.bcftools`. Set that
+key in the run configuration if you use a nonstandard executable path.
+
 ## Direct mode
 
-The standalone entry point is `postgwas sumstat_filter`. The same filtering
-service is also available through a configured PostGWAS pipeline.
-
-Filtering resolves bcftools from `resources.executables.bcftools`, whose
-packaged value is `bcftools`. There is no filtering-specific `--bcftools`
-option; set a nonstandard executable in the run configuration when necessary.
-
-### Hard-filtered VCF
+Filtering runs through the pipeline. To see the options for the single-step pipeline, run:
 
 ```console
-postgwas sumstat_filter \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --dataset-id STUDY \
-  --output-directory results/filtering
+postgwas pipeline --modules sumstat_filter --help
 ```
+
+## Pipeline mode
 
 Each filtering switch is enabled by writing the option itself, for example
 `--include-indels` or `--write-soft-filter-vcf`. Omitting a switch supplies no
@@ -104,18 +99,32 @@ presence flag.
 ### Explicit filtering policy
 
 ```console
-postgwas sumstat_filter \
+postgwas pipeline \
+  --modules sumstat_filter \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --dataset-id STUDY \
   --output-directory results/filtering \
   --minimum-maf 0.01 \
   --minimum-info 0.7 \
   --minimum-neglog10-p 7.30103 \
+  --maximum-neglog10-p 10 \
+  --maximum-maf 0.2 \
   --remove-mhc \
   --mhc-chrom 6 \
   --mhc-start 28477797 \
   --mhc-end 33448354
 ```
+
+Use `--maximum-neglog10-p` to keep records at or below the upper
+`−log10(P)` bound. For example, `--maximum-neglog10-p 10` keeps
+`P ≥ 1e-10`. Use `--maximum-maf` to keep records at or below the upper
+study minor allele frequency bound, where `MAF = min(AF, 1 − AF)`.
+For example, `--maximum-maf 0.2` accepts study ALT frequencies of
+`AF ≤ 0.2` or `AF ≥ 0.8` subject to the other active rules. Both upper
+bounds are disabled by default, include equality, and follow the existing
+missing-value policy for their field. In a combined filter and QC summary
+pipeline, a shared CLI bound applies to both steps. Separate module YAML
+settings can specify different bounds.
 
 To add the all-record audit VCF without changing the downstream hard-filtered
 output, append `--write-soft-filter-vcf`.
@@ -125,7 +134,7 @@ they set: `--minimum-maf` sets `maf_min`, `--minimum-info` sets `info_min`, and
 `--maximum-info` sets `info_max`. The common QC-policy options use the same
 public names in `sumstat_filter` and the `qc_summary` pipeline step, including
 `--missing-pvalue-action`, `--missing-af-action`, and
-`--missing-info-action`. Use `postgwas sumstat_filter --help` for the current
+`--missing-info-action`. Use `postgwas pipeline --modules sumstat_filter --help` for the current
 option names and `postgwas config export --module filtering` for the current
 configuration keys.
 
@@ -142,7 +151,7 @@ packaged upper-INFO defaults differ: filtering keeps `info_max: null`, whereas
 the QC assessment uses `info_max: 1.05`. Both leave the palindromic rule
 off by default. Both leave the MHC rule off by default.
 
-## Pipeline mode
+### Run filtering
 
 Start from an indexed, single-sample PostGWAS-harmonised VCF. Selecting
 `sumstat_filter` runs filtering as the requested pipeline analysis:
@@ -190,7 +199,8 @@ Important keys include:
 
 - `mhc_regions` (separate GRCh37 and GRCh38 intervals) and the optional
   `mhc_region_override`
-- `maf_min`, `info_min`, `info_max`, and `minimum_neglog10_p`
+- `maf_min`, `maf_max`, `info_min`, `info_max`, `minimum_neglog10_p`, and
+  `maximum_neglog10_p`
 - `missing_af_action`, `missing_info_action`, and `missing_pvalue_action`
 - `reference_population_tag` and `frequency_difference_max`
 - `include_indels`, `remove_palindromic`, and `remove_mhc`

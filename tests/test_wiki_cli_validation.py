@@ -398,6 +398,13 @@ def test_fenced_and_inline_commands_have_distinct_completeness_scope(validator, 
     assert len(validator["documented_commands"]()) == 2
 
 
+def test_sumstat_filter_is_available_only_as_a_pipeline_target():
+    from postgwas.pipeline.registry import REGISTRY
+
+    assert "sumstat_filter" not in REGISTRY.commands()
+    assert REGISTRY.require_pipeline_enabled("sumstat_filter").runner
+
+
 def test_qc_is_available_only_as_a_pipeline_target():
     from postgwas.pipeline.registry import REGISTRY
 
@@ -405,3 +412,17 @@ def test_qc_is_available_only_as_a_pipeline_target():
     assert "qc" not in commands
     assert "qc_summary" not in commands
     assert REGISTRY.require_pipeline_enabled("qc_summary").runner
+
+
+@pytest.mark.parametrize("modules", [("sumstat_filter",), ("sumstat_filter", "qc_summary")])
+def test_filtering_upper_bound_help_describes_pass_conditions(validator, modules):
+    import sys
+
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", "pipeline", "--modules", *modules, "--help"],
+    )
+    normalized = " ".join(help_text.split())
+    assert normalized.count("--maximum-neglog10-p VALUE") == 1
+    assert normalized.count("--maximum-maf VALUE") == 1
+    assert "Variants pass when −log10(P) is at or below this maximum" in normalized
+    assert "Variants pass when study minor allele frequency is at or below this maximum" in normalized

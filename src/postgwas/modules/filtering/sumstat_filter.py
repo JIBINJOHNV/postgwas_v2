@@ -27,6 +27,7 @@ from postgwas.core.polars_runtime import (
 from postgwas.core.ui import StageProgress, style_screen_block
 from postgwas.core.variant_qc import (
     VariantQCPolicy,
+    complementary_allele_frequency,
     variant_qc_rule_display_groups,
 )
 from postgwas.core.vcf import (
@@ -544,6 +545,14 @@ def _filtering_field_provenance(
     }, summaries
 
 
+def _include_with_missing_policy(field: str, criteria: list[str], action: str) -> str:
+    """Require all bounds for a field, with explicit handling of missing values."""
+    expression = " & ".join(criteria)
+    if action == "keep":
+        return f"(({expression}) | ({field} == '.'))"
+    return f"(({expression}) & ({field} != '.'))"
+
+
 def filter_gwas_vcf_bcftools(
     vcf_path: str,
     output_folder: str,
@@ -555,7 +564,9 @@ def filter_gwas_vcf_bcftools(
     provenance_headers: Mapping[str, str],
     provenance_missing_value: str,
     pval_cutoff: Optional[float],
+    pval_max: float | None,
     maf_cutoff: Optional[float],
+    maf_max: float | None,
     allelefreq_diff_cutoff: Optional[float],
     info_min: Optional[float],
     info_max: Optional[float],
@@ -595,6 +606,8 @@ def filter_gwas_vcf_bcftools(
         "Summary-statistics filtering progress", enabled=False,
     )
     total_stages = 5
+    use_pvalue = pval_cutoff is not None or pval_max is not None
+    use_maf = maf_cutoff is not None or maf_max is not None
     if info_missing not in MISSING_CHOICES:
         raise ValueError("❌ info_missing must be either 'keep' or 'remove'")
     if af_missing not in MISSING_CHOICES:
@@ -800,9 +813,9 @@ def filter_gwas_vcf_bcftools(
                 if reason not in reasons:
                     reasons.append(reason)
 
-            if pval_cutoff is not None:
-                require_field(log_pvalue_format, "minimum -log10(P) filter")
-            if maf_cutoff is not None:
+            if use_pvalue:
+                require_field(log_pvalue_format, "-log10(P) filter")
+            if use_maf:
                 require_field(study_af_format, "minor-allele-frequency filter")
             if exclude_palindromic:
                 require_field(
@@ -833,7 +846,7 @@ def filter_gwas_vcf_bcftools(
             ]
             required_fields_evaluated = True
             af_uses = []
-            if maf_cutoff is not None:
+            if use_maf:
                 af_uses.append("MAF")
             if exclude_palindromic:
                 af_uses.append("palindromic ambiguity")
@@ -842,7 +855,7 @@ def filter_gwas_vcf_bcftools(
                 provenance_headers=provenance_headers,
                 provenance_missing_value=provenance_missing_value,
                 pvalue_field=(
-                    log_pvalue_format if pval_cutoff is not None else None
+                    log_pvalue_format if use_pvalue else None
                 ),
                 study_af_field=study_af_format if af_uses else None,
                 study_info_af_field=(
@@ -917,8 +930,10 @@ def filter_gwas_vcf_bcftools(
                 )
             policy = VariantQCPolicy(
                 minimum_neglog10_p=pval_cutoff,
+                maximum_neglog10_p=pval_max,
                 missing_pvalue_action=lp_missing,
                 maf_min=maf_cutoff,
+                maf_max=maf_max,
                 missing_af_action=af_missing,
                 info_min=info_min,
                 info_max=info_max,
@@ -1097,26 +1112,16 @@ def filter_gwas_vcf_bcftools(
             log_warn(f"⚠️ Unexpected output counting `{expr}`: {res.stdout!r}")
             return None
 
-    # ============================================================
-    # P-VALUE / LP THRESHOLD
-    # The configured log-P field is -log10(p): bigger means more significant.
-    # ============================================================
-    resolved_lp = float(pval_cutoff) if pval_cutoff is not None else None
-
-    # ============================================================
-    # INCLUDE LOGIC
-    # bcftools treats a MISSING value as failing an -i test, so every
-    # `*_missing` option below is the difference between a documented removal
-    # and a silent one.
-    # ============================================================
     include_parts: List[str] = []
     missing_checks: List[Dict[str, Any]] = []
     condition_checks: List[Dict[str, Any]] = []
 
-    if resolved_lp is not None:
-        lp_expr = f"({log_pvalue_format} >= {resolved_lp})"
-        if lp_missing == "keep":
-            lp_expr = f"({lp_expr} | ({log_pvalue_format} == '.'))"
+    if use_pvalue:
+        pvalue_checks = [
+            (pval_cutoff, ">=", "<", "below", "pvalue_below_threshold", 11),
+            (pval_max, "<=", ">", "above", "pvalue_above_threshold", 12),
+        ]
+        lp_pass = []
         missing_checks.append({
             "field": log_pvalue_format,
             "expr": f"{log_pvalue_format} == '.'",
@@ -1124,26 +1129,25 @@ def filter_gwas_vcf_bcftools(
             "reason_key": "missing_pvalue",
             **rule_display_groups["significance"],
         })
-        include_parts.append(lp_expr)
-        condition_checks.append({
-            "label": "P-value evidence below LP %.6g" % resolved_lp,
-            "expr": (
-                f"({log_pvalue_format} != '.' & "
-                f"{log_pvalue_format} < {resolved_lp})"
-            ),
-            "priority": 11,
-            "reason_key": "pvalue_below_threshold",
-            "policy_key": "significance",
-            **rule_display_groups["significance"],
-        })
+        for bound, keep_operator, fail_operator, direction, reason, priority in pvalue_checks:
+            if bound is None:
+                continue
+            lp_pass.append(f"{log_pvalue_format} {keep_operator} {bound}")
+            condition_checks.append({
+                "label": "P-value evidence %s LP %.6g" % (direction, bound),
+                "expr": (
+                    f"({log_pvalue_format} != '.' & "
+                    f"{log_pvalue_format} {fail_operator} {bound})"
+                ),
+                "priority": priority,
+                "reason_key": reason,
+                "policy_key": "significance",
+                **rule_display_groups["significance"],
+            })
+        include_parts.append(_include_with_missing_policy(log_pvalue_format, lp_pass, lp_missing))
 
-    if maf_cutoff is not None:
-        maf_expr = (
-            f"({study_af_format} >= {maf_cutoff} & "
-            f"{study_af_format} <= {1 - maf_cutoff})"
-        )
-        if af_missing == "keep":
-            maf_expr = f"({maf_expr} | ({study_af_format} == '.'))"
+    if use_maf:
+        af_pass = []
         missing_checks.append({
             "field": study_af_format,
             "expr": f"{study_af_format} == '.'",
@@ -1151,20 +1155,37 @@ def filter_gwas_vcf_bcftools(
             "reason_key": "missing_study_af",
             **rule_display_groups["allele_frequency"],
         })
-        include_parts.append(maf_expr)
-        condition_checks.append({
-            "label": "Minor allele frequency outside %.6g ≤ AF ≤ %.6g"
-            % (maf_cutoff, 1 - maf_cutoff),
-            "expr": (
-                f"({study_af_format} != '.' & "
-                f"({study_af_format} < {maf_cutoff} | "
-                f"{study_af_format} > {1 - maf_cutoff}))"
-            ),
-            "priority": 21,
-            "reason_key": "maf_outside_range",
-            "policy_key": "allele_frequency",
-            **rule_display_groups["allele_frequency"],
-        })
+        if maf_cutoff is not None:
+            high_af = complementary_allele_frequency(maf_cutoff)
+            af_pass.append(f"({study_af_format} >= {maf_cutoff} & {study_af_format} <= {high_af})")
+            condition_checks.append({
+                "label": "Minor allele frequency outside %.6g ≤ AF ≤ %.6g"
+                % (maf_cutoff, high_af),
+                "expr": (
+                    f"({study_af_format} != '.' & "
+                    f"({study_af_format} < {maf_cutoff} | {study_af_format} > {high_af}))"
+                ),
+                "priority": 21,
+                "reason_key": "maf_outside_range",
+                "policy_key": "allele_frequency",
+                **rule_display_groups["allele_frequency"],
+            })
+        if maf_max is not None:
+            high_af = complementary_allele_frequency(maf_max)
+            # MAF is min(AF, 1 − AF); the inclusive upper bound keeps either tail.
+            af_pass.append(f"({study_af_format} <= {maf_max} | {study_af_format} >= {high_af})")
+            condition_checks.append({
+                "label": "Minor allele frequency above %.6g" % maf_max,
+                "expr": (
+                    f"({study_af_format} != '.' & "
+                    f"{study_af_format} > {maf_max} & {study_af_format} < {high_af})"
+                ),
+                "priority": 22,
+                "reason_key": "maf_above_threshold",
+                "policy_key": "allele_frequency",
+                **rule_display_groups["allele_frequency"],
+            })
+        include_parts.append(_include_with_missing_policy(study_af_format, af_pass, af_missing))
 
     info_expr = None
     base_expr = None

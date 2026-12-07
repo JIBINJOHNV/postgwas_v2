@@ -156,7 +156,7 @@ fail before analysis with an argparse conflict for `--remove-mhc` /
 with a duplicate `--mhc-chrom` option. This is not a general prohibition on
 combining filtering with any module that has a genome-build setting; the `gcta_cojo` and `qc_summary`
 help combinations do construct successfully. For the affected routes, run
-`postgwas sumstat_filter` separately and pass its validated filtered VCF to the
+`postgwas pipeline --modules sumstat_filter` separately and pass its validated filtered VCF to the
 pipeline. This documentation workaround does not fix the parser defect.
 
 ## Export the matching configuration

@@ -25,29 +25,34 @@ def add_variant_qc_policy_arguments(
     from postgwas.core.ui import help_with_default
 
     group = parser.add_argument_group(group_title)
-    group.add_argument(
-        "--minimum-neglog10-p",
-        dest="minimum_neglog10_p",
-        type=float,
-        metavar="VALUE",
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Set a P-value cutoff and count variants with P values above it. "
-            "Enter -log10(P). For example, 6 allows P values up to 0.000001",
+    for option, description, default in (
+        (
+            "--minimum-neglog10-p",
+            "Variants pass when −log10(P) is at or above this minimum. "
+            "For example, 6 allows P values up to 0.000001",
             defaults.minimum_neglog10_p,
         ),
-    )
-    group.add_argument(
-        "--minimum-maf",
-        dest="minimum_maf",
-        type=float,
-        metavar="VALUE",
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Count variants with a study minor allele frequency below this minimum",
+        (
+            "--maximum-neglog10-p",
+            "Variants pass when −log10(P) is at or below this maximum. "
+            "Higher −log10(P) means a smaller P value",
+            defaults.maximum_neglog10_p,
+        ),
+        (
+            "--minimum-maf",
+            "Variants pass when study minor allele frequency is at or above this minimum",
             defaults.maf_min,
         ),
-    )
+        (
+            "--maximum-maf",
+            "Variants pass when study minor allele frequency is at or below this maximum",
+            defaults.maf_max,
+        ),
+    ):
+        group.add_argument(
+            option, type=float, metavar="VALUE", default=argparse.SUPPRESS,
+            help=help_with_default(description, default),
+        )
     group.add_argument(
         "--reference-af-column",
         dest="reference_af_column",
@@ -66,8 +71,8 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Count variants whose study and reference allele frequencies "
-            "differ by more than this amount",
+            "Variants pass when the absolute study–reference allele frequency "
+            "difference is at or below this maximum",
             maximum_af_difference,
         ),
     )
@@ -78,7 +83,7 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Count variants with an imputation quality score below this minimum",
+            "Variants pass when imputation quality is at or above this minimum",
             defaults.info_min,
         ),
     )
@@ -89,7 +94,7 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Count variants with an imputation quality score above this maximum",
+            "Variants pass when imputation quality is at or below this maximum",
             defaults.info_max,
         ),
     )
@@ -97,22 +102,20 @@ def add_variant_qc_policy_arguments(
         (
             "--missing-pvalue-action",
             "missing_pvalue_action",
-            "With a P-value cutoff set, count variants with missing P values "
-            "and choose whether they pass or fail that check",
+            "Choose whether variants with missing P values pass an active P-value check",
             defaults.missing_pvalue_action,
         ),
         (
             "--missing-af-action",
             "missing_af_action",
-            "Count missing allele frequencies and choose whether affected "
-            "variants pass or fail the MAF or reference comparison check",
+            "Choose whether missing allele frequencies pass the active MAF and "
+            "study–reference allele frequency checks",
             defaults.missing_af_action,
         ),
         (
             "--missing-info-action",
             "missing_info_action",
-            "Count missing imputation quality scores and choose whether "
-            "affected variants pass or fail the score check",
+            "Choose whether missing imputation quality scores pass an active score check",
             defaults.missing_info_action,
         ),
     ):
@@ -144,8 +147,7 @@ def add_variant_qc_policy_arguments(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Count A/T and C/G SNPs that fail because their study allele "
-            "frequency falls within the bounds below",
+            "Fail A/T and C/G SNPs whose study allele frequency falls within the bounds below",
             (
                 "palindromic variants are removed"
                 if defaults.remove_palindromic
@@ -178,8 +180,7 @@ def add_variant_qc_policy_arguments(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Count variants that fail because they fall in the MHC region "
-            "for your VCF's genome build",
+            "Fail variants in the MHC region for the VCF's genome build",
             (
                 "MHC variants are removed"
                 if defaults.remove_mhc
@@ -197,8 +198,8 @@ QC_SUMMARY_HELP_DESCRIPTION = (
     "Check a harmonised GWAS-VCF against your QC rules. The report shows how "
     "many variants fail each rule and how many pass all active rules. A variant "
     "can fail several rules, but it counts only once in the overall excluded "
-    "total. QC leaves the input VCF unchanged. Use postgwas sumstat_filter to "
-    "write a filtered VCF."
+    "total. QC leaves the input VCF unchanged. Use "
+    "postgwas pipeline --modules sumstat_filter to write a filtered VCF."
 )
 
 
@@ -220,17 +221,6 @@ def sumstat_summary_arg_parser() -> argparse.ArgumentParser:
     )
     group.description = QC_SUMMARY_HELP_DESCRIPTION
     for option, value_type, metavar, description, default in (
-        (
-            "--maximum-neglog10-p", float, "VALUE",
-            "Count variants with -log10(P) above this maximum. Higher "
-            "-log10(P) means a smaller P value",
-            defaults.rules.maximum_neglog10_p,
-        ),
-        (
-            "--maximum-maf", float, "VALUE",
-            "Count variants with a study minor allele frequency above this maximum",
-            defaults.rules.maf_max,
-        ),
         (
             "--qc-mhc-chrom", str, "CHROM",
             "Override the chromosome used by --remove-mhc for the VCF's build",
@@ -1439,6 +1429,11 @@ def get_common_sumstat_filter_parser(add_help=False):
         reference_af_column=module.reference_population_tag,
         maximum_af_difference=module.frequency_difference_max,
         group_title="Quality-control filters",
+    )
+
+    group.description = (
+        "The indexed, single-sample PostGWAS GWAS-VCF supplies the input. "
+        "The hard-filtered VCF keeps records that pass every active rule."
     )
 
     group.add_argument(

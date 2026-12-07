@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 from math import isfinite
 from typing import Any, Mapping
 
@@ -14,6 +15,11 @@ _MISSING_ACTIONS = frozenset(("keep", "remove"))
 # MaCH Rsq is conventionally supported through 2; both QC backends share this
 # schema/runtime ceiling while retaining independently configured defaults.
 MAXIMUM_SUPPORTED_INFO_SCORE = 2.0
+
+
+def complementary_allele_frequency(frequency: float) -> float:
+    """Complement the decimal threshold before rounding to a binary float."""
+    return float(1 - Decimal(str(frequency)))
 
 
 def single_base_variant(first: pl.Expr, second: pl.Expr) -> pl.Expr:

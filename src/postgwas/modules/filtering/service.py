@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Any
 
 from postgwas.cli.compute import memory_limit
 from postgwas.config import load_run_configuration_for_module
@@ -72,9 +71,8 @@ def _resolve_filtering_executable(value: str, label: str) -> str:
         ) from exc
 
 
-def run_sumstat_filter_direct(
+def run_sumstat_filter(
     args: argparse.Namespace,
-    ctx: dict[str, Any] | None = None,
     *,
     configuration=None,
 ):
@@ -139,7 +137,9 @@ def run_sumstat_filter_direct(
             provenance_headers=provenance.headers,
             provenance_missing_value=provenance.missing_value,
             pval_cutoff=module.minimum_neglog10_p,
+            pval_max=module.maximum_neglog10_p,
             maf_cutoff=module.maf_min,
+            maf_max=module.maf_max,
             allelefreq_diff_cutoff=module.frequency_difference_max,
             info_min=module.info_min,
             info_max=module.info_max,
@@ -195,6 +195,4 @@ def run_sumstat_filter_direct(
         )
     finally:
         progress.close()
-    if ctx is not None:
-        ctx["sumstat_filter"] = outputs
     return outputs

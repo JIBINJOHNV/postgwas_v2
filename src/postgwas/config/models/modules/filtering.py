@@ -166,8 +166,10 @@ class FilteringReasonIdsConfig(StrictModel):
     empty_expression: str
     missing_pvalue: str
     pvalue_below_threshold: str
+    pvalue_above_threshold: str
     missing_study_af: str
     maf_outside_range: str
+    maf_above_threshold: str
     missing_imputation_quality: str
     imputation_quality_outside_range: str
     missing_study_info_af: str
@@ -197,6 +199,7 @@ class FilteringConfig(ModuleConfig):
     inputs: FilteringInputsConfig
     output_directory: Path | None = None
     maf_min: float | None = Field(default=None, ge=0, le=0.5, allow_inf_nan=False)
+    maf_max: float | None = Field(default=None, ge=0, le=0.5, allow_inf_nan=False)
     missing_af_action: Literal["keep", "remove"]
     info_min: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     info_max: float | None = Field(
@@ -207,6 +210,9 @@ class FilteringConfig(ModuleConfig):
     )
     missing_info_action: Literal["keep", "remove"]
     minimum_neglog10_p: float | None = Field(
+        default=None, ge=0, allow_inf_nan=False,
+    )
+    maximum_neglog10_p: float | None = Field(
         default=None, ge=0, allow_inf_nan=False,
     )
     missing_pvalue_action: Literal["keep", "remove"]
@@ -251,6 +257,13 @@ class FilteringConfig(ModuleConfig):
 
     @model_validator(mode="after")
     def validate_intervals(self):
+        for lower, upper, lower_option, upper_option in (
+            (self.minimum_neglog10_p, self.maximum_neglog10_p,
+             "--minimum-neglog10-p", "--maximum-neglog10-p"),
+            (self.maf_min, self.maf_max, "--minimum-maf", "--maximum-maf"),
+        ):
+            if lower is not None and upper is not None and upper < lower:
+                raise ValueError(f"{upper_option} must be at least {lower_option}")
         if (
             self.info_min is not None
             and self.info_max is not None

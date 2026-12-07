@@ -20,7 +20,7 @@ do not meet the [study-VCF provenance boundary](input-output-contracts.md#postgw
 
 ## Downstream standalone commands
 
-Downstream modules with standalone commands include `sumstat_filter`, `formatter`,
+Downstream modules with standalone commands include `formatter`,
 `imputation`, `annot_ldblock`, `ld_clump`, `manhattan`, `heritability`,
 `finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `magmacovar`, `single_cell`,
 `pops`, `kpops`, `caldera`, `flames`, `mixer`, and `pathway_enrichment`. Their

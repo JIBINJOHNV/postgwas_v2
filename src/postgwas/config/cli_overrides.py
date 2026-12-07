@@ -19,7 +19,9 @@ GLOBAL_RUNTIME_OVERRIDES = {
 # its own canonical YAML location instead of maintaining parallel option maps.
 VARIANT_QC_POLICY_CLI_FIELDS = {
     "minimum_neglog10_p": "minimum_neglog10_p",
+    "maximum_neglog10_p": "maximum_neglog10_p",
     "minimum_maf": "maf_min",
+    "maximum_maf": "maf_max",
     "missing_pvalue_action": "missing_pvalue_action",
     "missing_af_action": "missing_af_action",
     "minimum_info": "info_min",

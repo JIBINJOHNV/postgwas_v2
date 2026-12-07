@@ -274,7 +274,7 @@ def run_annot_ldblock_runner(args, ctx):
 
 
 def run_sumstat_filter_runner(args, ctx):
-    from postgwas.modules.filtering.service import run_sumstat_filter_direct
+    from postgwas.modules.filtering.service import run_sumstat_filter
 
     # Determine base name based on context
     base_name = "filter_post_imp" if "imputation" in ctx else "filter_pre_imp"
@@ -282,7 +282,7 @@ def run_sumstat_filter_runner(args, ctx):
     root = setup_subdir(args, base_name)
     outputs = None
     try:
-        outputs = run_sumstat_filter_direct(args)
+        outputs = run_sumstat_filter(args)
         if "imputation" in ctx:
             ctx["post_imputation_filter"] = outputs
         else:
