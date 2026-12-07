@@ -426,3 +426,38 @@ def test_filtering_upper_bound_help_describes_pass_conditions(validator, modules
     assert normalized.count("--maximum-maf VALUE") == 1
     assert "Variants pass when −log10(P) is at or below this maximum" in normalized
     assert "Variants pass when study minor allele frequency is at or below this maximum" in normalized
+
+
+def test_filtering_help_shows_configured_bounds_in_a_combined_plan(validator, tmp_path):
+    import sys
+
+    config = tmp_path / "filter.yaml"
+    config.write_text(
+        "modules:\n  filtering:\n    maximum_neglog10_p: 12\n    maf_max: 0.17\n"
+        "  qc_summary:\n    rules:\n      maf_max: 0.2\n"
+    )
+    for modules in (["sumstat_filter"], ["sumstat_filter", "qc_summary"], ["qc_summary", "sumstat_filter"]):
+        help_text = validator["_run_help"](
+            sys.executable,
+            ["-m", "postgwas", "pipeline", "--modules", *modules, "--run-config", str(config), "--help"],
+        )
+        normalized = " ".join(help_text.split())
+        if len(modules) == 1:
+            assert "Default: 12.0" in normalized
+            assert "Default: 0.17" in normalized
+        else:
+            assert "Default: filtering 12.0; QC summary unset" in normalized
+            assert "Default: filtering 0.17; QC summary 0.2" in normalized
+
+
+@pytest.mark.parametrize("target", ["ld_clump", "finemap"])
+def test_filtering_and_clumping_help_explains_mhc_scope(validator, target):
+    import sys
+
+    help_text = validator["_run_help"](
+        sys.executable,
+        ["-m", "postgwas", "pipeline", "--modules", target, "--apply-filter", "--help"],
+    )
+    normalized = " ".join(help_text.split())
+    assert "Filtering coordinate overrides apply to filtering only" in normalized
+    assert "Default: filtering false; LD clumping true" in normalized

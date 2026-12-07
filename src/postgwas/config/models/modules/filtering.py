@@ -96,6 +96,19 @@ class FilteringVcfFieldsConfig(StrictModel):
             raise ValueError("must render a valid bcftools INFO field")
         return value
 
+    @model_validator(mode="after")
+    def validate_format_roles(self):
+        roles = {}
+        for name in ("study_af_format", "log_pvalue_format", "imputation_quality_format"):
+            tag = getattr(self, name)
+            if tag in roles:
+                raise ValueError(
+                    f"{tag} cannot serve both {roles[tag]} and {name}. "
+                    "Configure distinct FORMAT tags."
+                )
+            roles[tag] = name
+        return self
+
 
 class FilteringOutputLayoutConfig(StrictModel):
     filtered_vcf: str
@@ -257,6 +270,14 @@ class FilteringConfig(ModuleConfig):
 
     @model_validator(mode="after")
     def validate_intervals(self):
+        external_af = self.vcf_fields.external_af_info.format(
+            reference_population_tag=self.reference_population_tag,
+        )
+        if external_af == self.vcf_fields.study_af_info:
+            raise ValueError(
+                f"{external_af} cannot supply both study_af_info and external_af_info. "
+                "Configure distinct study and reference INFO tags."
+            )
         for lower, upper, lower_option, upper_option in (
             (self.minimum_neglog10_p, self.maximum_neglog10_p,
              "--minimum-neglog10-p", "--maximum-neglog10-p"),

@@ -20,9 +20,24 @@ def add_variant_qc_policy_arguments(
     reference_af_column,
     maximum_af_difference,
     group_title: str,
+    paired_defaults=None,
 ):
     """Add the policy options shared by QC assessment and VCF filtering."""
     from postgwas.core.ui import help_with_default
+
+    def default_for(field, value):
+        if paired_defaults is None:
+            return value
+        filtering_value, qc_value = paired_defaults[field]
+        if filtering_value == qc_value:
+            return value
+
+        def display(value):
+            if value is None:
+                return "unset"
+            return str(value).lower() if isinstance(value, bool) else str(value)
+
+        return f"filtering {display(filtering_value)}; QC summary {display(qc_value)}"
 
     group = parser.add_argument_group(group_title)
     for option, description, default in (
@@ -30,23 +45,23 @@ def add_variant_qc_policy_arguments(
             "--minimum-neglog10-p",
             "Variants pass when −log10(P) is at or above this minimum. "
             "For example, 6 allows P values up to 0.000001",
-            defaults.minimum_neglog10_p,
+            default_for("minimum_neglog10_p", defaults.minimum_neglog10_p),
         ),
         (
             "--maximum-neglog10-p",
             "Variants pass when −log10(P) is at or below this maximum. "
             "Higher −log10(P) means a smaller P value",
-            defaults.maximum_neglog10_p,
+            default_for("maximum_neglog10_p", defaults.maximum_neglog10_p),
         ),
         (
             "--minimum-maf",
             "Variants pass when study minor allele frequency is at or above this minimum",
-            defaults.maf_min,
+            default_for("maf_min", defaults.maf_min),
         ),
         (
             "--maximum-maf",
             "Variants pass when study minor allele frequency is at or below this maximum",
-            defaults.maf_max,
+            default_for("maf_max", defaults.maf_max),
         ),
     ):
         group.add_argument(
@@ -61,7 +76,7 @@ def add_variant_qc_policy_arguments(
         help=help_with_default(
             "Choose the VCF INFO field that supplies the reference allele "
             "frequency for comparison with your study",
-            reference_af_column,
+            default_for("reference_af_column", reference_af_column),
         ),
     )
     group.add_argument(
@@ -73,7 +88,7 @@ def add_variant_qc_policy_arguments(
         help=help_with_default(
             "Variants pass when the absolute study–reference allele frequency "
             "difference is at or below this maximum",
-            maximum_af_difference,
+            default_for("maximum_af_difference", maximum_af_difference),
         ),
     )
     group.add_argument(
@@ -84,7 +99,7 @@ def add_variant_qc_policy_arguments(
         default=argparse.SUPPRESS,
         help=help_with_default(
             "Variants pass when imputation quality is at or above this minimum",
-            defaults.info_min,
+            default_for("info_min", defaults.info_min),
         ),
     )
     group.add_argument(
@@ -95,7 +110,7 @@ def add_variant_qc_policy_arguments(
         default=argparse.SUPPRESS,
         help=help_with_default(
             "Variants pass when imputation quality is at or below this maximum",
-            defaults.info_max,
+            default_for("info_max", defaults.info_max),
         ),
     )
     for option, destination, label, value in (
@@ -103,20 +118,20 @@ def add_variant_qc_policy_arguments(
             "--missing-pvalue-action",
             "missing_pvalue_action",
             "Choose whether variants with missing P values pass an active P-value check",
-            defaults.missing_pvalue_action,
+            default_for("missing_pvalue_action", defaults.missing_pvalue_action),
         ),
         (
             "--missing-af-action",
             "missing_af_action",
             "Choose whether missing allele frequencies pass the active MAF and "
             "study–reference allele frequency checks",
-            defaults.missing_af_action,
+            default_for("missing_af_action", defaults.missing_af_action),
         ),
         (
             "--missing-info-action",
             "missing_info_action",
             "Choose whether missing imputation quality scores pass an active score check",
-            defaults.missing_info_action,
+            default_for("missing_info_action", defaults.missing_info_action),
         ),
     ):
         group.add_argument(
@@ -135,11 +150,11 @@ def add_variant_qc_policy_arguments(
         help=help_with_default(
             "Let indels and other non-SNP variants pass if they meet the "
             "other rules",
-            (
+            default_for("include_indels", (
                 "indels are included"
                 if defaults.include_indels
                 else "indels are not included"
-            ),
+            )),
         ),
     )
     group.add_argument(
@@ -148,11 +163,11 @@ def add_variant_qc_policy_arguments(
         default=argparse.SUPPRESS,
         help=help_with_default(
             "Fail A/T and C/G SNPs whose study allele frequency falls within the bounds below",
-            (
+            default_for("remove_palindromic", (
                 "palindromic variants are removed"
                 if defaults.remove_palindromic
                 else "palindromic variants are not removed"
-            ),
+            )),
         ),
     )
     group.add_argument(
@@ -162,7 +177,7 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         help=help_with_default(
             "Set the inclusive lower frequency bound for --remove-palindromic",
-            defaults.palindromic_lower,
+            default_for("palindromic_lower", defaults.palindromic_lower),
         ),
     )
     group.add_argument(
@@ -172,7 +187,7 @@ def add_variant_qc_policy_arguments(
         metavar="VALUE",
         help=help_with_default(
             "Set the inclusive upper frequency bound for --remove-palindromic",
-            defaults.palindromic_upper,
+            default_for("palindromic_upper", defaults.palindromic_upper),
         ),
     )
     group.add_argument(
@@ -181,11 +196,11 @@ def add_variant_qc_policy_arguments(
         default=argparse.SUPPRESS,
         help=help_with_default(
             "Fail variants in the MHC region for the VCF's genome build",
-            (
+            default_for("remove_mhc", (
                 "MHC variants are removed"
                 if defaults.remove_mhc
                 else "MHC variants are not removed"
-            ),
+            )),
         ),
     )
     return group
@@ -203,11 +218,11 @@ QC_SUMMARY_HELP_DESCRIPTION = (
 )
 
 
-def sumstat_summary_arg_parser() -> argparse.ArgumentParser:
+def sumstat_summary_arg_parser(*, configuration=None, paired_defaults=None) -> argparse.ArgumentParser:
     from postgwas.config import load_configuration
     from postgwas.core.ui import help_with_default
 
-    defaults = load_configuration().modules.qc_summary
+    defaults = (configuration or load_configuration()).modules.qc_summary
     parser = argparse.ArgumentParser(
         add_help=False,
         conflict_handler="resolve",
@@ -218,6 +233,7 @@ def sumstat_summary_arg_parser() -> argparse.ArgumentParser:
         reference_af_column=defaults.reference_af_column,
         maximum_af_difference=defaults.rules.maximum_af_difference,
         group_title="GWAS-VCF QC policy",
+        paired_defaults=paired_defaults,
     )
     group.description = QC_SUMMARY_HELP_DESCRIPTION
     for option, value_type, metavar, description, default in (
@@ -436,7 +452,7 @@ def get_formatter_parser(*, direct_controls=False):
 
 
 
-def get_ld_clump_parser(add_help=False):
+def get_ld_clump_parser(add_help=False, *, configuration=None, filtering_selected=False):
     """Return YAML-backed LD-clumping options without argparse defaults."""
     from typing import get_args
 
@@ -445,7 +461,8 @@ def get_ld_clump_parser(add_help=False):
     from postgwas.core.ui import help_with_default
     from postgwas.modules.gcta_cojo.cli import get_gcta_cojo_selection_parser
 
-    defaults = load_configuration().modules.ld_clumping
+    configuration = configuration or load_configuration()
+    defaults = configuration.modules.ld_clumping
     parser = argparse.ArgumentParser(
         add_help=add_help,
         parents=[get_gcta_cojo_selection_parser(
@@ -482,13 +499,23 @@ def get_ld_clump_parser(add_help=False):
             defaults.candidate_pvalue,
         ),
     )
+    mhc_description = "Exclude the build-specific MHC interval before each selected analysis"
+    mhc_default = defaults.remove_mhc
+    if filtering_selected:
+        mhc_description = (
+            "Set MHC exclusion for the filtering and downstream QC or clumping steps. "
+            "Filtering coordinate overrides apply to filtering only"
+        )
+        mhc_default = (
+            f"filtering {str(configuration.modules.filtering.remove_mhc).lower()}"
+            f"; LD clumping {str(defaults.remove_mhc).lower()}"
+        )
     general.add_argument(
         "--remove-mhc",
         action=argparse.BooleanOptionalAction,
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Exclude the build-specific MHC interval before each selected analysis",
-            defaults.remove_mhc,
+            mhc_description, mhc_default,
         ),
     )
 
@@ -1405,11 +1432,11 @@ def get_common_pops_parser(add_help=False):
     return parser
 
 
-def get_common_sumstat_filter_parser(add_help=False):
+def get_common_sumstat_filter_parser(add_help=False, *, configuration=None, paired_defaults=None):
     from postgwas.config import load_configuration
     from postgwas.core.ui import help_with_default
 
-    module = load_configuration().modules.filtering
+    module = (configuration or load_configuration()).modules.filtering
     mhc_defaults = {
         field: ", ".join(
             "%s=%s" % (build.value, getattr(region, field))
@@ -1417,6 +1444,7 @@ def get_common_sumstat_filter_parser(add_help=False):
         )
         for field in ("chromosome", "start", "end")
     }
+    mhc_defaults.update(module.mhc_region_override.model_dump(exclude_none=True))
     parser = argparse.ArgumentParser(
         formatter_class=RawTextRichHelpFormatter,
         add_help=add_help,
@@ -1429,6 +1457,7 @@ def get_common_sumstat_filter_parser(add_help=False):
         reference_af_column=module.reference_population_tag,
         maximum_af_difference=module.frequency_difference_max,
         group_title="Quality-control filters",
+        paired_defaults=paired_defaults,
     )
 
     group.description = (

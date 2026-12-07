@@ -149,15 +149,12 @@ before imputation and a distinct post-imputation filtering stage. Always inspect
 the displayed plan rather than assuming that a command-line option maps to only
 one physical step.
 
-There is a current CLI-composition limitation: adding `--apply-filter` to
-`ld_clump`, or to `finemap` including explicit standard/SuSiE selection, can
-fail before analysis with an argparse conflict for `--remove-mhc` /
-`--no-remove-mhc`. MAGMA with `--apply-filter` also fails during help assembly,
-with a duplicate `--mhc-chrom` option. This is not a general prohibition on
-combining filtering with any module that has a genome-build setting; the `gcta_cojo` and `qc_summary`
-help combinations do construct successfully. For the affected routes, run
-`postgwas pipeline --modules sumstat_filter` separately and pass its validated filtered VCF to the
-pipeline. This documentation workaround does not fix the parser defect.
+When filtering and LD clumping share a plan, the explicit `--remove-mhc`
+or `--no-remove-mhc` switch applies to both steps. To configure them
+independently, set `modules.filtering.remove_mhc` and
+`modules.ld_clumping.remove_mhc` separately in YAML and omit the shared switch.
+The filtering coordinate overrides apply to filtering. Clumping has its own
+build-specific intervals in `modules.ld_clumping.mhc_regions`.
 
 ## Export the matching configuration
 

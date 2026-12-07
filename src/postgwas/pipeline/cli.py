@@ -16,7 +16,7 @@ from rich.table import Table
 
 from postgwas.cli.compute import get_compute_parser, resolve_compute_args
 from postgwas.config import load_configuration
-from postgwas.config.cli_overrides import get_dotted
+from postgwas.config.cli_overrides import get_dotted, variant_qc_policy_override_paths
 from postgwas.config.models.modules.single_cell import (
     SINGLE_CELL_TOOLS,
     single_cell_pipeline_dependencies,
@@ -68,6 +68,7 @@ from postgwas.pipeline.validation_reporting import (
 
 # Initialize Rich Console Globally
 console = Console()
+_FILTER_VCF_CONFIG_PATH = "modules.filtering.inputs.vcf"
 
 
 def _print_error(label, error):
@@ -123,16 +124,19 @@ def _require_pipeline_arguments(
     seen = set()
     for module_name in checked_modules:
         for option in REGISTRY.get(module_name).required_options:
-            identity = (option.flag, option.config_path)
+            config_path = option.config_path
+            if option.dest == "vcf" and "sumstat_filter" in checked_modules:
+                config_path = _FILTER_VCF_CONFIG_PATH
+            identity = (option.flag, config_path)
             if identity in seen:
                 continue
             seen.add(identity)
             value = getattr(args, option.dest, None)
-            if not value and option.config_path is not None:
-                value = get_dotted(configuration, option.config_path)
+            if not value and config_path is not None:
+                value = get_dotted(configuration, config_path)
             requirements.append(RequiredArgument(
                 option.flag,
-                option.config_path,
+                config_path,
                 value,
             ))
     if "single_cell" in checked_modules:
@@ -554,6 +558,21 @@ def main():
     execution_modules = list(plan.steps)
     parser_modules = list(plan.active_modules)
 
+    filtering_selected = "sumstat_filter" in execution_modules
+    paired_defaults = None
+    if filtering_selected and "qc_summary" in execution_modules:
+        filtering = configuration.modules.filtering
+        qc = configuration.modules.qc_summary
+        paired_defaults = {
+            field: (getattr(filtering, field), getattr(qc.rules, field))
+            for field in variant_qc_policy_override_paths().values()
+            if field != "maximum_af_difference"
+        }
+        paired_defaults.update(
+            reference_af_column=(filtering.reference_population_tag, qc.reference_af_column),
+            maximum_af_difference=(filtering.frequency_difference_max, qc.rules.maximum_af_difference),
+        )
+
     # 4. Build Full Parser
     parent_parsers = []
     pipeline_supplied_destinations = set()
@@ -564,7 +583,16 @@ def main():
         )
         for reference in REGISTRY.get(m).parser_factories:
             if reference not in seen:
-                parent = resolve_reference(reference)()
+                factory = resolve_reference(reference)
+                if m in {"sumstat_filter", "post_imputation_filter", "qc_summary"} and reference in {
+                    "postgwas.cli.common:get_common_sumstat_filter_parser",
+                    "postgwas.cli.common:sumstat_summary_arg_parser",
+                }:
+                    parent = factory(configuration=configuration, paired_defaults=paired_defaults)
+                elif reference == "postgwas.cli.common:get_ld_clump_parser" and filtering_selected:
+                    parent = factory(configuration=configuration, filtering_selected=True)
+                else:
+                    parent = factory()
                 # argparse copies each parent's group-level handler when
                 # composing parsers. Apply the pipeline's shared-option
                 # resolution to those groups as well as the outer parser.
@@ -761,6 +789,8 @@ def main():
     except ConfigurationError as exc:
         _print_error("❌ Configuration Error:", exc)
         sys.exit(2)
+    if filtering_selected and getattr(args, "vcf", None) is None:
+        args.vcf = get_dotted(resolved_configuration, _FILTER_VCF_CONFIG_PATH)
     run_defaults = resolved_configuration.run
     if not hasattr(args, "resume"):
         args.resume = run_defaults.resume

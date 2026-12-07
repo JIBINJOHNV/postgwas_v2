@@ -40,6 +40,7 @@ from postgwas.core.vcf import (
     validate_postgwas_vcf_provenance,
     validate_vcf_header_contract,
 )
+from postgwas.modules.filtering.input_values import validate_filtering_input_values
 from postgwas.modules.filtering.reporting import (
     build_filtering_summary,
     render_filtering_plan,
@@ -948,6 +949,13 @@ def filter_gwas_vcf_bcftools(
                 mhc_start=mhc_start,
                 mhc_end=mhc_end,
             )
+            validated_fields = validate_filtering_input_values(
+                input_vcf, header,
+                frequency_fields=(study_af_format, study_af_info, external_af_info),
+                pvalue_field=log_pvalue_format,
+                score_field=imputation_quality_format,
+            )
+            log_print("Numeric VCF fields validated: %s" % (", ".join(validated_fields) or "none declared"))
             pre_variants = fast_count(str(input_vcf))
             if pre_variants is None:
                 raise RuntimeError("Input VCF variant counting failed")
@@ -965,7 +973,7 @@ def filter_gwas_vcf_bcftools(
             }
             record_file_validation(
                 input_vcf, "Filtering input VCF",
-                checks=("configured header contract", "non-colliding filter identifiers", "record count"),
+                checks=("configured header contract", "non-colliding filter identifiers", "numeric field domains and cardinality", "record count"),
                 metrics={"declared_genome_build": genome_build, "contigs": list(contigs),
                          "total_variants": pre_variants, "required_fields": required_field_checks},
             )
@@ -1633,13 +1641,6 @@ def filter_gwas_vcf_bcftools(
             % _fmt_count(post_variants)
         )
 
-        if pre_variants and post_variants == 0:
-            log_warn(
-                "⚠️ Every variant was removed by filtering. Check the include "
-                "expression above: a filter on a tag the VCF does not carry "
-                "removes everything."
-            )
-
     with progress.step(4, total_stages, "Reconcile filter-removal accounting"):
         actual_removed = (
             None if post_variants is None else pre_variants - post_variants
@@ -1660,7 +1661,9 @@ def filter_gwas_vcf_bcftools(
                 and pre_variants == soft_variants
             )
         )
+        failure = None
         if not reason_statistics["reconciled"] or not soft_reconciled:
+            failure = "Filter-reason reconciliation failed"
             log_print(
                 "❌ Filter validation failed: hard VCF removed %s variants; reason "
                 "tags account for %s; soft VCF retained %s of %s input variants."
@@ -1671,6 +1674,10 @@ def filter_gwas_vcf_bcftools(
                     _fmt_count(pre_variants),
                 )
             )
+        elif post_variants == 0:
+            failure = "No variants passed filtering. Review the filter thresholds and missing-value policies."
+            log_print(failure)
+        if failure is not None:
             log_print("❌ No filtering outputs were published.")
             log_print("❌ STATUS: FAILED")
             temporary_vcf.unlink(missing_ok=True)
@@ -1682,7 +1689,7 @@ def filter_gwas_vcf_bcftools(
             if temporary_bed is not None:
                 temporary_bed.unlink(missing_ok=True)
             write_log()
-            raise RuntimeError("Filter-reason reconciliation failed")
+            raise RuntimeError(failure)
     def temporary_report_path(path: Path, suffix: str) -> Path:
         handle = tempfile.NamedTemporaryFile(
             prefix=".%s." % path.name,

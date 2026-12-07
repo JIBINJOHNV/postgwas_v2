@@ -289,7 +289,9 @@ optional thresholds are disabled. AF must lie in [0, 1], −log10(P) must be
 finite and nonnegative, and the supported imputation score range is [0, 2].
 A malformed value or cardinality fails validation with field-level counts and
 an example locus. A VCF missing marker continues to follow the configured
-missing-value policy.
+missing-value policy. Configured INFO and FORMAT tags must appear at most once
+per record. Use distinct FORMAT tags for study AF, −log10(P), and imputation
+quality, and distinct INFO tags for study and reference AF.
 
 Header presence and record-level completeness are distinct. A field reported
 as `present` is defined by an appropriate `##INFO` or `##FORMAT` header line;

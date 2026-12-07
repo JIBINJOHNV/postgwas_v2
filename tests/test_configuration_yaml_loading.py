@@ -187,3 +187,78 @@ def test_filtering_upper_bounds_resolve_yaml_and_cli(tmp_path):
     resolved = resolve_filtering_configuration(args).modules.filtering
     assert resolved.maximum_neglog10_p == 10
     assert resolved.maf_max == 0.15
+
+
+@pytest.mark.parametrize(
+    ("frequency", "lp", "score", "tag_number", "expected"),
+    [
+        ("1.05", "-1", "3", "A", ("INFO/EUR", "FORMAT/LP", "FORMAT/SI")),
+        ("0.3", "nan", "1", "A", ("FORMAT/LP",)),
+        ("0.3,0.4", "8", "1", "A", ("INFO/EUR",)),
+        ("0.3", "8", "1", "R", ("Invalid VCF declaration for INFO/EUR",)),
+        ("0.3", "8", "1", "A", ()),
+        (".", ".", ".", "A", ()),
+    ],
+)
+def test_filtering_validates_numeric_domains_and_cardinality(
+    tmp_path, frequency, lp, score, tag_number, expected,
+):
+    from postgwas.modules.filtering.input_values import validate_filtering_input_values
+
+    header = (
+        f'##INFO=<ID=EUR,Number={tag_number},Type=Float,Description="Reference AF">\n'
+        '##FORMAT=<ID=LP,Number=A,Type=Float,Description="LP">\n'
+        '##FORMAT=<ID=SI,Number=1,Type=Float,Description="Score">\n'
+        '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSTUDY\n'
+    )
+    vcf = tmp_path / "input.vcf"
+    vcf.write_text(header + f"6\t100\trs1\tA\tC\t.\tPASS\tEUR={frequency}\tLP:SI\t{lp}:{score}\n")
+    kwargs = dict(frequency_fields=("INFO/EUR",), pvalue_field="FORMAT/LP", score_field="FORMAT/SI")
+    if expected:
+        with pytest.raises(ValueError) as caught:
+            validate_filtering_input_values(vcf, header, **kwargs)
+        assert all(field in str(caught.value) for field in expected)
+    else:
+        assert validate_filtering_input_values(vcf, header, **kwargs) == (
+            "INFO/EUR", "FORMAT/LP", "FORMAT/SI",
+        )
+
+
+@pytest.mark.parametrize(
+    ("override", "field"),
+    [
+        ({"modules.filtering.vcf_fields.log_pvalue_format": "FORMAT/AF"}, "FORMAT/AF"),
+        ({"modules.filtering.vcf_fields.imputation_quality_format": "FORMAT/LP"}, "FORMAT/LP"),
+        ({"modules.filtering.reference_population_tag": "AF"}, "INFO/AF"),
+    ],
+)
+def test_filtering_rejects_one_tag_assigned_to_distinct_measurements(override, field):
+    with pytest.raises(ConfigurationError, match=field + " cannot"):
+        loader.load_configuration(cli_overrides=override)
+
+
+@pytest.mark.parametrize(
+    ("info", "format_fields", "sample", "duplicate"),
+    [
+        ("EUR=1.05;EUR=0.1", "LP", "8", "INFO/EUR"),
+        ("EUR=0.1", "LP:LP", "-1:8", "FORMAT/LP"),
+        ("EUR=0.1", "LP:LP", "8", "FORMAT/LP"),
+    ],
+)
+def test_filtering_rejects_duplicate_configured_record_tags(
+    tmp_path, info, format_fields, sample, duplicate,
+):
+    from postgwas.modules.filtering.input_values import validate_filtering_input_values
+
+    header = (
+        '##INFO=<ID=EUR,Number=A,Type=Float,Description="Reference frequency">\n'
+        '##FORMAT=<ID=LP,Number=A,Type=Float,Description="LP">\n'
+        '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSTUDY\n'
+    )
+    vcf = tmp_path / "duplicate.vcf"
+    vcf.write_text(header + f"6\t100\trs1\tA\tC\t.\tPASS\t{info}\t{format_fields}\t{sample}\n")
+    with pytest.raises(ValueError, match=f"Duplicate {duplicate} in input GWAS-VCF at 6:100"):
+        validate_filtering_input_values(
+            vcf, header, frequency_fields=("INFO/EUR",),
+            pvalue_field="FORMAT/LP", score_field="FORMAT/SI",
+        )
