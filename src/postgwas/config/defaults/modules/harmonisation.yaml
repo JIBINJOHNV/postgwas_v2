@@ -1275,6 +1275,9 @@ group_order:
       - out_of_range
       - verify_per_chromosome
       - se_tail
+      - significance_genome_wide
+      - significance_nominal
+      - significance_suggestive
   - group: external_reference
     order: 13
     stage: chromosome 04 / 11   duplicate strand AF, external EAF and INFO references
@@ -1421,6 +1424,7 @@ group_order:
       - clean_before_retry
       - retry_requires_progress
       - fail_dataset_on_chr_error
+      - memory_drain_timeout_seconds
   - group: logging
     order: 20
     stage: throughout      logging and screen output
