@@ -200,6 +200,35 @@ def _waypoints_straight(src, dst, a):
     return [(x, box_top(src)), (x, box_bottom(dst))]
 
 
+def _box_edge_point(b, towards_xy):
+    """Where a straight line from this box's center toward towards_xy exits
+    the box's rectangle -- used only for direct (single-segment) arrows
+    between two boxes that are diagonally offset but have a clear line of
+    sight to each other (nothing else sits between them)."""
+    cx, cy = box_center(b)
+    tx, ty = towards_xy
+    dx, dy = tx - cx, ty - cy
+    if dx == 0 and dy == 0:
+        return (cx, cy)
+    hw, hh = b["w"] / 2, b["h"] / 2
+    candidates = []
+    if dx != 0:
+        candidates.append(hw / abs(dx))
+    if dy != 0:
+        candidates.append(hh / abs(dy))
+    s = min(candidates)
+    return (cx + dx * s, cy + dy * s)
+
+
+def _waypoints_direct(src, dst, a):
+    """A genuinely direct line: nothing sits between these two boxes, so
+    (unlike `elbow`) no bend is needed at all. Used only where a straight
+    line between the box centers would not pass through a third box."""
+    p0 = _box_edge_point(src, box_center(dst))
+    p1 = _box_edge_point(dst, box_center(src))
+    return [p0, p1]
+
+
 def _waypoints_elbow(src, dst, a):
     """General case for two boxes in different rows whose centers are not
     aligned: out of the near (facing) edge, one bend halfway across the
@@ -239,6 +268,7 @@ def _waypoints_arch(src, dst, a):
 
 WAYPOINT_BUILDERS = {
     "straight": _waypoints_straight,
+    "direct": _waypoints_direct,
     "elbow": _waypoints_elbow,
     "arch": _waypoints_arch,
 }

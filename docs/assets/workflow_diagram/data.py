@@ -142,24 +142,37 @@ BOXES = [
                      ("FLAMES", wiki("docs/wiki/modules/flames.md#pipeline-mode"))]),
 ]
 
-# Every arrow is one of three orthogonal (right-angle) shapes -- see
-# generate.py's WAYPOINT_BUILDERS:
-#   straight -- two boxes already sharing a row or a column: a direct line.
-#   elbow    -- two boxes in different rows, not column-aligned: out of the
-#               near edge, one bend halfway across the gap, into the near
-#               edge of the other box.
-#   arch     -- two boxes in the SAME row with something between them: a
-#               staple that clears everything else in that row, over the
-#               top (side="top") or under the bottom (side="bottom").
-# No arrow is ever a diagonal line or a freehand curve.
+# Every arrow is one of four shapes -- see generate.py's WAYPOINT_BUILDERS.
+# "direct" (a straight line, no bend at all) is used for EVERY connection
+# that has a clear line of sight between the two boxes; a bend is only
+# introduced where a direct line is genuinely not possible:
+#   straight -- two boxes already sharing a row or a column: a direct line
+#               between the facing edges.
+#   direct   -- two boxes offset in both x and y, with nothing between them:
+#               a single straight line from box edge to box edge (no bend).
+#   elbow    -- (not currently used, but kept for a future case) two boxes
+#               in different rows, not column-aligned, with something in
+#               the way of a direct line: out of the near edge, one bend
+#               halfway across the gap, into the near edge of the other box.
+#   arch     -- two boxes in the SAME row with something between them, so
+#               neither "straight" nor "direct" is possible: a staple that
+#               clears everything else in that row, over the top
+#               (side="top") or under the bottom (side="bottom").
 ARROWS = [
+    # "Prepare the references" sits directly between these two boxes in the
+    # same row, so a direct line would run straight through it -- arch is
+    # the only option that does not cross another box.
     dict(src="sample_sheet", dst="harmonisation", style="arch", side="top", offset=5),
     dict(src="references", dst="harmonisation", style="straight"),
-    dict(src="harmonisation", dst="qc_assessment", style="elbow"),
-    # The feedback pair loops under both boxes (there is no box at x<55
-    # between the downstream bar and this row) rather than squeezing through
-    # the narrow side-gap between them. Anchored left of x=80 so neither
-    # loop crosses the "optional" filtering arrow dropping from that column.
+    dict(src="harmonisation", dst="qc_assessment", style="direct"),
+    # This feedback pair's two labels ("VCF for imputation" /
+    # "Re-harmonised VCF") are each wider than the gap between the boxes
+    # (~15 data units of text in a ~7-unit gap), so a direct line here would
+    # bury the label text under both boxes' own content; routed below
+    # instead, through the blank band beneath both of them (there is no box
+    # at x<55 between the downstream bar and this row). Anchored left of
+    # x=80 so neither loop crosses the "optional" filtering arrow dropping
+    # from that column.
     dict(src="qc_assessment", dst="imputation", label="VCF for imputation",
          style="arch", side="bottom", offset=2.8, src_x=70, dst_x=14),
     dict(src="imputation", dst="qc_assessment", label="Re-harmonised VCF",
@@ -172,10 +185,10 @@ ARROWS = [
     # The downstream bar's own description already states the VCF it
     # receives is "optionally filtered".)
     dict(src="filtering", dst="downstream", style="straight"),
-    dict(src="geneset", dst="pathway_enrichment", style="elbow", dashed=True),
-    dict(src="geneassoc", dst="gene_prioritisation", style="elbow", dashed=True),
-    dict(src="geneassoc", dst="magmacovar", style="elbow"),
-    dict(src="variantlocus", dst="finemapping", label="Standard clumping loci", style="elbow", bold=True),
+    dict(src="geneset", dst="pathway_enrichment", style="direct", dashed=True),
+    dict(src="geneassoc", dst="gene_prioritisation", style="direct", dashed=True),
+    dict(src="geneassoc", dst="magmacovar", style="direct"),
+    dict(src="variantlocus", dst="finemapping", label="Standard clumping loci", style="direct", bold=True),
     dict(src="gene_prioritisation", dst="caldera_flames", label="PoPS scores", style="straight", bold=True),
     dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="straight", bold=True),
     dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="straight", bold=True),
