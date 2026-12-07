@@ -25,27 +25,36 @@ GRAY = dict(fill="#f3f4f6", edge="#6b7280", text="#374151", title="#1f2937")
 LINK_COLOR = "#205d88"  # same accent used for hover/focus in the HTML CSS
 
 BOXES = [
-    # --- Setup row ---
-    dict(id="sample_sheet", x=2, y=111, w=49, h=13, style=SETUP, number=1,
+    # --- Setup / harmonisation / QC row ---
+    # No step numbers: with "Prepare the references" folded into "Run
+    # harmonisation" below, this is a 3-box linear flow (left to right),
+    # not a numbered checklist of independent prerequisites.
+    dict(id="sample_sheet", x=2, y=111, w=49, h=13, style=SETUP,
          title="Prepare the sample sheet",
          href=wiki("docs/wiki/harmonisation/sample-sheet.md"),
          desc=["Map study files and columns.", "Verify the study metadata."]),
-    dict(id="references", x=55, y=111, w=49, h=13, style=SETUP, number=2,
-         title="Prepare the references",
-         href=wiki("docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree"),
-         desc=["Assemble the harmonisation", "references and required indexes."]),
-    dict(id="harmonisation", x=109, y=111, w=49, h=13, style=SETUP, number=3,
+    # Absorbs what the separate "Prepare the references" box used to say:
+    # assembling the harmonisation reference tree (FASTA, dbSNP, AF
+    # sources, chain files) is part of this step, not a separate one.
+    dict(id="harmonisation", x=55, y=111, w=49, h=13, style=SETUP,
          title="Run harmonisation",
          href=wiki("docs/wiki/harmonisation/run-harmonisation.md#command-examples"),
-         desc=["Produce indexed GRCh37 and", "GRCh38 GWAS-VCFs."],
+         desc=["Assemble the harmonisation references,",
+               "then produce indexed GRCh37/38 VCFs."],
          tools=["bcftools", "tabix"]),
+    # QC assessment now sits in this row too, directly after harmonisation,
+    # rather than a row below it.
+    dict(id="qc_assessment", x=109, y=111, w=49, h=13, style=GREEN,
+         title="QC assessment",
+         href=wiki("docs/wiki/modules/qc-summary.md"),
+         desc=["Review harmonisation outputs and VCF QC.",
+               "Match the indexed VCF to your reference build."],
+         tools=["bcftools"]),
 
-    # --- Imputation loop / Visualization / QC assessment ---
-    # QC assessment sits directly under "Run harmonisation" (same column),
-    # so that connection is a plain vertical line; Visualization takes QC's
-    # old (middle) spot. The extra gap below this row (vs. the original
-    # layout) gives the imputation feedback loop room to run the full width
-    # beneath all three boxes without crowding "Variant filtering"'s arrow.
+    # --- Imputation loop / Visualization ---
+    # QC assessment moved up into the row above, so this row now has a
+    # free column (x=109, directly under QC) that "Variant filtering"
+    # below connects straight through.
     dict(id="imputation", x=2, y=89, w=49, h=17, style=BLUE,
          title="Optional GWAS summary-statistics\nimputation",
          href=wiki("docs/wiki/modules/imputation.md"),
@@ -56,14 +65,9 @@ BOXES = [
          title="Visualization",
          href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
          desc=["Manhattan plot"]),
-    dict(id="qc_assessment", x=109, y=89, w=49, h=17, style=GREEN,
-         title="QC assessment",
-         href=wiki("docs/wiki/modules/qc-summary.md"),
-         desc=["Review harmonisation outputs and VCF QC.",
-               "Match the indexed VCF to your reference build."],
-         tools=["bcftools"]),
 
-    # --- Variant filtering: directly under QC assessment (same column) ---
+    # --- Variant filtering: directly under QC assessment, one row down,
+    # through the free column left by QC's move above ---
     dict(id="filtering", x=109, y=64, w=49, h=17, style=GREEN,
          title="Variant filtering (optional)",
          href=wiki("docs/wiki/modules/filtering.md#filtering-options"),
@@ -165,45 +169,42 @@ BOXES = [
 #               between the facing edges.
 #   direct   -- two boxes offset in both x and y, with nothing between them:
 #               a single straight line from box edge to box edge (no bend).
-#   elbow    -- (not currently used, but kept for a future case) two boxes
-#               in different rows, not column-aligned, with something in
-#               the way of a direct line: out of the near edge, one bend
-#               halfway across the gap, into the near edge of the other box.
+#   elbow    -- two boxes in different rows, not column-aligned, with
+#               something in the way of a direct line: out of the near
+#               edge, one bend partway across the gap (bend_frac), into
+#               the near edge of the other box.
 #   arch     -- two boxes in the SAME row with something between them, so
 #               neither "straight" nor "direct" is possible: a staple that
 #               clears everything else in that row, over the top
 #               (side="top") or under the bottom (side="bottom").
 ARROWS = [
-    # "Prepare the references" sits directly between these two boxes in the
-    # same row, so a direct line would run straight through it -- arch is
-    # the only option that does not cross another box.
-    dict(src="sample_sheet", dst="harmonisation", style="arch", side="top", offset=4),
-    dict(src="references", dst="harmonisation", style="straight"),
-    # "Run harmonisation" and "QC assessment" are now in the same column
-    # (QC sits directly beneath it), so this is a plain vertical line.
+    # A plain left-to-right flow along the top row: "Prepare the references"
+    # is gone (folded into "Run harmonisation"'s own description), so each
+    # box now has a single direct same-row neighbour -- no arch needed.
+    dict(src="sample_sheet", dst="harmonisation", style="straight"),
     dict(src="harmonisation", dst="qc_assessment", style="straight"),
-    # This feedback pair's two labels ("VCF for imputation" /
-    # "Re-harmonised VCF") are each wider than the gap between the boxes
-    # (~15 data units of text), so they are routed through the blank band
-    # beneath the whole row rather than drawn direct. QC assessment is now
-    # the rightmost box in its row, so the loop spans the full row width.
-    # The two tracks are nested (like parentheses) rather than overlapping:
-    # the outer one (wider span, offset=6) fully contains the inner one
-    # (offset=3), so neither track's drop-stub crosses the other's
-    # horizontal run. Both QC-side anchors (116, 148) stay left of x=155 --
-    # the "optional" filtering arrow's own anchor -- so neither loop track
-    # crosses it either.
+    # QC assessment is now in the row ABOVE imputation/visualization, not
+    # beside them, so this feedback loop crosses rows rather than running
+    # within one. Each leg is an elbow: out of QC's bottom edge, one bend
+    # in the gap between the two rows, into imputation's top edge. The two
+    # legs bend at different heights (110 and 107, within the 106-111 gap)
+    # so their short drop-stubs never cross the other leg's horizontal run.
     dict(src="qc_assessment", dst="imputation", label="VCF for imputation",
-         style="arch", side="bottom", offset=6, src_x=148, dst_x=10),
+         style="elbow", src_x=120, dst_x=15, bend_frac=0.2),
     dict(src="imputation", dst="qc_assessment", label="Re-harmonised VCF",
-         style="arch", side="bottom", offset=3, src_x=38, dst_x=116, bold=True),
-    # Visualization is now to QC assessment's left in the same row.
-    dict(src="qc_assessment", dst="visualization", style="straight"),
-    # Anchored at x=155 (QC assessment's right edge, under "Run
-    # harmonisation"'s own right half) so it stays clear of both imputation
-    # loop anchors (112, 140) above -- the fix for the three-way congestion
-    # this region used to have.
-    dict(src="qc_assessment", dst="filtering", label="optional", style="straight", x=155),
+         style="elbow", src_x=40, dst_x=130, bend_frac=0.2, bold=True),
+    # Same idea for QC's other optional branch into this row. dst_x=65 is
+    # deliberately clear of the "Re-harmonised VCF" label (centred ~x=85) so
+    # this connector's own drop-stub isn't hidden behind that label's
+    # background; it still crosses that label's horizontal track once, in
+    # open space away from the text -- an ordinary, legible wire-crossing.
+    dict(src="qc_assessment", dst="visualization", style="elbow",
+         src_x=145, dst_x=65, bend_frac=0.5),
+    # QC assessment and "Variant filtering" are no longer adjacent rows --
+    # Imputation/Visualization sit between them -- but "Variant filtering"
+    # is directly below QC assessment's own column, which that row leaves
+    # free, so this is still a plain vertical line straight through the gap.
+    dict(src="qc_assessment", dst="filtering", label="optional", style="straight"),
     # (No separate QC-assessment -> downstream arrow: filtering sits
     # directly beneath QC assessment in the same column, so that arrow would
     # only ever be drawn underneath -- and hidden by -- the filtering box.
