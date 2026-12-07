@@ -235,24 +235,10 @@ def _waypoints_elbow(src, dst, a):
     gap between the rows, into the facing edge of the other box. A single
     shape covers "flows down" and "flows up" by picking the edges that
     actually face each other.
-
-    dst_edge="left"/"right" switches the final leg to enter dst's SIDE
-    edge instead of its top/bottom: straight out of src, straight down (or
-    up) to dst_y, then straight across into dst's side. Used when a plain
-    top/bottom approach would cross a third connector that already fills
-    the whole gap between the two rows -- entering from the side, below
-    (or above) that connector, reaches dst without crossing it.
     """
     sx = a.get("src_x", box_center(src)[0])
-    src_above = box_center(src)[1] > box_center(dst)[1]
-    dst_edge = a.get("dst_edge")
-    if dst_edge in ("left", "right"):
-        y_src = box_bottom(src) if src_above else box_top(src)
-        y_dst = a["dst_y"]
-        x_dst = dst["x"] if dst_edge == "left" else dst["x"] + dst["w"]
-        return [(sx, y_src), (sx, y_dst), (x_dst, y_dst)]
     dx = a.get("dst_x", box_center(dst)[0])
-    if src_above:
+    if box_center(src)[1] > box_center(dst)[1]:
         y_src, y_dst = box_bottom(src), box_top(dst)
     else:
         y_src, y_dst = box_top(src), box_bottom(dst)

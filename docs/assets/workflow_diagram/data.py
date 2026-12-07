@@ -25,47 +25,46 @@ GRAY = dict(fill="#f3f4f6", edge="#6b7280", text="#374151", title="#1f2937")
 LINK_COLOR = "#205d88"  # same accent used for hover/focus in the HTML CSS
 
 BOXES = [
-    # --- Setup / harmonisation / QC row ---
-    # No step numbers: with "Prepare the references" folded into "Run
-    # harmonisation" below, this is a 3-box linear flow (left to right),
-    # not a numbered checklist of independent prerequisites.
-    dict(id="sample_sheet", x=2, y=111, w=49, h=13, style=SETUP,
+    # --- Setup / harmonisation row ---
+    # Rows 1-2 match the structure already published in the README's own
+    # "Workflow at a Glance" figure (github.com/.../tree/main#analysis-modules):
+    # three numbered setup steps, then imputation / QC+filtering / Manhattan
+    # plots as one row, keeping the imputation feedback loop and QC+filtering
+    # within a single row rather than crossing rows. Only the visual style
+    # (colors, the "Tools:" row) is this figure's own; content, titles,
+    # hrefs and wiring follow the published original.
+    dict(id="sample_sheet", x=2, y=111, w=49, h=13, style=SETUP, number=1,
          title="Prepare the sample sheet",
          href=wiki("docs/wiki/harmonisation/sample-sheet.md"),
          desc=["Map study files and columns.", "Verify the study metadata."]),
-    # Absorbs what the separate "Prepare the references" box used to say:
-    # assembling the harmonisation reference tree (FASTA, dbSNP, AF
-    # sources, chain files) is part of this step, not a separate one.
-    dict(id="harmonisation", x=55, y=111, w=49, h=13, style=SETUP,
+    dict(id="references", x=55, y=111, w=49, h=13, style=SETUP, number=2,
+         title="Prepare the references",
+         href=wiki("docs/wiki/getting-started/resource-setup.md#harmonisation-resource-tree"),
+         desc=["Assemble the harmonisation references",
+               "and required indexes."]),
+    dict(id="harmonisation", x=109, y=111, w=49, h=13, style=SETUP, number=3,
          title="Run harmonisation",
          href=wiki("docs/wiki/harmonisation/run-harmonisation.md#command-examples"),
-         desc=["Assemble the harmonisation references,",
-               "then produce indexed GRCh37/38 VCFs."],
-         tools=["bcftools", "tabix"]),
-    # QC assessment and variant filtering are ONE box, not two linked by an
-    # arrow: both are steps applied to the harmonised VCF before it goes to
-    # a downstream analysis, so merging them is what keeps them visually
-    # inseparable. Filtering is explicitly "optional" in the title; QC
-    # assessment itself is not -- that distinction no longer needs its own
-    # arrow label now that there is no separate filtering box to label.
-    dict(id="qc_filter", x=109, y=111, w=49, h=13, style=GREEN,
-         title="QC assessment &\noptional filtering",
-         href=wiki("docs/wiki/modules/qc-summary.md"),
-         desc=["Review harmonisation outputs and VCF QC.",
-               "Filter by MAF / INFO / MHC; writes new VCF."],
-         tools=["bcftools", "tabix"]),
+         desc=["Produce indexed GRCh37 and",
+               "GRCh38 GWAS-VCFs."]),
 
-    # --- Imputation / Visualization ---
+    # --- Imputation / QC+filtering / Manhattan plots row ---
     dict(id="imputation", x=2, y=89, w=49, h=17, style=BLUE,
          title="Optional GWAS summary-statistics\nimputation",
          href=wiki("docs/wiki/modules/imputation.md"),
          desc=["Impute with PRED-LD → Re-harmonise",
                "Send the new VCF back for QC review."],
          bold_desc_line=0),
-    dict(id="visualization", x=55, y=89, w=49, h=17, style=GREEN,
-         title="Visualization",
+    dict(id="qc_filter", x=55, y=89, w=49, h=17, style=GREEN,
+         title="QC and variant filtering",
+         href=wiki("docs/wiki/modules/qc-summary.md"),
+         desc=["Review harmonisation outputs and VCF QC.",
+               "Match the indexed VCF to your reference build.",
+               "Apply variant filters if needed."]),
+    dict(id="visualization", x=109, y=89, w=49, h=17, style=GREEN,
+         title="Manhattan plots",
          href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
-         desc=["Manhattan plot"]),
+         desc=[]),
 
     # --- Downstream bar ---
     dict(id="downstream", x=2, y=72, w=156, h=9, style=BLUE,
@@ -170,34 +169,29 @@ BOXES = [
 #               clears everything else in that row, over the top
 #               (side="top") or under the bottom (side="bottom").
 ARROWS = [
-    # A plain left-to-right flow along the top row: "Prepare the references"
-    # is gone (folded into "Run harmonisation"'s own description), so each
-    # box now has a single direct same-row neighbour -- no arch needed.
-    dict(src="sample_sheet", dst="harmonisation", style="straight"),
-    dict(src="harmonisation", dst="qc_filter", style="straight"),
-    # The merged QC+filtering box is in the row ABOVE imputation, not
-    # beside it, so this feedback loop crosses rows rather than running
-    # within one. Each leg is an elbow: out of the near edge, one bend
-    # in the gap between the two rows, into the near edge of the other
-    # box. The two legs bend at different heights (110 and 107, within
-    # the 106-111 gap) so their short drop-stubs never cross each other.
+    # A plain left-to-right flow along the three numbered setup boxes.
+    dict(src="sample_sheet", dst="references", style="straight"),
+    dict(src="references", dst="harmonisation", style="straight"),
+    # harmonisation (row 1, rightmost) feeds qc_filter (row 2, middle): an
+    # elbow, since the two aren't column-aligned. src_x/dst_x sit on the
+    # side nearer each other (harmonisation's left-of-center, qc_filter's
+    # right-of-center), clear of every other connector in both rows.
+    dict(src="harmonisation", dst="qc_filter", style="elbow",
+         src_x=120, dst_x=95, bend_frac=0.5),
+    # The imputation feedback loop now runs within ONE row (imputation and
+    # qc_filter are side by side, only a few units apart) -- a same-row
+    # "straight" line at any height inside the row would run directly
+    # through one box's own title/desc text. Each leg is instead a small
+    # "arch" that hops up into the row 1/2 gap and back down, clearing
+    # both boxes' text entirely; the two legs use different offsets so
+    # they read as two parallel lines, not one.
     dict(src="qc_filter", dst="imputation", label="VCF for imputation",
-         style="elbow", src_x=120, dst_x=15, bend_frac=0.2),
+         style="arch", src_x=70, dst_x=30, offset=1.2),
     dict(src="imputation", dst="qc_filter", label="Re-harmonised VCF",
-         style="elbow", src_x=40, dst_x=130, bend_frac=0.2, bold=True),
-    # Visualization is a view of the reviewed (optionally filtered) VCF.
-    # The imputation feedback loop (above) fills the ENTIRE gap between
-    # this row and the next with its two horizontal legs (x=15 to 130), and
-    # visualization sits inside that x-range -- so a top-edge approach would
-    # always cross one of those two lines. Instead: straight out of
-    # qc_filter's bottom at src_x=150 (clear of the loop's x<=130 span),
-    # straight down past the gap to dst_y=100 (below both loop legs, inside
-    # visualization's own height), then straight across into its right edge.
-    dict(src="qc_filter", dst="visualization", style="elbow",
-         src_x=150, dst_edge="right", dst_y=100),
-    # x=155 (not the default center, 133.5) keeps this clear of the
-    # visualization arrow's own horizontal leg just above (x=104 to 150).
-    dict(src="qc_filter", dst="downstream", style="straight", x=155),
+         style="arch", src_x=15, dst_x=90, offset=3.8, bold=True),
+    # qc_filter -> Manhattan plots: same row, straight line to the right.
+    dict(src="qc_filter", dst="visualization", style="straight"),
+    dict(src="qc_filter", dst="downstream", style="straight"),
     dict(src="geneset", dst="pathway_enrichment", style="direct", dashed=True),
     dict(src="geneassoc", dst="gene_prioritisation", style="direct", dashed=True),
     dict(src="geneassoc", dst="magmacovar", style="direct"),
