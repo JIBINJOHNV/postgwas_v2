@@ -30,8 +30,10 @@ pipeline study-VCF interface.
 
 ## Select final analyses
 
-Pipeline targets describe the results you want, not every prerequisite you
-expect to run. For example:
+Every pipeline run requires `--modules` followed by at least one target,
+including runs that use `--run-config`. List the analyses you want and
+PostGWAS will select their prerequisites. Use `postgwas pipeline --help`
+to see the target catalog before selecting a workflow. For example:
 
 ```console
 postgwas pipeline \
@@ -130,17 +132,13 @@ change both directory numbers and required references.
 
 ## Optional workflow stages
 
-The pipeline also accepts workflow switches that add filtering, imputation,
-plotting, or heritability estimation without naming them as targets:
-`--apply-filter`, `--apply-imputation`, `--apply-manhattan`, and
-`--heritability`.
+List heritability as a target. With at least one explicit target, the
+pipeline can also add filtering, imputation, or plotting through
+`--apply-filter`, `--apply-imputation`, or `--apply-manhattan`.
 
 ```console
 postgwas pipeline \
-  --modules magma \
-  --apply-imputation \
-  --apply-manhattan \
-  --heritability \
+  --modules magma imputation manhattan heritability \
   --help
 ```
 

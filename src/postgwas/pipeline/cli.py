@@ -409,11 +409,6 @@ def _add_pipeline_selection_arguments(container):
         action="store_true",
         help="Create a Manhattan plot.",
     )
-    container.add_argument(
-        "--heritability",
-        action="store_true",
-        help="Estimate SNP heritability with LDSC.",
-    )
 
 
 def print_full_pipeline_help(modules, parser, *, error=False):
@@ -463,6 +458,7 @@ def main():
     mini = argparse.ArgumentParser(
         prog="postgwas pipeline",
         add_help=False,
+        allow_abbrev=False,
         formatter_class=AlignedRichHelpFormatter,
         parents=[get_compute_parser()],
     )
@@ -486,13 +482,16 @@ def main():
 
     a1, _ = mini.parse_known_args()
 
-    # 2. Show Table if Empty
-    if not a1.modules and not (
-        a1.apply_filter
-        or a1.apply_imputation
-        or a1.apply_manhattan
-        or a1.heritability
-    ):
+    # General help lists available targets before a workflow is selected.
+    if not a1.modules:
+        if not a1.help:
+            try:
+                require_resolved_arguments((
+                    RequiredArgument("--modules", None, a1.modules or None),
+                ))
+            except MissingRequiredArgumentsError as exc:
+                _print_error("Missing Required Arguments:", exc)
+                sys.exit(2)
         console.print("\nChoose the final analysis you want PostGWAS to run.\n")
         t = Table(title="PostGWAS Pipeline — Available Modules", header_style="bold cyan", show_lines=True)
         t.add_column("Module", style="magenta", no_wrap=True)
@@ -526,9 +525,9 @@ def main():
                 ),
             )
         )
-        if a1.help:
-            console.print("\n[bold cyan]Shared pipeline options[/bold cyan]\n")
-            mini.print_help()
+        console.print("\n[bold cyan]Shared pipeline options[/bold cyan]\n")
+        mark_cli_required_help(mini, ("modules",))
+        mini.print_help()
         sys.exit(0)
 
     # 3. Validate targets and build the execution plan exactly once.
@@ -548,7 +547,6 @@ def main():
             apply_filter=a1.apply_filter,
             apply_imputation=a1.apply_imputation,
             apply_manhattan=a1.apply_manhattan,
-            heritability=a1.heritability,
             dependency_overrides=dependency_overrides or None,
         )
     except (ConfigurationError, PipelinePlanningError) as exc:
@@ -742,6 +740,7 @@ def main():
     # Re-add CLI Flags
     workflow = parser.add_argument_group("Choose analyses")
     _add_pipeline_selection_arguments(workflow)
+    mark_cli_required_help(parser, ("modules",))
 
     selection_only = getattr(
         parser, "_postgwas_pipeline_selection_only", False,

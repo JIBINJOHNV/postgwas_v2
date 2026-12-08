@@ -90,7 +90,6 @@ def build_pipeline_plan(
     apply_filter: bool = False,
     apply_imputation: bool = False,
     apply_manhattan: bool = False,
-    heritability: bool = False,
     registry: ModuleRegistry = REGISTRY,
     dependency_overrides: Mapping[str, Iterable[str]] | None = None,
 ) -> PipelinePlan:
@@ -102,16 +101,14 @@ def build_pipeline_plan(
     """
 
     requested = _unique(modules or ())
+    if not requested:
+        raise PipelinePlanningError("Select at least one pipeline module")
     if apply_filter and "sumstat_filter" not in requested:
         requested.insert(0, "sumstat_filter")
     if apply_imputation and "imputation" not in requested:
         requested.append("imputation")
     if apply_manhattan and "manhattan" not in requested:
         requested.append("manhattan")
-    if heritability and "heritability" not in requested:
-        requested.append("heritability")
-    if not requested:
-        raise PipelinePlanningError("Select at least one pipeline module")
 
     active = _dependency_order(requested, registry, dependency_overrides or {})
     active_set = set(active)

@@ -57,8 +57,8 @@ postgwas magma \
 The generated configuration selects conventional positional MAGMA by default.
 Functional mappings are opt-in because each tissue/cell annotation represents a
 different biological question and a separate multiple-testing family.
-The same file can be supplied to `postgwas pipeline --run-config` because its
-MAGMA values are stored under the canonical `modules.magma` namespace.
+Use the same file with `postgwas pipeline --modules magma --run-config CONFIG.yml`.
+It stores MAGMA values under the canonical `modules.magma` namespace.
 
 ## Mapping contracts
 

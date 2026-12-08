@@ -67,10 +67,8 @@ def validator():
             "--modules gcta_gene --method fastbat_set --fastbat-set-list sets.txt",
         ),
         (
-            "--modules magma --apply-filter --apply-imputation --apply-manhattan "
-            "--heritability",
-            "--modules magma --apply-filter --apply-imputation --apply-manhattan "
-            "--heritability",
+            "--modules magma heritability --apply-filter --apply-imputation --apply-manhattan",
+            "--modules magma heritability --apply-filter --apply-imputation --apply-manhattan",
         ),
         ("--apply-filter", "--apply-filter"),
     ],
@@ -82,6 +80,11 @@ def test_pipeline_help_preserves_documented_workflow_context(
     assert validator["_pipeline_help_arguments"](tokens) == [
         "pipeline", *shlex.split(expected), "--help",
     ]
+
+
+def test_pipeline_recipe_requires_modules_even_with_yaml(validator):
+    tokens = shlex.split("postgwas pipeline --run-config run.yaml")
+    assert validator["_missing_recipe_options"](tokens, "") == {"--modules"}
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,7 @@ PIPELINE_CONTEXT_OPTIONS = (
     "--method", "--analysis", "--cojo-mode", "--gmt", "--fastbat-set-list",
 )
 PIPELINE_CONTEXT_FLAGS = (
-    "--apply-filter", "--apply-imputation", "--apply-manhattan", "--heritability",
+    "--apply-filter", "--apply-imputation", "--apply-manhattan",
 )
 
 
@@ -320,6 +320,8 @@ def _missing_recipe_options(tokens: list[str], help_text: str) -> set[str]:
     """
     if any(token in tokens for token in ("--help", "-h")):
         return set()
+    if tokens[1] == "pipeline" and not cli_option_values(tokens, "--modules"):
+        return {"--modules"}
     if cli_option_values(tokens, "--run-config"):
         return set()
     if any(_starts_synopsis(tokens, index) for index in range(len(tokens))):

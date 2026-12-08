@@ -256,7 +256,6 @@ selected workflow to inspect those requirements.
 | `--apply-filter` | Add variant filtering before and after imputation when used in this workflow. |
 | `--apply-imputation` | Add imputation to a workflow selected for another analysis. Selecting `--modules imputation` already includes this step. |
 | `--apply-manhattan` | Add a Manhattan plot to the workflow. |
-| `--heritability` | Add LDSC SNP heritability estimation. Supply the required LDSC references shown in that workflow's help. |
 | `-h`, `--help` | Show the resolved workflow, its CLI options, and command examples. |
 
 ### Re-harmonisation CLI options

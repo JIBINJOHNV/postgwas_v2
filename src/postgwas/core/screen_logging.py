@@ -115,7 +115,7 @@ def resolve_screen_settings(
     """Resolve presentation and effective run settings before scientific execution."""
     if (
         command in _NON_SCIENTIFIC_COMMANDS
-        or not arguments
+        or (not arguments and command != "pipeline")
         or "--help" in arguments
         or "-h" in arguments
     ):

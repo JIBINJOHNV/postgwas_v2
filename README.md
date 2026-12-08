@@ -249,10 +249,10 @@ which commands to run.
 
 ### Inspect a workflow or export its YAML
 
-Select your analysis and method when you request pipeline help, and you’ll see
-the options and reference files that workflow requires. When you run it,
-PostGWAS schedules the required steps and passes the files they produce on to
-later steps.
+Every pipeline run requires `--modules` with at least one target, including
+runs that load YAML with `--run-config`. Select your analysis and method to
+see the options and reference files the workflow requires. PostGWAS schedules
+the prerequisites and passes their outputs to later steps.
 
 ```bash
 postgwas harmonisation --help
