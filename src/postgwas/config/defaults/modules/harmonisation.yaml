@@ -3056,7 +3056,7 @@ policies:
       default: retain
       cli_help: |-
         Handle palindromic SNPs when strand consensus and decisive internal EAF disagree.
-        • retain forwards the reported allele order and effects to GWAS-to-VCF.
+        • retain forwards the reported allele order and effects to GWAS-to-VCF for REF checking. The study strand remains uncertain.
         • reject excludes the SNP.
         • retain-consensus aligns the SNP using study-wide strand consensus.
       help: |-
@@ -3064,10 +3064,12 @@ policies:
           strand consensus and decisive internal study EAF support different orientations.
         When it applies: Chromosome step 04 in automatic strand mode.
         Values: retain forwards the reported allele order, effect and EAF for REF checking
-          at chromosome step 15; reject records a per-row rejection; retain-consensus applies
-          the consensus alignment in chromosome step 04. A FASTA match confirms REF
-          compatibility. The reported effect strand remains uncertain when forwarded.
-          The strand.ambiguous_action fail setting still stops the chromosome.
+          at chromosome step 15. GWAS-to-VCF checks whether the candidate REF matches the
+          reference sequence at that coordinate. For palindromic SNPs the study strand and
+          reported effect orientation remain uncertain even when REF matches. The reject
+          action records a per-row rejection, and retain-consensus applies the consensus
+          alignment in chromosome step 04. The strand.ambiguous_action fail setting still
+          stops the chromosome.
       origin: strand.py:harmonise_strand_orientation
       recommendation: null
       type: enum
