@@ -35,7 +35,8 @@ _REMOVAL_LABELS = {
     "native_multiallelic_eaf_swap_unsupported": "Multiallelic AF swap unsupported",
 }
 _REFERENCE_AF_NOTE = (
-    "Match the reference by genome build, chromosome, position, REF and ALT. "
+    "The estimate and reference frequency refer to the same ALT allele on the same build. "
+    "The reference match also requires the same chromosome, position, REF and ALT. "
     "Agreement means the absolute difference between the two ALT frequencies is at or below "
     "the configured cutoff. Variants without either frequency are counted separately."
 )
