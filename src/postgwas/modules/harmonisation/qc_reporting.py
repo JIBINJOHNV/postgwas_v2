@@ -21,6 +21,7 @@ from postgwas.modules.qc_summary.reporting import (
     qc_summary_lines,
 )
 from .strand import (
+    REFERENCE_AMBIGUOUS_RETAINED_ACTION,
     REFERENCE_UNMATCHED_RETAINED_ACTIONS,
     RESOLVED_STRAND_ACTIONS,
 )
@@ -83,6 +84,7 @@ def summarise_strand_orientation(
     evaluated = 0
     retained = 0
     retained_unmatched = 0
+    retained_ambiguous = 0
     detected_unmatched = 0
     summarized = 0
     palindrome_counts = Counter()
@@ -196,6 +198,13 @@ def summarise_strand_orientation(
         else:
             retained_unmatched += explicit_retained
             detected_unmatched += explicit_detected
+        ambiguous_forwarded = _nonnegative_integer(
+            (orientation.get("actions") or {}).get(REFERENCE_AMBIGUOUS_RETAINED_ACTION, 0)
+        )
+        if ambiguous_forwarded is None:
+            counts_complete = False
+        else:
+            retained_ambiguous += ambiguous_forwarded
         initial = _nonnegative_integer(orientation.get("initial_variants"))
         final = _nonnegative_integer(orientation.get("final_variants"))
         if initial is None or final is None:
@@ -216,7 +225,7 @@ def summarise_strand_orientation(
     accounting_balanced = (
         counts_complete
         and evaluated == retained + removed_total
-        and retained == oriented_matched + retained_unmatched
+        and retained == oriented_matched + retained_unmatched + retained_ambiguous
     )
     if summarized == 0:
         status = "unavailable"
@@ -258,6 +267,9 @@ def summarise_strand_orientation(
         ),
         "reference_unmatched_retained": (
             retained_unmatched if counts_complete and summarized else None
+        ),
+        "reference_ambiguous_forwarded": (
+            retained_ambiguous if counts_complete and summarized else None
         ),
         "forward": actions["forward"],
         "forward_swapped": actions["forward_swapped"],
@@ -632,14 +644,23 @@ def harmonisation_qc_takeaway_lines(
                     "warning",
                     "Reference unmatched retained",
                     "%s variants were absent or allele-incompatible in the "
-                    "population-frequency panel and were retained under the configured "
-                    "FASTA fallback policy; no aligned "
+                    "population-frequency panel and were retained for GWAS-to-VCF; no aligned "
                     "panel AF comparison is available for them"
                     % format_metric_count(
                         orientation["reference_unmatched_retained"]
                     ),
                 )]
                 if orientation["reference_unmatched_retained"]
+                else []
+            ),
+            *(
+                [(
+                    "warning",
+                    "Reference ambiguous forwarded",
+                    "%s variants forwarded to GWAS-to-VCF without a unique orientation-panel assignment"
+                    % format_metric_count(orientation["reference_ambiguous_forwarded"]),
+                )]
+                if orientation.get("reference_ambiguous_forwarded")
                 else []
             ),
             (

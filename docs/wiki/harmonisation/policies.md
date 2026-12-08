@@ -262,9 +262,9 @@ The row-level strand outcome is always one of the following:
 | `reverse_complement_swapped` | Complement and swap; negate signed BETA/Z and use `1-EAF`. |
 | `palindromic_resolved` | Retain only when whole-study consensus and/or decisive internal study EAF supports one orientation without conflict. |
 | `palindromic_ambiguous` | Apply `strand.ambiguous_action`; the default records palindromic rows whose effect direction remains unresolved in the rejection audit. |
-| `reference_unmatched` | Reject when requested or when the default FASTA fallback fails to identify a unique REF assignment. |
-| `reference_unmatched_fasta_*` | Retain a uniquely FASTA-matched row. The action records the complement and swap, and the row has no aligned orientation-panel AF. |
-| reference ambiguous | The default checks competing non-palindromic panel orientations against the genome FASTA. Only a unique supported candidate proceeds. |
+| `reference_unmatched` | No compatible orientation-panel pair. Exclude the row when `reject` is selected. |
+| `reference_unmatched_retained*` | Forward the row to GWAS-to-VCF. An optional suffix records study-wide reverse complementation. |
+| `reference_ambiguous_retained` | Forward the eligible non-palindromic row in its reported allele order for REF matching at chromosome step 15. |
 
 The missing-effect decision order is:
 

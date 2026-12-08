@@ -826,24 +826,18 @@ decisive internal-EAF evidence must agree; a conflict is rejected. PostGWAS
 then updates allele-specific statistics and records the result in
 `strand_action`.
 
-When no allele ordering matches the population-frequency reference, the
-default `strand.unmatched_action: retain` checks the two possible REF
-assignments against the build-matched genome FASTA before assigning EAF.
-A unique match can proceed. A swap changes the sign of BETA and Z, and
-frequency is aligned to the resulting effect allele. The row still lacks
-orientation-panel AF. The separate comparison panel may annotate it later.
-If neither or both orders match, PostGWAS records a per-variant rejection.
-Unmatched palindromic SNPs in automatic mode still require strong study-wide
-strand consensus, and unresolved multiallelic study SNPs remain guarded.
-The GWAS-to-VCF adapter verifies accepted REF alleles again. Exported row
-counts and indexed VCF record counts must agree.
+When the population-frequency panel has no compatible pair or supports multiple
+non-palindromic orientations, the default `retain` policies forward eligible
+rows to GWAS-to-VCF for REF matching in chromosome step 15. The retained rows
+carry their effect statistics in the exported allele order and lack an aligned
+orientation-panel frequency. Unmatched palindromic SNPs in automatic mode
+still require strong study-wide strand consensus. The multiallelic study-effect
+safeguards also still apply.
 
-When the orientation panel supports multiple alignments for a non-palindromic
-variant, `strand.ambiguous_action: retain` tests the candidate REF sequences
-against the genome FASTA. Exactly one candidate must match. If multiple
-candidates still match or no candidate matches, PostGWAS records the original
-row in the rejection audit. Palindromic effect orientation still requires the
-study evidence described above.
+The converter tries the exported other allele as REF first and swaps the alleles
+and their signed statistics and frequency if only the second assignment matches.
+If both assignments match, the converter accepts the first. Exported row counts
+and indexed VCF record counts must agree.
 
 It then validates the selected internal EAF or, only when no internal EAF
 column was selected, allele-matches the configured external EAF. An external
@@ -1120,9 +1114,8 @@ association did not change.
 | Palindromic ambiguous | Reject or fail because near-half or non-unique internal study-EAF evidence leaves no safe orientation. |
 | Reference-aligned palindrome | Check the direct and swapped allele orders on the declared strand. Apply the unmatched policy when the panel has no compatible pair. |
 | External palindromic EAF aligned | Use the external mapping's declared ALT AF after upstream orientation; do not change study beta, Z, or `strand_action`. |
-| Reference ambiguous | Try FASTA matching by default and retain a unique supported orientation. Report rows that remain unresolved. |
-| Reference unmatched with a unique FASTA assignment | Retain by default and align the effect to the chosen ALT. Orientation-panel AF is unavailable for that row. |
-| Reference unmatched without a unique FASTA assignment | Record the row in the rejection audit. Use `reject` to exclude immediately on a panel mismatch, or `fail` to stop the chromosome. |
+| Reference ambiguous | Forward eligible non-palindromic rows to GWAS-to-VCF by default. Use `reject` to exclude them or `fail` to stop the chromosome. |
+| Reference unmatched | Forward eligible rows to GWAS-to-VCF by default. Orientation-panel AF is unavailable. Use `reject` to exclude them or `fail` to stop the chromosome. |
 | Unmatched palindrome without strong consensus | Reject or fail as orientation unavailable; `retain` never guesses its study effect direction from FASTA alone. |
 
 ### How missing effect statistics are completed

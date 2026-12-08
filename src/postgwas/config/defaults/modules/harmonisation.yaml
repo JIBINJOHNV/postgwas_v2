@@ -2873,17 +2873,17 @@ policies:
       default: retain
       cli_help: |-
         Handle variants with no compatible allele pair in the orientation panel.
-        • retain checks both allele orders against the genome FASTA and keeps unique assignments.
+        • retain forwards eligible rows to GWAS-to-VCF for REF matching.
         • reject excludes the variant.
         • fail stops the chromosome.
       help: |-
         What it does: Controls variants without a compatible allele pair in the orientation panel.
         When it applies: Chromosome step 04, before EAF assignment and GWAS-to-VCF conversion.
-        Values: retain checks both allele orders against the genome FASTA and records a
-          per-variant rejection when neither or both orders match; reject excludes the row at
-          panel matching; fail stops the chromosome. Unresolved palindromic strand and
-          multiallelic study-effect safeguards still apply. GWAS-to-VCF verifies accepted REF
-          alleles again and PostGWAS reconciles exported rows with the indexed VCF.
+        Values: retain forwards eligible rows to GWAS-to-VCF for REF matching in chromosome step 15;
+          reject excludes the row at panel matching; fail stops the chromosome.
+          Unresolved palindromic strand and multiallelic study-effect safeguards still apply.
+          The converter uses the first matching REF assignment. Exported rows and indexed
+          VCF records must agree.
       origin: strand.py:harmonise_strand_orientation
       recommendation: null
       type: enum
@@ -2895,8 +2895,7 @@ policies:
       default: retain
       cli_help: |-
         Handle variants whose effect-allele orientation remains uncertain.
-        • retain checks competing non-palindromic REF assignments against the genome FASTA.
-          Only a unique supported orientation continues.
+        • retain forwards eligible non-palindromic rows to GWAS-to-VCF for REF matching.
         • reject excludes the variant.
         • fail stops the chromosome.
       help: |-
@@ -2906,10 +2905,9 @@ policies:
           study-wide consensus or decisive internal study EAF. In reference_aligned mode, they
           require one direct/swapped REF/ALT match. Non-palindromic variants are ambiguous when a
           multiallelic or conflicting reference leaves more than one exact orientation.
-        Values: retain checks competing non-palindromic candidate REF alleles against the
-          build-matched FASTA. Exactly one candidate must match for the row to continue.
-          Unresolved rows retain their original values in the rejection audit. FASTA alone
-          cannot establish the effect direction of a palindromic SNP.
+        Values: retain forwards eligible non-palindromic rows in their reported allele order.
+          GWAS-to-VCF uses the first matching REF assignment in chromosome step 15.
+          Unresolved palindromic SNPs still follow the strand and frequency rules.
           Reject records the explicit palindromic orientation/frequency reason or
           reference_ambiguous and continues; fail stops that chromosome.
         Example: an A/T variant is retained under a strong forward consensus even when EAF is near

@@ -110,6 +110,7 @@ from .strand import (
     FASTA_UNMATCHED_ACTIONS,
     POLICY_KEYS as STRAND_POLICY_KEYS,
     REFERENCE_AF_COLUMN,
+    REFERENCE_UNMATCHED_RETAINED_ACTIONS,
     RESOLVED_STRAND_ACTIONS,
     STEP_LABEL as STRAND_STEP_LABEL,
     STRAND_ACTION_COLUMN,
@@ -2852,7 +2853,7 @@ def _finalize_external_allele_frequencies(
     has_key_match = pl.col(orientation_col).is_not_null()
     matched_palindromic = is_palindromic & has_key_match
     orientation_resolved = (
-        pl.col(STRAND_ACTION_COLUMN).is_in(list(RESOLVED_STRAND_ACTIONS + FASTA_UNMATCHED_ACTIONS))
+        pl.col(STRAND_ACTION_COLUMN).is_in(list(RESOLVED_STRAND_ACTIONS + REFERENCE_UNMATCHED_RETAINED_ACTIONS))
         if STRAND_ACTION_COLUMN in matched_all.columns
         else pl.lit(False)
     ).fill_null(False)
@@ -3218,7 +3219,7 @@ def harmonise_allele_frequency(
     step_number: int = 4,
     step_total: int = 16,
     study_decision: Optional[Any] = None,
-    genome_fasta_file: Optional[str] = None,
+    defer_reference_to_converter: bool = False,
 ) -> Tuple[pl.DataFrame, Dict, dict]:
     """Give every variant an effect allele frequency.
 
@@ -3318,7 +3319,7 @@ def harmonise_allele_frequency(
                 df=df,
                 sample_column_dict=sample_column_dict,
                 reference_file=default_eaf_file,
-                genome_fasta_file=genome_fasta_file,
+                defer_reference_to_converter=defer_reference_to_converter,
                 population_col=default_eaf_column,
                 reference_colmap=default_eaf_colmap,
                 study_decision=study_decision,

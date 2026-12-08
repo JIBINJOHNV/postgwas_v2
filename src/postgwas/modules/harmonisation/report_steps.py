@@ -168,7 +168,7 @@ def _chromosome_groups(number: int, payload: Mapping, actions: list) -> list[dic
             ("palindromic_orientation_unavailable", "Palindromic orientation unavailable"),
             ("palindromic_frequency_discordant", "Palindromic frequency failures removed"),
             ("palindromic_ambiguous", "Palindromic ambiguous removed"),
-            ("reference_ambiguous_retained", "Ambiguous orientations resolved by FASTA"),
+            ("reference_ambiguous_forwarded", "Ambiguous orientations forwarded to GWAS-to-VCF"),
             ("reference_ambiguous", "Reference ambiguous removed"),
             ("multiallelic_effect_orientation_unsupported", "Unsupported multiallelic effect orientations removed"),
             ("multiallelic_pairwise_effect_swaps", "Multiallelic effects aligned under the pairwise assumption"),

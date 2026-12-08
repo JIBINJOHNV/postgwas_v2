@@ -994,6 +994,7 @@ def _overview_alignment(record: Mapping, manifest: Mapping, evidence: Mapping) -
         ("Forward / unchanged", "strand_forward"), ("Forward / allele-swapped", "strand_forward_swapped"),
         ("Reverse-complement", "strand_reverse_complement"), ("Reverse-complement + swap", "strand_reverse_complement_swapped"),
         ("Reference unmatched — retained", "strand_reference_unmatched_retained"),
+        ("Reference ambiguous — forwarded", "strand_reference_ambiguous_forwarded"),
         ("Reference unmatched — removed", "strand_reference_unmatched"),
         ("Palindromic consensus/AF conflict — removed", "strand_palindromic_frequency_conflict"),
         ("Palindromic ambiguous — removed", "strand_palindromic_ambiguous"),

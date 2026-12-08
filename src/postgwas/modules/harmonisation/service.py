@@ -2348,7 +2348,7 @@ def process_one_chromosome(
             eaffile=res["user_eaf_file"],
             external_eaf_colmap=external_eaf_colmap,
             default_eaf_file=res["default_eaf_file"],
-            genome_fasta_file=res["genome_fasta_file"],
+            defer_reference_to_converter=True,
             default_eaf_column=res["default_eaf_reference_column"],
             default_eaf_colmap=default_eaf_colmap,
             policies=pol,

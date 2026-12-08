@@ -246,18 +246,13 @@ def test_missing_study_af_does_not_hide_third_allele_removed_at_read_gate(tmp_pa
 
 
 def test_multiallelic_unmatched_retention_cannot_delegate_an_unknown_effect_swap_to_vcf(tmp_path):
-    import pysam
-
     reference = tmp_path / "unmatched.tsv"
     reference.write_text("CHROM\tPOS\tREF\tALT\tAF\n1\t20\tA\tG\t.2\n")
-    fasta = tmp_path / "reference.fa"
-    fasta.write_text(">1\n" + "A" * 20 + "\n")
-    pysam.faidx(str(fasta))
     frame = study(("A", "G", "C"), ("G", "A", "A"), (.6, .25, .15)).drop("AF")
     pol = default_policies().with_overrides({"strand.unmatched_action": "retain"})
     result, qc, _ = strand.harmonise_strand_orientation("1", frame, dict(COLUMNS, eaf_col=None), str(reference), "AF", MAPPING,
         study_decision=dict(DECISION, eaf_is_maf=None, eaf_selected_source="external_eaf"), policies=pol,
-        genome_fasta_file=str(fasta))
+        defer_reference_to_converter=True)
     assert result.is_empty()
     assert qc["multiallelic_effect_orientation_unsupported"] == 3
 

@@ -167,17 +167,13 @@ def test_orientation_frequency_fallback_excludes_self_comparison(tmp_path):
     assert audit["__postgwas_orientation_eaf_fallback"].to_list() == [True]
 
 
-def test_default_unmatched_fasta_retention_records_each_outcome(tmp_path):
+def test_default_unmatched_retention_preserves_study_values(tmp_path):
     import polars as pl
-    import pysam
 
     from postgwas.modules.harmonisation.strand import harmonise_strand_orientation
 
     reference = tmp_path / "orientation.tsv"
     reference.write_text("CHR\tPOS\tREF\tALT\tEUR\n1\t10\tG\tA\t0.30\n")
-    fasta = tmp_path / "genome.fa"
-    fasta.write_text(">1\n" + "G" * 11 + "ACGG" + "\n")
-    pysam.faidx(str(fasta))
     frame = pl.DataFrame({
         "CHR": ["1"] * 5, "POS": [10, 11, 12, 13, 14],
         "EA": ["A", "A", "A", "A", "GG"], "OA": ["G", "G", "G", "G", "G"],
@@ -191,25 +187,24 @@ def test_default_unmatched_fasta_retention_records_each_outcome(tmp_path):
     config = cli.resolve_harmonisation_configuration([])
     result, qc, _ = harmonise_strand_orientation(
         "1", frame, columns, str(reference), "EUR", panel,
-        genome_fasta_file=str(fasta),
+        defer_reference_to_converter=True,
         study_decision={"strand": "forward", "eaf_is_maf": False, "effect_type": "beta"},
         policies=load_policies(config.modules.harmonisation.policies),
     )
-    assert result["POS"].to_list() == [10, 11, 12]
-    assert result["EA"].to_list() == ["A", "A", "G"]
-    assert result["BETA"].to_list() == [0.2, 0.2, -0.2]
-    assert result["Z"].to_list() == [2.0, 2.0, -2.0]
-    assert result["EAF"].to_list() == pytest.approx([0.1, 0.2, 0.7])
-    assert result["strand_reference_af"].to_list() == [0.3, None, None]
+    assert result["POS"].to_list() == [10, 11, 12, 13, 14]
+    assert result["EA"].to_list() == ["A", "A", "A", "A", "GG"]
+    assert result["BETA"].to_list() == [0.2] * 5
+    assert result["Z"].to_list() == [2.0] * 5
+    assert result["EAF"].to_list() == pytest.approx([0.1, 0.2, 0.3, 0.4, 0.5])
+    assert result["strand_reference_af"].to_list() == [0.3, None, None, None, None]
     assert qc["reference_unmatched_detected"] == 4
-    assert qc["reference_unmatched_retained"] == 2
-    assert qc["reference_unmatched"] == 2
+    assert qc["reference_unmatched_retained"] == 4
+    assert qc["reference_unmatched"] == 0
 
 
 @pytest.mark.parametrize("action", [None, "reject", "fail"])
-def test_ambiguous_indels_require_one_supported_fasta_orientation(tmp_path, action):
+def test_ambiguous_indels_are_forwarded_with_study_allele_order(tmp_path, action):
     import polars as pl
-    import pysam
 
     from postgwas.modules.harmonisation.strand import StrandOrientationError, harmonise_strand_orientation
 
@@ -217,9 +212,6 @@ def test_ambiguous_indels_require_one_supported_fasta_orientation(tmp_path, acti
     reference.write_text("CHR\tPOS\tREF\tALT\tEUR\n" + "".join(
         f"1\t{pos}\tTA\tTAA\t0.30\n1\t{pos}\tTAA\tTA\t0.70\n" for pos in (1, 5, 9)
     ))
-    fasta = tmp_path / "genome.fa"
-    fasta.write_text(">1\nTACTTAATCCCT\n")
-    pysam.faidx(str(fasta))
     frame = pl.DataFrame({
         "CHR": ["1"] * 3, "POS": [1, 5, 9], "EA": ["TA"] * 3, "OA": ["TAA"] * 3,
         "BETA": [0.2] * 3, "Z": [2.0] * 3,
@@ -229,7 +221,7 @@ def test_ambiguous_indels_require_one_supported_fasta_orientation(tmp_path, acti
     panel = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
     config = cli.resolve_harmonisation_configuration(["--strand-ambiguous-action", action] if action else [])
     kwargs = {
-        "genome_fasta_file": str(fasta),
+        "defer_reference_to_converter": True,
         "study_decision": {"strand": "forward", "eaf_is_maf": False, "effect_type": "beta"},
         "policies": load_policies(config.modules.harmonisation.policies),
     }
@@ -238,7 +230,38 @@ def test_ambiguous_indels_require_one_supported_fasta_orientation(tmp_path, acti
             harmonise_strand_orientation("1", frame, columns, str(reference), "EUR", panel, **kwargs)
         return
     result, qc, _ = harmonise_strand_orientation("1", frame, columns, str(reference), "EUR", panel, **kwargs)
-    expected = [] if action == "reject" else [(1, "TA", "TAA", -0.2, -2.0, 0.3)]
+    expected = [] if action == "reject" else [
+        (pos, "TAA", "TA", 0.2, 2.0, None) for pos in (1, 5, 9)
+    ]
     assert result.select("POS", "OA", "EA", "BETA", "Z", "strand_reference_af").rows() == expected
-    assert qc["reference_ambiguous_retained"] == len(expected)
+    assert qc["reference_ambiguous_forwarded"] == len(expected)
     assert qc["reference_ambiguous"] == 3 - len(expected)
+
+
+def test_forwarded_ambiguous_rows_balance_the_strand_summary():
+    from postgwas.modules.harmonisation.qc_reporting import summarise_strand_orientation
+
+    qc = {
+        "status": "success",
+        "initial_variants": 3,
+        "final_variants": 3,
+        "reference_population_column": "EUR",
+        "study_strand_consensus": "forward",
+        "reference_file": "panel.tsv",
+        "reference_unmatched": 0,
+        "palindromic_ambiguous": 0,
+        "reference_ambiguous": 0,
+        "actions": {
+            "forward": 1,
+            "reference_unmatched_retained": 1,
+            "reference_ambiguous_retained": 1,
+        },
+    }
+    summary = summarise_strand_orientation({
+        "completed": ["1"],
+        "chromosome_summaries": {"1": {"stage_qc": {"eaf_qc": {"strand_orientation": qc}}}},
+    })
+    assert summary["status"] == "success"
+    assert summary["variants_matched"] == 1
+    assert summary["reference_ambiguous_forwarded"] == 1
+    assert summary["accounting_balanced"] is True

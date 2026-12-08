@@ -69,7 +69,7 @@ The replacement EAF table is unset and optional input-to-VCF concordance is off.
 
 | Setting | Behavior by default |
 | --- | --- |
-| Unmatched or ambiguous alleles | The genome FASTA can resolve eligible rows. A unique effect orientation is required for VCF export. |
+| Unmatched or ambiguous alleles | Eligible rows are forwarded to GWAS-to-VCF for REF matching against the genome FASTA. |
 | Multiallelic SNP effect swaps | `assume-pairwise` permits a uniquely oriented swap with an approved external ALT-frequency source. |
 | EAF | Missing values stay missing. Values of 0 or 1 are kept when the required effect statistics are available. After alignment, an absolute study–reference AF difference above 0.20 is logged as a warning. |
 | INFO | Missing values stay missing. Finite out-of-range scores are preserved and logged under the resolved INFO policy. |
@@ -432,8 +432,8 @@ for what the file can hold.
 | Option | What it does |
 | --- | --- |
 | `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
-| `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `retain`, `reject`, and `fail`. Default `retain` tries genome FASTA matching and keeps a unique allele assignment. |
-| `--strand-ambiguous-action ACTION` | Choices `retain`, `reject`, and `fail`. Default `retain` checks competing non-palindromic REF assignments against the genome FASTA and keeps the row when exactly one orientation is supported. |
+| `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible rows to GWAS-to-VCF for REF matching. |
+| `--strand-ambiguous-action ACTION` | Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible non-palindromic rows to GWAS-to-VCF in their reported allele order. |
 | `--strand-multiallelic-action ACTION` | Choices `assume-pairwise`, `reject`, and `fail`. Default `assume-pairwise` permits a uniquely oriented effect swap with an approved external ALT-frequency source. |
 
 The pairwise action assumes the reported effect compares the two listed
