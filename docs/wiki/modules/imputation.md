@@ -2,9 +2,9 @@
 
 ## Purpose
 
-The imputation pipeline uses PRED-LD to infer missing summary statistics
-from a harmonised GWAS-VCF and a matching LD reference. It prepares the
-chromosome inputs and re-harmonises the combined results.
+Imputation uses PRED-LD to infer missing summary statistics from a
+harmonised GWAS-VCF and a matching LD reference, in direct or pipeline mode.
+It prepares the chromosome inputs and re-harmonises the combined results.
 
 ## What the analysis does
 
@@ -45,13 +45,40 @@ The terminal shows one imputation preflight summary for the TOP-LD files,
 indexed AF references, and required tools. A failed check shows the affected
 path and reason. The detailed checks remain in `run_metadata/input_validation.yaml`.
 
-## Command
+## Direct mode
 
-See [full CLI options](#full-cli-options) for each flag and its purpose.
+Direct mode imputes from PRED-LD input tables you already prepared, instead of
+from a study VCF. Prepare per-chromosome PRED-LD tables with the formatter
+first:
 
 ```console
-postgwas pipeline --modules imputation --help
+postgwas formatter \
+  --vcf results/harmonisation/STUDY/harmonisation/STUDY_GRCh38_merged.vcf.gz \
+  --format pred_ld \
+  --dataset-id STUDY \
+  --output-directory results/formatted
 ```
+
+Then impute from that directory:
+
+```console
+postgwas imputation \
+  --pred-ld-input-directory results/formatted/pred_ld \
+  --imputation-ld-reference reference/imputation/pred-ld/ref \
+  --resource-directory reference/gwas2vcf \
+  --genome-build GRCh38 \
+  --population EUR \
+  --dataset-id STUDY \
+  --output-directory results/imputation_direct
+```
+
+`--pred-ld-input-directory` replaces `--vcf`; every other imputation setting,
+including `--imputation-engine`, `--ref`, the allele-frequency/sample-count/
+INFO-score method options, and `--run-config`, is shared with pipeline mode.
+Direct mode does not run the formatter or the `--apply-*` pipeline workflow
+switches for you; it still re-harmonises the combined chromosome results
+internally and requires the same harmonisation resource directory. See
+[full CLI options](#full-cli-options) for every flag and its purpose.
 
 ## Pipeline mode
 

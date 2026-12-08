@@ -15,12 +15,12 @@ inventory. The current public commands map to Wiki pages as follows.
 | `finemap` | SuSiE-RSS or FINEMAP | [Fine Mapping](../modules/fine-mapping.md) |
 | `magma` | MAGMA gene/gene-set analysis | [MAGMA](../modules/magma.md) |
 | `gcta_gene` | GCTA fastBAT/mBAT-combo | [GCTA Gene Analysis](../modules/gcta-gene.md) |
-| `gcta_cojo` | GCTA-COJO conditional and joint analysis | [GCTA-COJO](../../modules/gcta_cojo/README.md) |
+| `gcta_cojo` | GCTA-COJO conditional and joint analysis | [GCTA-COJO](../modules/gcta-cojo.md) |
 | `magmacovar` | MAGMA gene-property analysis | [MAGMAcovar](../modules/magmacovar.md) |
 | `single_cell` | MAGMA cell typing, scDRS, LDSC cell-type analysis | [Single-Cell Integration](../modules/single-cell.md) |
 | `pops` | PoPS gene prioritization | [PoPS](../modules/pops.md) |
-| `kpops` | Kernel-based K-POPS gene prioritization | [K-POPS](../../modules/kpops.md) |
-| `caldera` | PoPS plus fine-mapped credible sets | [CALDERA](../../modules/caldera.md) |
+| `kpops` | Kernel-based K-POPS gene prioritization | [K-POPS](../modules/kpops.md) |
+| `caldera` | PoPS plus fine-mapped credible sets | [CALDERA](../modules/caldera.md) |
 | `flames` | Validated FLAMES effector-gene prioritization | [FLAMES](../modules/flames.md) |
 | `mixer` | MiXeR/GSA-MiXeR | [MiXeR](../modules/mixer.md) |
 | `manhattan` | Association plots | [Manhattan Plots](../modules/manhattan.md) |

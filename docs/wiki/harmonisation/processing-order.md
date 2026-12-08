@@ -60,45 +60,45 @@ Read it in three passes if you are new to the command:
 - [How your data is represented at each hand-off](#how-your-data-is-represented-at-each-hand-off)
 - [Visual workflow](#visual-workflow)
 - [Where each part happens](#where-each-part-happens)
-- [Stage 1 — Check the run before reading the large file](#stage-1-check-the-run-before-reading-the-large-file)
-- [Stage 2 — Prepare the complete dataset](#stage-2-prepare-the-complete-dataset)
-  - [Dataset step 1 — Check configuration, header and build resources](#dataset-step-1-check-configuration-header-and-build-resources)
-  - [Dataset step 2 — Confirm the file header and input readability](#dataset-step-2-confirm-the-file-header-and-input-readability)
-  - [Dataset step 3 — Read and clean the study](#dataset-step-3-read-and-clean-the-study)
-  - [Dataset step 4 — Check the parsed values](#dataset-step-4-check-the-parsed-values)
-  - [Dataset step 5 — Determine the genome build](#dataset-step-5-determine-the-genome-build)
-  - [Dataset step 6 — Determine strand policy and consensus](#dataset-step-6-determine-strand-policy-and-consensus)
-  - [Dataset step 7 — Determine statistic types](#dataset-step-7-determine-statistic-types)
-  - [Dataset step 8 — Split by chromosome](#dataset-step-8-split-by-chromosome)
-- [Stage 3 — Process every chromosome](#stage-3-process-every-chromosome)
-  - [Chromosome step 1 — Load the partition](#chromosome-step-1-load-the-partition)
-  - [Chromosome step 2 — Find the reference files](#chromosome-step-2-find-the-reference-files)
-  - [Chromosome step 3 — Put effects on the BETA scale](#chromosome-step-3-put-effects-on-the-beta-scale)
-  - [Chromosome step 4 — Orient alleles and obtain EAF](#chromosome-step-4-orient-alleles-and-obtain-eaf)
-  - [Chromosome step 5 — Calculate sample size](#chromosome-step-5-calculate-sample-size)
-  - [Chromosome step 6 — Recover BETA or SE from Z when needed](#chromosome-step-6-recover-beta-or-se-from-z-when-needed)
-  - [Chromosome step 7 — Harmonise P values](#chromosome-step-7-harmonise-p-values)
-  - [Chromosome step 8 — Derive a still-missing SE](#chromosome-step-8-derive-a-still-missing-se)
-  - [Chromosome step 9 — Produce the final Z score](#chromosome-step-9-produce-the-final-z-score)
-  - [Chromosome step 10 — Check statistical agreement](#chromosome-step-10-check-statistical-agreement)
-  - [Chromosome step 11 — Obtain INFO](#chromosome-step-11-obtain-info)
-  - [Chromosome step 12 — Complete variant identifiers](#chromosome-step-12-complete-variant-identifiers)
-  - [Chromosome step 13 — Check required output fields](#chromosome-step-13-check-required-output-fields)
-  - [Chromosome step 14 — Export adapter input](#chromosome-step-14-export-adapter-input)
-  - [Chromosome step 15 — Create the first VCF](#chromosome-step-15-create-the-first-vcf)
-  - [Chromosome step 16 — Normalize, annotate, and lift over](#chromosome-step-16-normalize-annotate-and-lift-over)
+- [Stage 1 — Check the run before reading the large file](#stage-1--check-the-run-before-reading-the-large-file)
+- [Stage 2 — Prepare the complete dataset](#stage-2--prepare-the-complete-dataset)
+  - [Dataset step 1 — Check configuration, header and build resources](#dataset-step-1--check-configuration-header-and-build-resources)
+  - [Dataset step 2 — Confirm the file header and input readability](#dataset-step-2--confirm-the-file-header-and-input-readability)
+  - [Dataset step 3 — Read and clean the study](#dataset-step-3--read-and-clean-the-study)
+  - [Dataset step 4 — Check the parsed values](#dataset-step-4--check-the-parsed-values)
+  - [Dataset step 5 — Determine the genome build](#dataset-step-5--determine-the-genome-build)
+  - [Dataset step 6 — Determine strand policy and consensus](#dataset-step-6--determine-strand-policy-and-consensus)
+  - [Dataset step 7 — Determine statistic types](#dataset-step-7--determine-statistic-types)
+  - [Dataset step 8 — Split by chromosome](#dataset-step-8--split-by-chromosome)
+- [Stage 3 — Process every chromosome](#stage-3--process-every-chromosome)
+  - [Chromosome step 1 — Load the partition](#chromosome-step-1--load-the-partition)
+  - [Chromosome step 2 — Find the reference files](#chromosome-step-2--find-the-reference-files)
+  - [Chromosome step 3 — Put effects on the BETA scale](#chromosome-step-3--put-effects-on-the-beta-scale)
+  - [Chromosome step 4 — Orient alleles and obtain EAF](#chromosome-step-4--orient-alleles-and-obtain-eaf)
+  - [Chromosome step 5 — Calculate sample size](#chromosome-step-5--calculate-sample-size)
+  - [Chromosome step 6 — Recover BETA or SE from Z when needed](#chromosome-step-6--recover-beta-or-se-from-z-when-needed)
+  - [Chromosome step 7 — Harmonise P values](#chromosome-step-7--harmonise-p-values)
+  - [Chromosome step 8 — Derive a still-missing SE](#chromosome-step-8--derive-a-still-missing-se)
+  - [Chromosome step 9 — Produce the final Z score](#chromosome-step-9--produce-the-final-z-score)
+  - [Chromosome step 10 — Check statistical agreement](#chromosome-step-10--check-statistical-agreement)
+  - [Chromosome step 11 — Obtain INFO](#chromosome-step-11--obtain-info)
+  - [Chromosome step 12 — Complete variant identifiers](#chromosome-step-12--complete-variant-identifiers)
+  - [Chromosome step 13 — Check required output fields](#chromosome-step-13--check-required-output-fields)
+  - [Chromosome step 14 — Export adapter input](#chromosome-step-14--export-adapter-input)
+  - [Chromosome step 15 — Create the first VCF](#chromosome-step-15--create-the-first-vcf)
+  - [Chromosome step 16 — Normalize, annotate, and lift over](#chromosome-step-16--normalize-annotate-and-lift-over)
   - [A simple allele-swapping example](#a-simple-allele-swapping-example)
   - [Possible allele-orientation results](#possible-allele-orientation-results)
   - [How missing effect statistics are completed](#how-missing-effect-statistics-are-completed)
-- [Stage 4 — Handle chromosome failures and reconcile rows](#stage-4-handle-chromosome-failures-and-reconcile-rows)
-- [Stage 5 — Merge chromosome results and run final QC](#stage-5-merge-chromosome-results-and-run-final-qc)
-  - [Post-merge step 1 — Merge chromosome VCFs](#post-merge-step-1-merge-chromosome-vcfs)
-  - [Post-merge step 2 — Compare population frequencies](#post-merge-step-2-compare-population-frequencies)
-  - [Post-merge step 3 — Combine side files and clean up](#post-merge-step-3-combine-side-files-and-clean-up)
-  - [Post-merge step 4 — QC assessment](#post-merge-step-4-qc-assessment)
-  - [Post-merge step 5 — Finish the dataset](#post-merge-step-5-finish-the-dataset)
-- [Stage 6 — Optional input-to-VCF validation](#stage-6-optional-input-to-vcf-validation)
-- [Stage 7 — Finalize the multi-dataset run summary](#stage-7-finalize-the-multi-dataset-run-summary)
+- [Stage 4 — Handle chromosome failures and reconcile rows](#stage-4--handle-chromosome-failures-and-reconcile-rows)
+- [Stage 5 — Merge chromosome results and run final QC](#stage-5--merge-chromosome-results-and-run-final-qc)
+  - [Post-merge step 1 — Merge chromosome VCFs](#post-merge-step-1--merge-chromosome-vcfs)
+  - [Post-merge step 2 — Compare population frequencies](#post-merge-step-2--compare-population-frequencies)
+  - [Post-merge step 3 — Combine side files and clean up](#post-merge-step-3--combine-side-files-and-clean-up)
+  - [Post-merge step 4 — QC assessment](#post-merge-step-4--qc-assessment)
+  - [Post-merge step 5 — Finish the dataset](#post-merge-step-5--finish-the-dataset)
+- [Stage 6 — Optional input-to-VCF validation](#stage-6--optional-input-to-vcf-validation)
+- [Stage 7 — Finalize the multi-dataset run summary](#stage-7--finalize-the-multi-dataset-run-summary)
 - [What can happen to one input row?](#what-can-happen-to-one-input-row)
 - [What should the user check before downstream analysis?](#what-should-the-user-check-before-downstream-analysis)
 - [Related pages](#related-pages)
@@ -180,49 +180,49 @@ sample sheet; datasets are processed one at a time.
 
 | Stage | Runs | What it achieves |
 |---|---|---|
-| [1. Run preflight](#stage-1-check-the-run-before-reading-the-large-file) | once per command | Reject an unusable command before reading a large file. |
-| [2. Dataset preparation](#stage-2-prepare-the-complete-dataset) | once per dataset | Clean the study and make the decisions every chromosome must share. |
-| [3. Chromosome processing](#stage-3-process-every-chromosome) | once per chromosome | Harmonise individual variants and build chromosome VCFs. |
-| [4. Failure handling and row reconciliation](#stage-4-handle-chromosome-failures-and-reconcile-rows) | once per dataset | Retry, account for every input row, and write rejection provenance. |
-| [5. Merge and final QC](#stage-5-merge-chromosome-results-and-run-final-qc) | once per dataset | Concatenate, annotate, assess, and finish the dataset. |
-| [6. Optional input-to-VCF validation](#stage-6-optional-input-to-vcf-validation) | only with `--validate` | Independently re-compare the original input with the merged VCF. |
-| [7. Run summary](#stage-7-finalize-the-multi-dataset-run-summary) | once per command | Record the outcome of every dataset. |
+| [1. Run preflight](#stage-1--check-the-run-before-reading-the-large-file) | once per command | Reject an unusable command before reading a large file. |
+| [2. Dataset preparation](#stage-2--prepare-the-complete-dataset) | once per dataset | Clean the study and make the decisions every chromosome must share. |
+| [3. Chromosome processing](#stage-3--process-every-chromosome) | once per chromosome | Harmonise individual variants and build chromosome VCFs. |
+| [4. Failure handling and row reconciliation](#stage-4--handle-chromosome-failures-and-reconcile-rows) | once per dataset | Retry, account for every input row, and write rejection provenance. |
+| [5. Merge and final QC](#stage-5--merge-chromosome-results-and-run-final-qc) | once per dataset | Concatenate, annotate, assess, and finish the dataset. |
+| [6. Optional input-to-VCF validation](#stage-6--optional-input-to-vcf-validation) | only with `--validate` | Independently re-compare the original input with the merged VCF. |
+| [7. Run summary](#stage-7--finalize-the-multi-dataset-run-summary) | once per command | Record the outcome of every dataset. |
 
 The 29 numbered steps inside stages 2, 3 and 5 are the ones named in the logs:
 
 | Stage | Log label | What happens |
 |---|---|---|
-| 2 | [Dataset step 1](#dataset-step-1-check-configuration-header-and-build-resources) | Check configuration, header mappings and build resources together. |
-| 2 | [Dataset step 2](#dataset-step-2-confirm-the-file-header-and-input-readability) | Confirm the completed header check, then inspect the input stream and count data rows. |
-| 2 | [Dataset step 3](#dataset-step-3-read-and-clean-the-study) | Read the study, apply explicit X exclusion, then clean and reject unusable retained rows. |
-| 2 | [Dataset step 4](#dataset-step-4-check-the-parsed-values) | Check parsed values and plan missing sample sizes. |
+| 2 | [Dataset step 1](#dataset-step-1--check-configuration-header-and-build-resources) | Check configuration, header mappings and build resources together. |
+| 2 | [Dataset step 2](#dataset-step-2--confirm-the-file-header-and-input-readability) | Confirm the completed header check, then inspect the input stream and count data rows. |
+| 2 | [Dataset step 3](#dataset-step-3--read-and-clean-the-study) | Read the study, apply explicit X exclusion, then clean and reject unusable retained rows. |
+| 2 | [Dataset step 4](#dataset-step-4--check-the-parsed-values) | Check parsed values and plan missing sample sizes. |
 | — | *chromosome-X reconstruction guard* | Stop before further dataset work when X would require assumption-based Z-only BETA/SE reconstruction. |
-| 2 | [Dataset step 5](#dataset-step-5-determine-the-genome-build) | Determine the genome build from the data. |
-| 2 | [Dataset step 6](#dataset-step-6-determine-strand-policy-and-consensus) | Determine strand policy and consensus. |
-| 2 | [Dataset step 7](#dataset-step-7-determine-statistic-types) | Determine effect, SE, P-value, and frequency types. |
+| 2 | [Dataset step 5](#dataset-step-5--determine-the-genome-build) | Determine the genome build from the data. |
+| 2 | [Dataset step 6](#dataset-step-6--determine-strand-policy-and-consensus) | Determine strand policy and consensus. |
+| 2 | [Dataset step 7](#dataset-step-7--determine-statistic-types) | Determine effect, SE, P-value, and frequency types. |
 | — | *exact resource preflight* | Verify every per-chromosome resource for the inferred build. |
-| 2 | [Dataset step 8](#dataset-step-8-split-by-chromosome) | Split retained study rows and any shared user EAF/INFO table into per-chromosome work files. |
-| 3 | [Chromosome step 1](#chromosome-step-1-load-the-partition) | Load the chromosome partition. |
-| 3 | [Chromosome step 2](#chromosome-step-2-find-the-reference-files) | Re-resolve this chromosome's reference files. |
-| 3 | [Chromosome step 3](#chromosome-step-3-put-effects-on-the-beta-scale) | Put effects on the BETA scale. |
-| 3 | [Chromosome step 4](#chromosome-step-4-orient-alleles-and-obtain-eaf) | Orient alleles against the reference and settle EAF. |
-| 3 | [Chromosome step 5](#chromosome-step-5-calculate-sample-size) | Calculate sample size or effective sample size. |
-| 3 | [Chromosome step 6](#chromosome-step-6-recover-beta-or-se-from-z-when-needed) | Recover BETA or SE from Z where possible. |
-| 3 | [Chromosome step 7](#chromosome-step-7-harmonise-p-values) | Harmonise P values. |
-| 3 | [Chromosome step 8](#chromosome-step-8-derive-a-still-missing-se) | Derive a still-missing SE from BETA and P. |
-| 3 | [Chromosome step 9](#chromosome-step-9-produce-the-final-z-score) | Produce the final Z score. |
-| 3 | [Chromosome step 10](#chromosome-step-10-check-statistical-agreement) | Check that BETA, SE, Z, and P agree. |
-| 3 | [Chromosome step 11](#chromosome-step-11-obtain-info) | Obtain INFO. |
-| 3 | [Chromosome step 12](#chromosome-step-12-complete-variant-identifiers) | Complete variant identifiers. |
-| 3 | [Chromosome step 13](#chromosome-step-13-check-required-output-fields) | Check required output fields and reconcile row counts. |
-| 3 | [Chromosome step 14](#chromosome-step-14-export-adapter-input) | Export the adapter input table. |
-| 3 | [Chromosome step 15](#chromosome-step-15-create-the-first-vcf) | Create the first VCF with the GWAS-to-VCF adapter. |
-| 3 | [Chromosome step 16](#chromosome-step-16-normalize-annotate-and-lift-over) | Normalize, annotate, and lift over with bcftools. |
-| 5 | [Post-merge step 1](#post-merge-step-1-merge-chromosome-vcfs) | Merge chromosome VCFs. |
-| 5 | [Post-merge step 2](#post-merge-step-2-compare-population-frequencies) | Compare population frequencies. |
-| 5 | [Post-merge step 3](#post-merge-step-3-combine-side-files-and-clean-up) | Combine side files and clean up. |
-| 5 | [Post-merge step 4](#post-merge-step-4-qc-assessment) | Assess the raw merged VCF. |
-| 5 | [Post-merge step 5](#post-merge-step-5-finish-the-dataset) | Validate promised outputs and finish the dataset. |
+| 2 | [Dataset step 8](#dataset-step-8--split-by-chromosome) | Split retained study rows and any shared user EAF/INFO table into per-chromosome work files. |
+| 3 | [Chromosome step 1](#chromosome-step-1--load-the-partition) | Load the chromosome partition. |
+| 3 | [Chromosome step 2](#chromosome-step-2--find-the-reference-files) | Re-resolve this chromosome's reference files. |
+| 3 | [Chromosome step 3](#chromosome-step-3--put-effects-on-the-beta-scale) | Put effects on the BETA scale. |
+| 3 | [Chromosome step 4](#chromosome-step-4--orient-alleles-and-obtain-eaf) | Orient alleles against the reference and settle EAF. |
+| 3 | [Chromosome step 5](#chromosome-step-5--calculate-sample-size) | Calculate sample size or effective sample size. |
+| 3 | [Chromosome step 6](#chromosome-step-6--recover-beta-or-se-from-z-when-needed) | Recover BETA or SE from Z where possible. |
+| 3 | [Chromosome step 7](#chromosome-step-7--harmonise-p-values) | Harmonise P values. |
+| 3 | [Chromosome step 8](#chromosome-step-8--derive-a-still-missing-se) | Derive a still-missing SE from BETA and P. |
+| 3 | [Chromosome step 9](#chromosome-step-9--produce-the-final-z-score) | Produce the final Z score. |
+| 3 | [Chromosome step 10](#chromosome-step-10--check-statistical-agreement) | Check that BETA, SE, Z, and P agree. |
+| 3 | [Chromosome step 11](#chromosome-step-11--obtain-info) | Obtain INFO. |
+| 3 | [Chromosome step 12](#chromosome-step-12--complete-variant-identifiers) | Complete variant identifiers. |
+| 3 | [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | Check required output fields and reconcile row counts. |
+| 3 | [Chromosome step 14](#chromosome-step-14--export-adapter-input) | Export the adapter input table. |
+| 3 | [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | Create the first VCF with the GWAS-to-VCF adapter. |
+| 3 | [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | Normalize, annotate, and lift over with bcftools. |
+| 5 | [Post-merge step 1](#post-merge-step-1--merge-chromosome-vcfs) | Merge chromosome VCFs. |
+| 5 | [Post-merge step 2](#post-merge-step-2--compare-population-frequencies) | Compare population frequencies. |
+| 5 | [Post-merge step 3](#post-merge-step-3--combine-side-files-and-clean-up) | Combine side files and clean up. |
+| 5 | [Post-merge step 4](#post-merge-step-4--qc-assessment) | Assess the raw merged VCF. |
+| 5 | [Post-merge step 5](#post-merge-step-5--finish-the-dataset) | Validate promised outputs and finish the dataset. |
 
 ## How your data is represented at each hand-off
 
@@ -231,16 +231,16 @@ row below is a real hand-off; the representation changes only where shown.
 
 | After | Your data is | Held as |
 |---|---|---|
-| [Stage 1](#stage-1-check-the-run-before-reading-the-large-file) | still untouched on disk | your original file |
-| [Dataset step 3](#dataset-step-3-read-and-clean-the-study) | one cleaned in-memory table with a stable source-row number | Polars table + raw snapshot for rejections |
-| [Dataset step 7](#dataset-step-7-determine-statistic-types) | the same table, plus study-wide decisions recorded once | table + resolved metadata |
-| [Dataset step 8](#dataset-step-8-split-by-chromosome) | retained study rows plus projected shared user EAF/INFO fields | per-chromosome partitions |
-| [Chromosome step 13](#chromosome-step-13-check-required-output-fields) | fully harmonised rows, allele-aligned and statistically complete | per-chromosome table |
-| [Chromosome step 14](#chromosome-step-14-export-adapter-input) | a TSV plus a JSON column mapping the adapter understands | adapter input |
-| [Chromosome step 15](#chromosome-step-15-create-the-first-vcf) | a first, unnormalized VCF in the study's own build | per-chromosome VCF |
-| [Chromosome step 16](#chromosome-step-16-normalize-annotate-and-lift-over) | a normalized, dbSNP- and AF-annotated VCF in both builds | per-chromosome VCF ×2 builds |
-| [Post-merge step 1](#post-merge-step-1-merge-chromosome-vcfs) | one whole-genome VCF per build | merged, bgzipped, indexed VCF |
-| [Post-merge step 5](#post-merge-step-5-finish-the-dataset) | a validated, QC-assessed deliverable | the file downstream modules consume |
+| [Stage 1](#stage-1--check-the-run-before-reading-the-large-file) | still untouched on disk | your original file |
+| [Dataset step 3](#dataset-step-3--read-and-clean-the-study) | one cleaned in-memory table with a stable source-row number | Polars table + raw snapshot for rejections |
+| [Dataset step 7](#dataset-step-7--determine-statistic-types) | the same table, plus study-wide decisions recorded once | table + resolved metadata |
+| [Dataset step 8](#dataset-step-8--split-by-chromosome) | retained study rows plus projected shared user EAF/INFO fields | per-chromosome partitions |
+| [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | fully harmonised rows, allele-aligned and statistically complete | per-chromosome table |
+| [Chromosome step 14](#chromosome-step-14--export-adapter-input) | a TSV plus a JSON column mapping the adapter understands | adapter input |
+| [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | a first, unnormalized VCF in the study's own build | per-chromosome VCF |
+| [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | a normalized, dbSNP- and AF-annotated VCF in both builds | per-chromosome VCF ×2 builds |
+| [Post-merge step 1](#post-merge-step-1--merge-chromosome-vcfs) | one whole-genome VCF per build | merged, bgzipped, indexed VCF |
+| [Post-merge step 5](#post-merge-step-5--finish-the-dataset) | a validated, QC-assessed deliverable | the file downstream modules consume |
 
 The rejected rows leave this chain at the step that rejected them and are
 written separately with their original values. They never rejoin the retained

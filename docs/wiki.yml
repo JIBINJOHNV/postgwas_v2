@@ -127,7 +127,7 @@ wiki:
       section: Analysis Modules
     - title: GCTA-COJO
       slug: GCTA-COJO
-      source: docs/modules/gcta_cojo/README.md
+      source: docs/wiki/modules/gcta-cojo.md
       section: Analysis Modules
     - title: MAGMAcovar
       slug: MAGMAcovar
@@ -143,11 +143,11 @@ wiki:
       section: Analysis Modules
     - title: K-POPS
       slug: K-POPS
-      source: docs/modules/kpops.md
+      source: docs/wiki/modules/kpops.md
       section: Analysis Modules
     - title: CALDERA
       slug: CALDERA
-      source: docs/modules/caldera.md
+      source: docs/wiki/modules/caldera.md
       section: Analysis Modules
     - title: FLAMES
       slug: FLAMES

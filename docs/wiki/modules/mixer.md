@@ -33,8 +33,15 @@ the study build and population, and each pattern must cover the configured
 chromosomes. In BIM, LD, annotation, and load-library patterns, `@` is the
 chromosome placeholder; in the fit-extract pattern it is the replicate
 placeholder. It is not a shell wildcard.
-For the exact `SNP CHR BP A1 A2 N Z` contract, sample-size semantics and resource
-compatibility, see the [MiXeR runtime and resource details](https://github.com/JIBINJOHNV/postgwas_v2/blob/main/docs/modules/mixer.md#scientific-input-contract).
+The formatter writes a gzipped, tab-separated table with columns
+`SNP CHR BP A1 A2 N Z`, where `A1` is the harmonised effect allele and `A2` is
+the other allele. For binary traits `N` is the effective sample size
+`4/(1/Ncase + 1/Ncontrol)`; for quantitative traits it is the total sample
+size. Allele frequency is not an input to the official `fit1`, `test1`,
+`split_sumstats`, or `plsa` interfaces. MiXeR does not perform liftover: every
+BIM, LD, SNP-annotation, and load-library resource must already match the
+study's genome build and population, and the officially distributed GSA-MiXeR
+reference data use GRCh37 coordinates.
 
 | Analysis | Required external references |
 |---|---|
@@ -226,23 +233,53 @@ after its exit status and outputs validate successfully.
 
 ## Outputs
 
-Univariate combined fit/test JSON are under `results/raw/univariate/`; raw
-replicate JSON/log files are under `results/raw/univariate/replicates/`;
-summaries are `results/<dataset>_mixer_summary.yaml/.tsv`; separate fit and test
-reports are written under `plots/` so AIC/BIC is interpreted from fit and
-QQ/power from test. GSA raw outputs are under `results/raw/gsa/`; summaries are
-`<dataset>_gsa_mixer_summary.yaml` and
-`<dataset>_gsa_mixer_top_results.tsv`. Logs are run-ID scoped. See the
-[detailed output structure and interpretation](https://github.com/JIBINJOHNV/postgwas_v2/blob/main/docs/modules/mixer.md#output-structure)
-for the native files and the distinction between the complete GSA enrichment
-table and the evidence-screened compact summary; the latter is not an FDR or
-p-value significance table.
+With canonical output settings, `--analysis all` writes:
+
+```text
+results/
+├── raw/
+│   ├── univariate/
+│   │   ├── <dataset>.fit.json
+│   │   ├── <dataset>.test.json
+│   │   └── replicates/
+│   │       ├── <dataset>.fit.rep1.json / .log
+│   │       └── <dataset>.test.rep1.json / .log   (one pair per replicate)
+│   └── gsa/
+│       ├── input/<dataset>.chr@.sumstats.gz
+│       ├── <dataset>.baseline.json / .log / .snps.csv / .weights
+│       └── <dataset>.full.json / .log / .go_test_enrich.csv
+├── <dataset>_mixer_summary.yaml / .tsv
+├── <dataset>_gsa_mixer_summary.yaml
+└── <dataset>_gsa_mixer_top_results.tsv
+plots/<dataset>.fit.csv and fit figures; <dataset>.test.csv and test figures
+logs/<run-id>/<dataset>_mixer.log
+run_metadata/resolved_config.yaml
+```
+
+The fixed suffixes following each upstream `--out PREFIX` are MiXeR protocol
+invariants; directories and prefixes remain configurable. Interpret
+architecture and AIC/BIC evidence from the `.fit` products and QQ/power
+diagnostics from the `.test` products. The complete native GSA enrichment
+table is preserved in `go_test_enrich.csv`; the compact
+`<dataset>_gsa_mixer_top_results.tsv` is restricted to the configured
+`top_results` count and screened by `evidence_aic_threshold` on
+`loglike_aic`—this is model-support screening, not an FDR or p-value
+significance table.
 
 ## QC and logs
 
 Review variants by chromosome, missing/unexpected chromosomes, optimization
 convergence, mixture-versus-infinitesimal AIC/BIC, finite QQ, uncertainty,
 model power, seed consistency, diagnostics, and GSA enrichment SE/evidence.
+
+PostGWAS also reconciles the input total against reference-compatible variants
+and every disjoint exclusion reported by the pinned native parser: unmatched
+IDs, strand ambiguity, allele mismatch, non-ACTG alleles, duplicates,
+incomplete rows, undefined Z/N, and non-digit chromosomes. The native parser
+prints an exclusion counter only when it is positive; PostGWAS treats an
+omitted counter as zero only when both the native input-line total and
+well-defined-variant summary are present in the log—an absent log does not
+establish zero exclusions.
 
 ## Interpretation
 

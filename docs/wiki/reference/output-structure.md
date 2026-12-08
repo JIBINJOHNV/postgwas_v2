@@ -67,12 +67,12 @@ The module guide names the required outputs for the selected analysis:
 | Fine-mapping | Per-locus status, PIPs, credible sets and engine diagnostics; successful loci do not imply every locus succeeded | [Fine-mapping outputs](../modules/fine-mapping.md#outputs) |
 | MAGMA | Gene/mapping results, native outputs, exclusions, and generated report | [MAGMA outputs](../modules/magma.md#outputs) |
 | GCTA gene | Method-specific association tables, native logs and the tested gene/segment/set universe | [GCTA gene outputs](../modules/gcta-gene.md#outputs) |
-| GCTA-COJO | Selected/model/conditioned SNPs and their conditional or joint statistics, labelled by mode | [COJO outputs](../../modules/gcta_cojo/README.md#outputs) |
+| GCTA-COJO | Selected/model/conditioned SNPs and their conditional or joint statistics, labelled by mode | [COJO outputs](../modules/gcta-cojo.md#outputs) |
 | MAGMAcovar | Property coefficients/tests, model conditions, tested family and gene overlap | [Gene-property outputs](../modules/magmacovar.md#outputs) |
 | Single-cell | Tool-labelled cell-type/cell-level results, gene matching and model-specific QC | [Single-cell outputs](../modules/single-cell.md#outputs) |
 | PoPS | Gene scores, model and gene-universe diagnostics; scores rank genes, not calibrated association p-values | [PoPS outputs](../modules/pops.md#outputs) |
-| K-POPS | Gene scores, kernel/training design and gene-universe compatibility | [K-POPS outputs](../../modules/kpops.md#outputs) |
-| CALDERA | Locus-relative probabilities and component evidence; inspect candidate genes and missing evidence | [CALDERA outputs](../../modules/caldera.md#outputs) |
+| K-POPS | Gene scores, kernel/training design and gene-universe compatibility | [K-POPS outputs](../modules/kpops.md#outputs) |
+| CALDERA | Locus-relative probabilities and component evidence; inspect candidate genes and missing evidence | [CALDERA outputs](../modules/caldera.md#outputs) |
 | FLAMES | Prioritised genes, component evidence, annotation coverage and model/run validation | [FLAMES outputs](../modules/flames.md#outputs) |
 | LDSC heritability | Observed/liability result logs, munged input, and canonical findings | [LDSC outputs](../modules/ldsc.md#outputs) |
 | MiXeR | Native fit/test results, YAML/TSV summaries, and enabled QQ/power diagnostics | [MiXeR outputs](../modules/mixer.md#outputs) |

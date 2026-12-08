@@ -100,7 +100,7 @@ BOXES = [
     dict(id="variantlocus", x=96.8, y=52, w=29.6, h=17, style=WHITE,
          title="Variant and locus\nanalysis",
          href=None, desc=[],
-         tools=[("GCTA-COJO", wiki("docs/modules/gcta_cojo/README.md#pipeline-mode")),
+         tools=[("GCTA-COJO", wiki("docs/wiki/modules/gcta-cojo.md#pipeline-mode")),
                 ("LD clumping", wiki("docs/wiki/modules/ld-clumping.md#pipeline-mode"))],
          tools_label=""),
     dict(id="celltype", x=128.4, y=52, w=29.6, h=17, style=WHITE,
@@ -139,7 +139,7 @@ BOXES = [
          href=wiki("docs/wiki/modules/pops.md"),
          desc=[],
          tools=[("PoPS", wiki("docs/wiki/modules/pops.md#pipeline-mode")),
-                ("K-POPS", wiki("docs/modules/kpops.md#pipeline-mode"))],
+                ("K-POPS", wiki("docs/wiki/modules/kpops.md#pipeline-mode"))],
          tools_label=""),
     dict(id="magmacovar", x=82, y=32, w=36, h=16, style=BLUE,
          title="MAGMAcovar",
@@ -159,7 +159,7 @@ BOXES = [
     # column, since that box now fills that space itself.
     dict(id="caldera_flames", x=42, y=20, w=116, h=10, style=WHITE,
          title="", href=None, desc=[], center=True, title_fontsize=13,
-         title_rich=[("CALDERA", wiki("docs/modules/caldera.md#pipeline-mode")),
+         title_rich=[("CALDERA", wiki("docs/wiki/modules/caldera.md#pipeline-mode")),
                      (" and ", None),
                      ("FLAMES", wiki("docs/wiki/modules/flames.md#pipeline-mode"))]),
 ]
