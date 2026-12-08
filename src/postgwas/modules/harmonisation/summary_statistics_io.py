@@ -39,7 +39,9 @@ from .shared.column_mapping import (
     column_mapping_groups,
 )
 from .shared.variant_columns import (
+    configured_exclusion_region,
     excluded_chromosome_labels,
+    exclusion_region_mask,
     mark_canonical_variant_columns,
     minimal_allele_representation_series,
     study_string_schema,
@@ -2000,6 +2002,26 @@ def read_summary_statistics(
 
         _emit(logger, "Removed %d invalid allele rows" % non_standard_allele_count)
 
+        removed_region = 0
+        if policies.get("chromosome.remove_mhc"):
+            region = configured_exclusion_region(policies)
+            interval = "In the input coordinates, chromosome %s:%d-%d (inclusive)" % region
+            df, removed_region = reject_rows(
+                df,
+                exclusion_region_mask(pl.col(chr_col), pl.col(pos_col), region),
+                step_label="02 fix_chr_pos_allele",
+                reason="region_excluded_by_user",
+                collector=rejects,
+                detail=interval,
+            )
+            _emit(logger, "Excluded %d rows (--remove-mhc). %s." % (removed_region, interval))
+            if removed_region and df.is_empty():
+                raise ValueError(
+                    "No variants remain after --remove-mhc. Change the exclusion interval "
+                    "with --mhc-chrom, --mhc-start and --mhc-end, or disable region exclusion."
+                )
+        field_completeness["excluded_region_rows"] = removed_region
+
         removed_indels = 0
         if policies.get("allele.remove_indels"):
             df, removed_indels = reject_rows(
@@ -2083,6 +2105,7 @@ def read_summary_statistics(
             "unsupported_chromosomes": int(removed_unsupported_chromosomes),
             "non_standard_alleles": int(non_standard_allele_count),
             "excluded_indel_rows": removed_indels,
+            "excluded_region_rows": removed_region,
             "duplicate_variants": int(removed_duplicates_count),
         }
         if rejects is not None:
@@ -2111,6 +2134,7 @@ def read_summary_statistics(
                     + stage_reject_counts.get("non_standard_allele", 0)
                 ),
                 "excluded_indel_rows": int(stage_reject_counts.get("indel_excluded_by_user", 0)),
+                "excluded_region_rows": int(stage_reject_counts.get("region_excluded_by_user", 0)),
                 "duplicate_variants": int(
                     stage_reject_counts.get("duplicate_variant", 0)
                     + stage_reject_counts.get("conflicting_duplicate", 0)

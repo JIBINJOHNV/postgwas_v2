@@ -291,3 +291,59 @@ def test_indels_only_failure_preserves_rejection_provenance(tmp_path):
         _read(tmp_path, text, overrides={"allele.remove_indels": True})
     rejected = pl.read_csv(tmp_path / "rejected/study_input.tsv.gz", separator="\t")
     assert rejected["reject_reason"].to_list() == ["indel_excluded_by_user"]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "excluded"),
+    [
+        ({}, []),
+        ({"chromosome.remove_mhc": True}, ["start", "end", "indel"]),
+        ({
+            "chromosome.remove_mhc": True, "chromosome.mhc_chromosome": "chr08",
+            "chromosome.mhc_start": 25000000, "chromosome.mhc_end": 25000000,
+        }, ["other"]),
+    ],
+)
+def test_region_filter_uses_validated_coordinates_and_includes_both_bounds(
+    tmp_path, overrides, excluded,
+):
+    text = (
+        "CHR\tPOS\tEA\tOA\tSNP\tBETA\tP\n"
+        "6\t24999999\tA\tG\tbefore\t0.1\t0.01\n"
+        "chr6\t25000000\tA\tG\tstart\t0.1\t0.01\n"
+        "06\t35000000\tA\tG\tend\t0.1\t0.01\n"
+        "6\t35000001\tA\tG\tafter\t0.1\t0.01\n"
+        "6\t25100000\tA\tAA\tindel\t0.1\t0.01\n"
+        "8\t25000000\tA\tG\tother\t0.1\t0.01\n"
+        "6\t25000001\tN\tG\tbad_allele\t0.1\t0.01\n"
+        "6\tbad\tA\tG\tbad_position\t0.1\t0.01\n"
+    )
+    result = _read(tmp_path, text, exclude=False, overrides=overrides)
+    retained, source = result[:2]
+    expected = [name for name in ("before", "start", "end", "after", "indel", "other") if name not in excluded]
+    assert retained["SNP"].to_list() == expected
+    assert result[-1]["excluded_region_rows"] == len(excluded)
+    audit = pl.read_csv(tmp_path / "rejected/study_input.tsv.gz", separator="\t")
+    reasons = dict(audit.select("SNP", "reject_reason").iter_rows())
+    assert reasons == {
+        "bad_position": "invalid_position",
+        "bad_allele": "non_standard_allele",
+        **dict.fromkeys(excluded, "region_excluded_by_user"),
+    }
+    assert source.height == retained.height + audit.height
+    if excluded:
+        assert all("inclusive" in detail for detail in audit.filter(
+            pl.col("reject_reason") == "region_excluded_by_user"
+        )["reject_detail"])
+
+
+def test_interval_excluding_every_row_fails_with_original_rejection_provenance(tmp_path):
+    text = "CHR\tPOS\tEA\tOA\tSNP\tBETA\tP\nchr6\t25000000\tA\tAT\tindel\t0.1\t0.01\n"
+    with pytest.raises(ValueError, match="No variants remain after --remove-mhc"):
+        _read(tmp_path, text, overrides={
+            "chromosome.remove_mhc": True,
+            "allele.remove_indels": True,
+        })
+    audit = pl.read_csv(tmp_path / "rejected/study_input.tsv.gz", separator="\t")
+    assert audit["reject_reason"].to_list() == ["region_excluded_by_user"]
+    assert audit["CHR"].to_list() == ["chr6"]

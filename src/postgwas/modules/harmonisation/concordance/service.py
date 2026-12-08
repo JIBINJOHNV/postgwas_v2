@@ -1474,6 +1474,12 @@ def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dic
                 values["input_unique_variants"], summary["input_unique_variants"],
             ), indent=10, label_width=width,
         ))
+    if excluded_region := summary.get("input_excluded_region_rows"):
+        lines.append(screen_field(
+            "loss", "Rows in the user-excluded region",
+            fraction_text(excluded_region, summary["input_rows"]),
+            indent=8, label_width=width,
+        ))
     if excluded_indels := summary.get("input_excluded_indel_rows"):
         lines.append(screen_field(
             "loss", "User-excluded indels",

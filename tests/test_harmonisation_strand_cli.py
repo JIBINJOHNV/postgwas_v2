@@ -420,7 +420,15 @@ def test_remove_indels_resolves_yaml_default_and_explicit_cli_override(tmp_path)
     assert remove_indels(["--run-config", str(config_file), "--remove-indels"]) is True
 
 
-def test_indel_exclusion_is_reported_separately_from_unmatched_variants():
+@pytest.mark.parametrize(
+    ("args", "kind"),
+    [
+        (["--remove-indels"], "indel"),
+        (["--remove-indels", "--remove-mhc", "--mhc-chrom", "chr1",
+          "--mhc-start", "102", "--mhc-end", "102"], "region"),
+    ],
+)
+def test_user_exclusion_is_reported_separately_from_unmatched_variants(args, kind):
     import math
     from types import SimpleNamespace
 
@@ -428,7 +436,7 @@ def test_indel_exclusion_is_reported_separately_from_unmatched_variants():
 
     from postgwas.modules.harmonisation.concordance.analysis import compare_input_to_vcf
 
-    config = cli.resolve_harmonisation_configuration(["--remove-indels"])
+    config = cli.resolve_harmonisation_configuration(args)
     harmonisation = config.modules.harmonisation
     row = SimpleNamespace(
         chromosome_column="CHR", position_column="BP", chromosome_position_column=None,
@@ -449,10 +457,10 @@ def test_indel_exclusion_is_reported_separately_from_unmatched_variants():
         eaf_is_maf=False, settings=harmonisation.concordance_validation,
         policies=load_policies(harmonisation.policies),
     )
-    assert result.summary["input_excluded_indel_rows"] == 1
+    assert result.summary[f"input_excluded_{kind}_rows"] == 1
     assert result.summary["input_only_variants"] == 0
     assert result.summary["matched_variants"] == 1
-    assert result.input_only["not_retained_reason"].to_list() == ["indel_excluded_by_user"]
+    assert result.input_only["not_retained_reason"].to_list() == [f"{kind}_excluded_by_user"]
 
 
 def test_palindromic_filter_cli_uses_yaml_defaults_and_separate_enable_flag(tmp_path):
@@ -580,3 +588,45 @@ def test_filtered_empty_chromosome_has_no_expected_adapter_output():
     assert _completed_adapter_row_expectations(dataset) == {"2": 5}
     dataset.update(completed=["1"], reconciliation={"rows_exported": 0})
     assert _completed_adapter_row_expectations(dataset) == {}
+
+
+def test_harmonisation_region_cli_uses_packaged_defaults_and_keeps_enable_separate(tmp_path):
+    parser = cli.get_harmonisation_parser(add_help=True)
+    scope = next(group for group in parser._action_groups if group.title == "Variant scope")
+    actions = {action.dest: action for action in scope._group_actions}
+    for name, value in (("remove_mhc", False), ("mhc_chrom", "6"), ("mhc_start", 25000000),
+                        ("mhc_end", 35000000)):
+        assert actions[name].default == argparse.SUPPRESS
+        assert cli.format_cli_default(value) in actions[name].help
+
+    def resolved(args):
+        config = cli.resolve_harmonisation_configuration(args).modules.harmonisation
+        policies = load_policies(config.policies)
+        return (
+            policies.get("chromosome.remove_mhc"), policies.get("chromosome.mhc_chromosome"),
+            policies.get("chromosome.mhc_start"), policies.get("chromosome.mhc_end"),
+        )
+
+    assert resolved([]) == (False, "6", 25000000, 35000000)
+    assert resolved(["--mhc-chrom", "chr8"]) == (False, "chr8", 25000000, 35000000)
+    config_path = tmp_path / "region.yaml"
+    config_path.write_text(
+        "policies:\n  chromosome:\n    remove_mhc: true\n    mhc_chromosome: X\n"
+        "    mhc_start: 100\n    mhc_end: 200\n"
+    )
+    assert resolved(["--run-config", str(config_path), "--mhc-end", "300"]) == (True, "X", 100, 300)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--mhc-start", "0"],
+        ["--mhc-start", "160", "--mhc-end", "159"],
+        ["--mhc-end", "3.5"],
+        ["--mhc-chrom", "not_a_chromosome"],
+    ],
+)
+def test_harmonisation_region_cli_rejects_invalid_intervals(args):
+    with pytest.raises(ConfigurationError, match=r"mhc[_-]"):
+        config = cli.resolve_harmonisation_configuration(["--remove-mhc", *args]).modules.harmonisation
+        load_policies(config.policies)

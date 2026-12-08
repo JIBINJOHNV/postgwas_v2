@@ -442,6 +442,9 @@ def harmonisation_qc_takeaway_lines(
             ("loss", "Rows excluded by chromosome selection", format_metric_count(
                 pre_vcf.get("total_variant_removed_excluded_chromosomes"),
             )),
+            ("loss", "Rows in the user-excluded region", format_metric_count(
+                pre_vcf.get("total_variant_removed_excluded_region"),
+            )),
             ("loss", "Rows excluded by indel filter", format_metric_count(
                 pre_vcf.get("total_variant_removed_excluded_indels"),
             )),

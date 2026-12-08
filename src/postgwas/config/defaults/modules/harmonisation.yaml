@@ -838,7 +838,7 @@ export_layout:
   policy_summaries:
     input: 'Read and partition the study. Delimiter and missing-token choices affect how original values are interpreted.'
     columns: 'Validate mandatory input fields; missing requirements stop processing before analysis.'
-    chromosome: 'Normalize labels and apply explicit X exclusion before scientific QC, then reject chromosomes outside the configured scope.'
+    chromosome: 'Normalize chromosome labels and apply configured chromosome and interval exclusions.'
     position: 'Validate coordinates and reject invalid positions before reference matching.'
     allele: 'Validate alleles and optionally exclude indels or palindromic SNPs.'
     duplicates: 'Select one consistent duplicate or apply the conflict action; record every removed row. Recheck after allele orientation.'
@@ -912,6 +912,10 @@ common:
   - sample_size.max_missing_fraction
   - chromosome.drop_mt
   - chromosome.exclude_x
+  - chromosome.remove_mhc
+  - chromosome.mhc_chromosome
+  - chromosome.mhc_start
+  - chromosome.mhc_end
   - allele.remove_indels
   - allele.remove_palindromic
   - allele.palindromic_maf_min
@@ -1182,6 +1186,10 @@ group_order:
     stage: dataset 03; reference readers throughout — chromosome naming and filtering
     keys:
       - exclude_x
+      - remove_mhc
+      - mhc_chromosome
+      - mhc_start
+      - mhc_end
       - drop_mt
       - allowed_after_split
       - strip_chr_prefix
@@ -1755,6 +1763,58 @@ policies:
   # dataset 03 / reference readers   chromosome naming and filtering
   # =================================================================
   chromosome:
+    remove_mhc:
+      default: false
+      help: |-
+        What it does: Excludes variants in the configured interval on the input genome build.
+        When it applies: Dataset step 03, after coordinate and allele validation.
+        Values: false disables the filter. true excludes positions inside the inclusive interval.
+        Example: --remove-mhc applies the default interval or the supplied chromosome and bounds.
+      origin: summary_statistics_io.py:read_summary_statistics
+      recommendation: null
+      type: bool
+      validator:
+        kind: flag
+    mhc_chromosome:
+      default: '6'
+      help: |-
+        What it does: Selects the chromosome for the region excluded by --remove-mhc.
+        Values: A configured chromosome label. The study chromosome normalization rules apply.
+        Example: --mhc-chrom chr8 targets chromosome 8.
+      origin: shared/variant_columns.py:configured_exclusion_region
+      recommendation: null
+      type: str
+      validator:
+        kind: text
+        allow_none: false
+    mhc_start:
+      default: 25000000
+      help: |-
+        What it does: Sets the inclusive start of the interval for --remove-mhc.
+        Values: A positive, one-based position in the input genome build.
+      origin: summary_statistics_io.py:read_summary_statistics
+      recommendation: null
+      type: int
+      validator:
+        kind: num
+        number_kind: int
+        integer: true
+        minimum: 1
+        maximum: 9223372036854775807
+    mhc_end:
+      default: 35000000
+      help: |-
+        What it does: Sets the inclusive end of the interval for --remove-mhc.
+        Values: A positive, one-based position in the input genome build.
+      origin: summary_statistics_io.py:read_summary_statistics
+      recommendation: null
+      type: int
+      validator:
+        kind: num
+        number_kind: int
+        integer: true
+        minimum: 1
+        maximum: 9223372036854775807
     exclude_x:
       default: false
       help: |-

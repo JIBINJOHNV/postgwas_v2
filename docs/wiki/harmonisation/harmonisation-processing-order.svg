@@ -68,7 +68,7 @@
     <tspan x="225">Steps 1–4: check input,</tspan>
     <tspan x="225" dy="27">read, and clean rows</tspan>
   </text>
-  <text class="node-detail" x="225" y="589" text-anchor="middle">Optional indel removal</text>
+  <text class="node-detail" x="225" y="589" text-anchor="middle">Optional region and indel filters</text>
   <text class="node-detail" x="225" y="609" text-anchor="middle">Then apply the X guard</text>
 
   <rect class="node" x="410" y="500" width="260" height="120" rx="16"/>

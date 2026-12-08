@@ -399,6 +399,15 @@ lengths in Dataset Step 03. The default is `false`. The dataset report and
 rejection table record the exclusions. Both output builds use the filtered
 input.
 
+### Region exclusion
+
+Set `modules.harmonisation.policies.chromosome.remove_mhc: true` to enable
+region exclusion. Configure `mhc_chromosome`, `mhc_start`, and `mhc_end`
+under the same policy group to override chromosome 6 and the inclusive
+25,000,000–35,000,000 interval. Coordinates refer to the study's input genome
+build. The filter runs after allele validation in Dataset Step 03 and before
+build inference, strand consensus, and chromosome splitting.
+
 ### Palindromic SNP exclusion
 
 Set `modules.harmonisation.policies.allele.remove_palindromic: true` or use

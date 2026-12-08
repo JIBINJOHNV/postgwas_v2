@@ -83,6 +83,8 @@ _REASONS = {
     "chromosome_excluded_by_user":
         "The chromosome was explicitly excluded from analysis by the resolved "
         "chromosome.exclude_x policy (--exclude-chr-x).",
+    "region_excluded_by_user":
+        "The validated study position falls within the configured exclusion interval.",
     "indel_excluded_by_user":
         "The effect and other alleles have different lengths and the resolved "
         "allele.remove_indels policy (--remove-indels) excludes indels.",

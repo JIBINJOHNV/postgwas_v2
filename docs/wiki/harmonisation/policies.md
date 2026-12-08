@@ -486,11 +486,15 @@ documentation rather than generated policy descriptions.
 </details>
 
 <details>
-<summary><code>chromosome</code> — dataset 03; reference readers throughout — chromosome naming and filtering (7 settings)</summary>
+<summary><code>chromosome</code> — dataset 03; reference readers throughout — chromosome naming and filtering (11 settings)</summary>
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
 | `chromosome.exclude_x` | `false` | `true` or `false` | Explicitly excludes rows whose resolved chromosome label is X. Applies: dataset step 03, after immutable source-row IDs exist and chromosome identity can be extracted and normalized, before missing-value or scientific QC. The same scope is used by reference preflight, staging, workers and optional validation. |
+| `chromosome.remove_mhc` | `false` | `true` or `false` | Excludes variants in the configured interval on the input genome build. Applies: Dataset step 03, after coordinate and allele validation. |
+| `chromosome.mhc_chromosome` | `6` | Text satisfying text | Selects the chromosome for the region excluded by --remove-mhc. |
+| `chromosome.mhc_start` | `25000000` | Integer ≥ `1` and ≤ `9223372036854775807` | Sets the inclusive start of the interval for --remove-mhc. |
+| `chromosome.mhc_end` | `35000000` | Integer ≥ `1` and ≤ `9223372036854775807` | Sets the inclusive end of the interval for --remove-mhc. |
 | `chromosome.drop_mt` | `true` | `true` or `false` | Whether mitochondrial variants are thrown away. Applies: chromosome step 02 and the same coordinate step inside dataset step 03, after chromosome.rename_map has run, on whatever then carries the label MT. |
 | `chromosome.allowed_after_split` | `[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, X]` | Unique chromosome list selected from `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `10`, `11`, `12`, `13`, `14`, `15`, `16`, `17`, `18`, `19`, `20`, `21`, `22`, `X`, `Y`, `XY`, `MT` | The chromosome labels that survive the coordinate step; every other non-empty label is removed with the separate unsupported_chromosome rejection reason. Applies: chromosome step 02, and the same coordinate step run inside dataset step 03. It is consulted after chromosome.rename_map has renamed labels, and chromosome.drop_mt can remove MT and chromosome.exclude_x can remove X from this list; neither switch adds an unlisted chromosome. Registry recommendation: `same as chromosome.allowed`. |
 | `chromosome.strip_chr_prefix` | `true` | `true` or `false` | Whether a leading 'chr' is taken off the chromosome label before anything is compared. Applies: Every study, genome-build, strand, external EAF, external INFO, concordance-reference and extracted-VCF chromosome key before matching. |

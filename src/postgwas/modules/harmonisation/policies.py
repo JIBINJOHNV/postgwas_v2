@@ -29,8 +29,8 @@ Public API
     Policies.describe([...])              values plus config-export explanations
     Policies.resolved_dict()              flat dict for the run manifest
 
-This module imports nothing from postgwas.* and nothing outside the standard
-library, so it is importable and testable on its own.
+The registry uses the standard library. Enabled region exclusion also uses
+the shared chromosome normalizer to validate the configured chromosome label.
 
 Python 3.8 compatible.
 """
@@ -1298,6 +1298,21 @@ def _cross_check(values):
                     % (high_key, format_value(high), what),
                 )
             )
+
+    if values["chromosome.mhc_start"] > values["chromosome.mhc_end"]:
+        problems.append(PolicyProblem(
+            "chromosome.mhc_start", values["chromosome.mhc_start"],
+            "must be at most chromosome.mhc_end (%s)" % values["chromosome.mhc_end"],
+        ))
+    if values["chromosome.remove_mhc"]:
+        from .shared.variant_columns import configured_exclusion_region
+
+        region_chromosome, _, _ = configured_exclusion_region(values)
+        if region_chromosome not in values["chromosome.allowed"]:
+            problems.append(PolicyProblem(
+                "chromosome.mhc_chromosome", values["chromosome.mhc_chromosome"],
+                "must resolve to a supported chromosome in chromosome.allowed",
+            ))
 
     pair("pvalue.clip_low", "pvalue.clip_high", "p-value")
     pair("pvalue.significance_genome_wide", "pvalue.significance_suggestive", "significance")

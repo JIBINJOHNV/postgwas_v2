@@ -544,6 +544,7 @@ def dataset_steps(manifest: Mapping[str, Any]) -> list[dict]:
     input_counts = {key: pre_vcf[key] for key in (
         "total_variant_infile", "total_variant_read", "total_variant_removed_missing_values",
         "total_variant_removed_excluded_chromosomes", "total_variant_removed_excluded_indels",
+        "total_variant_removed_excluded_region",
         "total_variant_removed_null_coords", "total_variant_removed_unsupported_chromosomes",
         "total_variant_removed_non_standard_alleles", "total_variant_removed_duplicates",
         "total_variant_remaining_for_harmonisation", "total_variant_ready_snps",
@@ -577,6 +578,7 @@ def dataset_steps(manifest: Mapping[str, Any]) -> list[dict]:
         ("total_variant_infile", "Input variants"), ("total_variant_read", "Variants read"),
         ("total_variant_removed_excluded_chromosomes", "User-excluded chromosomes"),
         ("total_variant_removed_excluded_indels", "User-excluded indels"),
+        ("total_variant_removed_excluded_region", "Rows in the user-excluded region"),
         ("total_variant_remaining_for_harmonisation", "Ready for chromosome analysis"),
     ) if key in input_counts})
     return cards

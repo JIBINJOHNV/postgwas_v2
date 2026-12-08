@@ -344,6 +344,11 @@ raw values for rejection provenance. It then, in order:
   complete column to remain text;
 - rejects missing or non-standard alleles after their canonical uppercase
   representation has been established;
+- when `--remove-mhc` is enabled, excludes validated rows whose input-build
+  chromosome and position fall in the configured inclusive interval. The
+  default is chromosome 6 positions 25,000,000 to 35,000,000. The chromosome
+  and both bounds can be overridden. The audit records these rows as
+  `region_excluded_by_user`. Study-wide decisions use the rows that remain;
 - when `--remove-indels` is enabled, excludes rows whose validated effect
   and other alleles differ in length. Exclusions are recorded as
   `indel_excluded_by_user` before duplicate checks and apply to both VCF builds;
@@ -378,7 +383,7 @@ them.
 
 The input ledger is fail-closed and disjoint: variants read must equal rows
 removed by explicit chromosome exclusion, read-stage mandatory values,
-invalid coordinates, unsupported chromosomes, unusable alleles, user-excluded indels, and
+invalid coordinates, unsupported chromosomes, unusable alleles, user-excluded regions and indels, and
 duplicates, plus rows ready for
 harmonisation. PostGWAS stops if those counts do not reconcile. Coordinate
 and chromosome-scope validation runs once; it is not repeated after numeric
@@ -1319,6 +1324,7 @@ batch checkpoint. Valid outputs from completed datasets remain available.
 | Retained unchanged | The row was already usable and correctly oriented. | Chromosome log and final VCF. |
 | Retained after correction | OR conversion, a validated allele swap (including its required `1-EAF` update for a supported two-allele contrast — at a multiallelic site the complement is the combined frequency of every other allele), or statistic derivation was applied and counted. A suspected non-effect-frequency column is never corrected automatically. | Chromosome log and final VCF. |
 | User-excluded chromosome | `--exclude-chr-x` or YAML `chromosome.exclude_x: true` excluded canonical X before scientific QC. Original values remain traceable. | Dataset rejected-variant file, `chromosome_excluded_by_user` reason, exclusion counts. |
+| User-excluded region | `--remove-mhc` excluded a validated position inside the configured input-build interval in Dataset Step 03. | Dataset rejected-variant file, `region_excluded_by_user` reason, interval and exclusion counts. |
 | Rejected during harmonisation | An explicit policy removed the row. Original input values and the reason are preserved. | Dataset rejected-variant file and reason report. |
 | Unprocessed after chromosome failure | No variant-level rule rejected the row, but its chromosome did not complete. This outcome is permitted only for an explicitly allowed partial dataset. | Dataset manifest reconciliation ledger and run summary. |
 | Adapter accounting failure | One or more exported rows were not emitted; the chromosome fails instead of silently continuing. | Adapter transcript and chromosome log. |

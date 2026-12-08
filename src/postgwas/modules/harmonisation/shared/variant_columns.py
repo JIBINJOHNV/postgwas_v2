@@ -82,6 +82,22 @@ def canonical_chromosome_expression(
     return value
 
 
+def configured_exclusion_region(policies) -> tuple[str, int, int]:
+    """Resolve a source-build interval using the study's chromosome aliases."""
+    chromosome = pl.select(canonical_chromosome_expression(
+        pl.lit(policies.get("chromosome.mhc_chromosome")), policies,
+    )).item()
+    return chromosome, policies.get("chromosome.mhc_start"), policies.get("chromosome.mhc_end")
+
+
+def exclusion_region_mask(
+    chromosome: pl.Expr, position: pl.Expr, region: tuple[str, int, int],
+) -> pl.Expr:
+    """Match canonical study coordinates to a one-based inclusive interval."""
+    label, start, end = region
+    return ((chromosome == label) & position.is_between(start, end)).fill_null(False)
+
+
 def canonical_allele_expression(expression: pl.Expr) -> pl.Expr:
     """Return the canonical uppercase DNA-sequence representation."""
     return (
@@ -688,6 +704,8 @@ __all__ = [
     "allowed_coordinate_chromosomes",
     "canonical_allele_expression",
     "canonical_chromosome_expression",
+    "configured_exclusion_region",
+    "exclusion_region_mask",
     "canonical_position_expression",
     "canonicalize_variant_frame",
     "canonical_variant_schema",

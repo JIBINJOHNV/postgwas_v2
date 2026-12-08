@@ -104,6 +104,7 @@ _RUN_SUMMARY_FIELDS = (
     "input_ready_indels_or_other_variants",
     "excluded_chromosome_variants",
     "excluded_indel_variants",
+    "excluded_region_variants",
     "excluded_palindromic_variants",
     "parsed_variants",
     # Dataset step 5: genome-build inference.
@@ -245,6 +246,10 @@ CLI_OVERRIDE_PATHS = {
     "fixed_info": "modules.harmonisation.fixed_info.value",
     "exclude_chr_x": "modules.harmonisation.policies.chromosome.exclude_x",
     "remove_indels": "modules.harmonisation.policies.allele.remove_indels",
+    "remove_mhc": "modules.harmonisation.policies.chromosome.remove_mhc",
+    "mhc_chrom": "modules.harmonisation.policies.chromosome.mhc_chromosome",
+    "mhc_start": "modules.harmonisation.policies.chromosome.mhc_start",
+    "mhc_end": "modules.harmonisation.policies.chromosome.mhc_end",
     "remove_palindromic": "modules.harmonisation.policies.allele.remove_palindromic",
     "palindromic_maf_min": "modules.harmonisation.policies.allele.palindromic_maf_min",
     "zero_p_action": "modules.harmonisation.policies.pvalue.zero_action",
@@ -631,6 +636,25 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("allele.palindromic_maf_min"),
         ),
     )
+    scope.add_argument(
+        "--remove-mhc",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Exclude variants in the configured interval after coordinate and allele validation. "
+            "The interval uses input-build coordinates and can target any supported chromosome",
+            policy_defaults.get("chromosome.remove_mhc"),
+        ),
+    )
+    for option, key, kind, metavar, description in (
+        ("--mhc-chrom", "mhc_chromosome", str, "CHROM", "Set the chromosome for --remove-mhc"),
+        ("--mhc-start", "mhc_start", int, "POSITION", "Set the one-based inclusive start for --remove-mhc"),
+        ("--mhc-end", "mhc_end", int, "POSITION", "Set the one-based inclusive end for --remove-mhc"),
+    ):
+        scope.add_argument(
+            option, type=kind, metavar=metavar, default=argparse.SUPPRESS,
+            help=help_with_default(description, policy_defaults.get(f"chromosome.{key}")),
+        )
     add_compute_arguments(parser, group_title="Run controls")
     frequency = parser.add_argument_group("Allele-frequency reference panels")
     for role, reference, file_type, description in (
@@ -1350,6 +1374,7 @@ def _run_summary_record(
             "total_variant_removed_excluded_chromosomes"
         ),
         "excluded_indel_variants": pre_vcf.get("total_variant_removed_excluded_indels"),
+        "excluded_region_variants": pre_vcf.get("total_variant_removed_excluded_region"),
         "excluded_palindromic_variants": pre_vcf.get("total_variant_removed_palindromic_by_user"),
         "parsed_variants": reconciliation.get("rows_read"),
         "rejected_variants": reconciliation.get("rejected"),
@@ -2724,6 +2749,19 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                     "--output-directory results",
                     "--remove-palindromic",
                     "--palindromic-maf-min 0.42",
+                ),
+            ),
+            (
+                "Exclude a custom interval before chromosome processing:",
+                "postgwas harmonisation",
+                (
+                    "--sample-sheet studies.csv",
+                    "--resource-directory resources",
+                    "--output-directory results",
+                    "--remove-mhc",
+                    "--mhc-chrom 8",
+                    "--mhc-start 7000000",
+                    "--mhc-end 12000000",
                 ),
             ),
             (

@@ -270,6 +270,7 @@ def _input_section(record: Mapping[str, Any], manifest: Mapping[str, Any]) -> st
         ("Unsupported chromosomes", values.get("total_variant_removed_unsupported_chromosomes")),
         ("Non-standard alleles", values.get("total_variant_removed_non_standard_alleles")),
         ("User-excluded indels", values.get("total_variant_removed_excluded_indels", record.get("excluded_indel_variants"))),
+        ("Rows in the user-excluded region", values.get("total_variant_removed_excluded_region", record.get("excluded_region_variants"))),
         ("Duplicate variants", values.get("total_variant_removed_duplicates")),
         ("Ready for harmonisation", values.get("total_variant_remaining_for_harmonisation", record.get("input_ready_variants"))),
         ("Ready SNPs", values.get("total_variant_ready_snps", record.get("input_ready_snps"))),
@@ -887,6 +888,7 @@ def _overview_inputs(record: Mapping, manifest: Mapping) -> list[tuple[str, str,
         ("Unsupported chromosomes — removed", "total_variant_removed_unsupported_chromosomes"),
         ("Non-standard alleles — removed", "total_variant_removed_non_standard_alleles"),
         ("User-excluded indels", "total_variant_removed_excluded_indels"),
+        ("Rows in the user-excluded region", "total_variant_removed_excluded_region"),
         ("Duplicate variants — removed", "total_variant_removed_duplicates"),
     ))
     rows.extend([
@@ -1550,6 +1552,7 @@ def _run_primary_sections(records, manifests, *, supplements=None):
         ("Removed · excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
         ("Removed · non-standard alleles", "total_variant_removed_non_standard_alleles"),
         ("Removed · user-excluded indels", "total_variant_removed_excluded_indels"),
+        ("Removed · user-excluded region", "total_variant_removed_excluded_region"),
         ("Removed · user-excluded palindromic SNPs", "total_variant_removed_palindromic_by_user"),
     ))
     setup.extend((label, manifest_value("config", key)) for label, key in (

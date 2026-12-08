@@ -26,7 +26,9 @@ from ..shared.variant_columns import (
     canonical_chromosome_expression,
     canonical_position_expression,
     combined_coordinate_expressions,
+    configured_exclusion_region,
     excluded_chromosome_labels,
+    exclusion_region_mask,
     minimal_allele_representation_series,
     palindromic_snp_expression,
     reverse_complement_expression,
@@ -1649,6 +1651,13 @@ def compare_input_partition(
         pl.lit("invalid_coordinate_or_allele").alias("not_retained_reason")
     )
     input_valid = input_table.filter(pl.col("valid_input_variant"))
+    excluded_region = input_valid.clear()
+    if policies.get("chromosome.remove_mhc"):
+        region_mask = exclusion_region_mask(
+            pl.col("input_chrom"), pl.col("input_pos"), configured_exclusion_region(policies),
+        )
+        excluded_region = input_valid.filter(region_mask)
+        input_valid = input_valid.filter(~region_mask)
     excluded_indels = input_valid.clear()
     if policies.get("allele.remove_indels"):
         excluded_indels = input_valid.filter(pl.col("input_is_indel"))
@@ -1900,6 +1909,9 @@ def compare_input_partition(
     input_only = pl.concat(
         [
             input_invalid,
+            excluded_region.with_columns(
+                pl.lit("region_excluded_by_user").alias("not_retained_reason")
+            ),
             excluded_indels.with_columns(
                 pl.lit("indel_excluded_by_user").alias("not_retained_reason")
             ),
@@ -1974,6 +1986,7 @@ def compare_input_partition(
         "input_duplicate_rows": duplicate_input.height,
         "input_invalid_rows": input_invalid.height,
         "input_excluded_indel_rows": excluded_indels.height,
+        "input_excluded_region_rows": excluded_region.height,
         "vcf_records": vcf_table.height,
         "vcf_unique_variants": vcf_unique.height,
         "vcf_duplicate_records": vcf_duplicates.height,
@@ -2103,6 +2116,7 @@ def combine_concordance_partitions(
         "input_duplicate_rows",
         "input_invalid_rows",
         "input_excluded_indel_rows",
+        "input_excluded_region_rows",
         "vcf_records",
         "vcf_unique_variants",
         "vcf_duplicate_records",

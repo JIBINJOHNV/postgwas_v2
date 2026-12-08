@@ -20,6 +20,7 @@ harmonisation results.
   - [Tune zero-P recovery and raw-P output](#tune-zero-p-recovery-and-raw-p-output)
   - [Exclude chromosome X from a run](#exclude-chromosome-x-from-a-run)
   - [Exclude indels from a run](#exclude-indels-from-a-run)
+  - [Exclude a genomic region](#exclude-a-genomic-region)
   - [Exclude palindromic SNPs from a run](#exclude-palindromic-snps-from-a-run)
   - [Overwrite previous results and run unattended](#overwrite-previous-results-and-run-unattended)
   - [Assign a fixed INFO value when none is available](#assign-a-fixed-info-value-when-none-is-available)
@@ -262,6 +263,28 @@ postgwas harmonisation \
   --remove-indels
 ```
 
+### Exclude a genomic region
+
+Use `--remove-mhc` to exclude chromosome 6 positions 25,000,000 through
+35,000,000 by default. The position bounds are one-based and inclusive in
+the study's input genome build. Region exclusion is off by default. To
+exclude a different region, provide its chromosome and bounds.
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --remove-mhc \
+  --mhc-chrom 8 \
+  --mhc-start 7000000 \
+  --mhc-end 12000000
+```
+
+The filter runs in Dataset Step 03 after coordinate and allele validation.
+The rejection report records the excluded rows and interval. Removed rows
+are absent from both output builds.
+
 ### Exclude palindromic SNPs from a run
 
 Use `--remove-palindromic` to exclude palindromic SNPs at or above a minimum
@@ -461,6 +484,10 @@ for what the file can hold.
 | --- | --- |
 | `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
 | `--remove-indels` | Excludes rows with unequal allele lengths in Dataset Step 03. Default is off. |
+| `--remove-mhc` | Enables interval exclusion in Dataset Step 03. Default is off. |
+| `--mhc-chrom CHROM` | Sets the chromosome for interval exclusion. Default is `6`. |
+| `--mhc-start POSITION` | Sets the one-based inclusive start in the input build. Default is `25000000`. |
+| `--mhc-end POSITION` | Sets the one-based inclusive end in the input build. Default is `35000000`. |
 | `--remove-palindromic` | Enables palindromic SNP removal after EAF assignment and checks in Chromosome Step 04. Default is off. |
 | `--palindromic-maf-min FLOAT` | Sets the inclusive minimum MAF for `--remove-palindromic`. Default is `0.40`. Valid values range from `0` to `0.50`. Use `0` to remove all remaining palindromic SNPs. |
 

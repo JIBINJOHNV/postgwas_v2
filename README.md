@@ -123,7 +123,10 @@ Harmonisation runs in two blocks for each study:
 
 1. **Study-wide decisions.** Check and clean the input, resolve the genome
    build, strand evidence, statistic scales and frequency source, then prepare
-   one file per chromosome.
+   one file per chromosome. In Dataset Step 03, `--remove-mhc` can exclude
+   chromosome 6 at 25–35 Mb in the input genome build. Use `--mhc-chrom`,
+   `--mhc-start`, and `--mhc-end` to select a different interval.
+   [Region exclusion](docs/wiki/harmonisation/run-harmonisation.md#exclude-a-genomic-region)
 2. **Chromosome-wise analysis.** Run the same 16 steps on each chromosome.
    Step 04 assigns the working effect-allele frequency. Use
    `--remove-palindromic` to exclude palindromic SNPs with a minor allele
