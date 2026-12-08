@@ -164,7 +164,7 @@ def test_harmonisation_wiki_preserves_the_runtime_processing_order():
         "#### Chromosome step 12 — Complete variant identifiers",
         "#### Chromosome step 13 — Check required output fields",
         "#### Chromosome step 14 — Export adapter input",
-        "#### Chromosome step 15 — Create the first VCF",
+        "#### Chromosome step 15 — GWAS-to-VCF conversion",
         "#### Chromosome step 16 — Normalize, annotate, and lift over",
     ]
     post_merge_steps = [
@@ -178,6 +178,13 @@ def test_harmonisation_wiki_preserves_the_runtime_processing_order():
     for sequence in (dataset_steps, chromosome_steps, post_merge_steps):
         positions = [text.index(heading) for heading in sequence]
         assert positions == sorted(positions)
+    assert text.index(dataset_steps[3]) < text.index(
+        "#### Chromosome-X reconstruction guard"
+    ) < text.index(dataset_steps[4])
+    assert text.index(dataset_steps[6]) < text.index(
+        "#### Exact resource preflight"
+    ) < text.index(dataset_steps[7])
+    assert "During a harmonisation run, concordance findings are report-only." in text
 
 
 def test_harmonisation_cross_page_step_and_info_contracts_match_runtime():
@@ -562,8 +569,22 @@ def test_harmonisation_wiki_visualises_execution_scope_and_variant_outcomes():
     assert "Repeated for every chromosome" in labels
     assert "Swapped or complement-swapped" in labels
     assert "Ambiguous or unmatched" in labels
+    assert "Retain eligible rows by default" in labels
+    assert "Step 15: GWAS-to-VCF conversion" in labels
+    assert "Check source FASTA and record counts" in labels
+    assert "(docs/wiki/harmonisation/processing-order.md#chromosome-step-15--gwas-to-vcf-conversion)" in (
+        ROOT_README.read_text(encoding="utf-8")
+    )
+    for step in (14, 15, 16):
+        assert root.find(f".//svg:rect[@id='chromosome-step-{step}']", namespace) is not None
     assert "Retry failed chromosome only" in labels
+    assert "Default: stop before merging" in labels
+    assert "Finalize run summary after selected studies" in labels
     assert "Optional input-to-VCF validation" in labels
+    retains = root.find(".//svg:path[@id='retain-unresolved-to-checks']", namespace)
+    partial = root.find(".//svg:path[@id='partial-merge-only']", namespace)
+    assert retains is not None
+    assert partial is not None
 
 
 def test_published_wiki_uses_supported_command_names_and_config_actions():

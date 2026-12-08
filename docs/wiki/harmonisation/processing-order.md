@@ -3,59 +3,15 @@
 PostGWAS takes a study's raw GWAS summary-statistics table and produces
 allele-aligned, build-resolved GWAS-VCFs with QC and rejection evidence.
 
-First, PostGWAS checks the configured expected reference inventory: by default,
-GRCh37 and GRCh38, chromosomes 1–22. This structural check does not infer the study
-build or read study variants, even with `build.mode: auto`. Missing or invalid
-shared resources stop the command after independent sheet declarations are checked.
-With `--exclude-chr-x` (YAML `chromosome.exclude_x: true`), X-specific resources
-are excluded from this inventory even when it explicitly lists X. Shared files
-needed for retained chromosomes remain required.
-
-After initial configuration and sample-sheet validation, PostGWAS prepares and
-completes each selected dataset before reading the next. A dataset-specific
-failure is recorded and later datasets continue. Shared setup failures,
-mandatory reporting failures and user interruption stop the batch. The current
-dataset's prepared partitions and decisions are reused without parsing its raw
-summary-statistics file again. Scientific checks and thresholds within each
-dataset keep their existing order.
-After all independent datasets have been attempted, any failed or partial
-dataset makes the command exit nonzero and prevents a completed batch
-checkpoint. Successful dataset outputs remain available.
-
-After startup validation, PostGWAS fingerprints configured shared references
-and their indexes. It fingerprints each study's inputs when that study starts.
-Changes to filesystem metadata trigger a fresh checksum. Identical contents
-can still be checkpointed. Changed contents, a missing input or an unstable
-read prevent a completed checkpoint. The terminal reports the dataset outcome
-separately from command completion, which also requires checkpoint finalization.
-
-Dataset preparation and analysis share one parent process. Failure accounting
-retains dataset IDs rather than exception objects, whose tracebacks can keep
-study dataframes alive ([Python exception semantics](https://docs.python.org/3.10/reference/compound_stmts.html#the-try-statement)).
-Only the current dataset's preparation is retained. Unreachable objects are
-collected between datasets and retries, and after the final dataset;
-error details remain in the existing
-logs and reports. This does not guarantee that the process returns all allocated
-RAM to the operating system. The memory-budget guard remains enforced and, on
-failure, reports the configured budget, measured parent RSS, reserved headroom
-and remaining worker budget in GiB. Scientific policies and outputs are unchanged.
-
-This page is the step-by-step walkthrough of that process. It follows the real
-runtime order: the same stage and step names appear in the log files, so you can
-read a log alongside this page and know exactly where a run is. Nothing here is
-a simplification of a different order.
-
-Read it in three passes if you are new to the command:
-
-1. **What goes in and what comes out** — the boundary of the whole operation.
-2. **The complete sequence at a glance** — every numbered step in order, one line
-   each.
-3. **The stages in detail** — what each step actually does, and why.
+Each study is prepared and processed before the next study starts. The guide
+lists the **8 study steps**, **16 chromosome steps**, and **5 post-merge
+steps** in execution order. It also shows the decisions that can stop a
+chromosome, stop a study, or allow a row to continue.
 
 ## On this page
 
-- [What goes in and what comes out](#what-goes-in-and-what-comes-out)
 - [Key terms](#key-terms)
+- [What goes in and what comes out](#what-goes-in-and-what-comes-out)
 - [The complete sequence at a glance](#the-complete-sequence-at-a-glance)
 - [How your data is represented at each hand-off](#how-your-data-is-represented-at-each-hand-off)
 - [Visual workflow](#visual-workflow)
@@ -66,9 +22,11 @@ Read it in three passes if you are new to the command:
   - [Dataset step 2 — Confirm the file header and input readability](#dataset-step-2--confirm-the-file-header-and-input-readability)
   - [Dataset step 3 — Read and clean the study](#dataset-step-3--read-and-clean-the-study)
   - [Dataset step 4 — Check the parsed values](#dataset-step-4--check-the-parsed-values)
+  - [Chromosome-X reconstruction guard](#chromosome-x-reconstruction-guard)
   - [Dataset step 5 — Determine the genome build](#dataset-step-5--determine-the-genome-build)
   - [Dataset step 6 — Determine strand policy and consensus](#dataset-step-6--determine-strand-policy-and-consensus)
   - [Dataset step 7 — Determine statistic types](#dataset-step-7--determine-statistic-types)
+  - [Exact resource preflight](#exact-resource-preflight)
   - [Dataset step 8 — Split by chromosome](#dataset-step-8--split-by-chromosome)
 - [Stage 3 — Process every chromosome](#stage-3--process-every-chromosome)
   - [Chromosome step 1 — Load the partition](#chromosome-step-1--load-the-partition)
@@ -85,7 +43,7 @@ Read it in three passes if you are new to the command:
   - [Chromosome step 12 — Complete variant identifiers](#chromosome-step-12--complete-variant-identifiers)
   - [Chromosome step 13 — Check required output fields](#chromosome-step-13--check-required-output-fields)
   - [Chromosome step 14 — Export adapter input](#chromosome-step-14--export-adapter-input)
-  - [Chromosome step 15 — Create the first VCF](#chromosome-step-15--create-the-first-vcf)
+  - [Chromosome step 15 — GWAS-to-VCF conversion](#chromosome-step-15--gwas-to-vcf-conversion)
   - [Chromosome step 16 — Normalize, annotate, and lift over](#chromosome-step-16--normalize-annotate-and-lift-over)
   - [A simple allele-swapping example](#a-simple-allele-swapping-example)
   - [Possible allele-orientation results](#possible-allele-orientation-results)
@@ -139,11 +97,11 @@ study EAF.
 
 | PostGWAS produces | Purpose |
 |---|---|
-| One merged GWAS-VCF per configured build, bgzipped and indexed | the input to every downstream module |
+| One merged GWAS-VCF per configured build, bgzipped and indexed | the input to downstream analyses that consume a GWAS-VCF |
 | Raw GWAS-to-VCF adapter output — an intermediate, removed by default after successful post-merge finalization | audit of the conversion step |
-| A rejected-variant file and rejection counts by processing step and reason, with input-stage and chromosome columns | why every discarded row was discarded |
+| A rejected-variant file and rejection counts by processing step and reason, with input-stage and chromosome columns | which rows were rejected and why, when rejection reporting is enabled |
 | A field-completeness table | post-parse missingness, configured recovery, and post-recovery final-gate evidence |
-| QC reports, an EAF/MAF audit, and a population-frequency comparison | evidence that the file is fit to analyse |
+| QC reports, an EAF/MAF audit, and a population-frequency comparison | evidence to review before choosing downstream filters and analyses |
 | A run manifest, resolved configuration, command, and logs | reproducibility |
 | One row per dataset in `harmonisation_run_report.csv` | status of every dataset in the run |
 
@@ -175,8 +133,9 @@ durable screen transcript remain available.
 
 ## The complete sequence at a glance
 
-Seven stages run in this order. Stages 2–6 repeat for every dataset in the
-sample sheet; datasets are processed one at a time.
+Stage 1 runs once. Stages 2–5 run for each selected dataset, followed by
+stage 6 if enabled. Stage 7 closes the batch. A failed dataset can stop
+before the later stages.
 
 | Stage | Runs | What it achieves |
 |---|---|---|
@@ -185,10 +144,11 @@ sample sheet; datasets are processed one at a time.
 | [3. Chromosome processing](#stage-3--process-every-chromosome) | once per chromosome | Harmonise individual variants and build chromosome VCFs. |
 | [4. Failure handling and row reconciliation](#stage-4--handle-chromosome-failures-and-reconcile-rows) | once per dataset | Retry, account for every input row, and write rejection provenance. |
 | [5. Merge and final QC](#stage-5--merge-chromosome-results-and-run-final-qc) | once per dataset | Concatenate, annotate, assess, and finish the dataset. |
-| [6. Optional input-to-VCF validation](#stage-6--optional-input-to-vcf-validation) | only with `--validate` | Independently re-compare the original input with the merged VCF. |
+| [6. Optional input-to-VCF validation](#stage-6--optional-input-to-vcf-validation) | if enabled | Compare the original input with the same-build merged VCF. |
 | [7. Run summary](#stage-7--finalize-the-multi-dataset-run-summary) | once per command | Record the outcome of every dataset. |
 
-The 29 numbered steps inside stages 2, 3 and 5 are the ones named in the logs:
+The logs use the same step numbers. Some log labels are shorter than the
+headings below.
 
 | Stage | Log label | What happens |
 |---|---|---|
@@ -196,14 +156,14 @@ The 29 numbered steps inside stages 2, 3 and 5 are the ones named in the logs:
 | 2 | [Dataset step 2](#dataset-step-2--confirm-the-file-header-and-input-readability) | Confirm the completed header check, then inspect the input stream and count data rows. |
 | 2 | [Dataset step 3](#dataset-step-3--read-and-clean-the-study) | Read the study, apply explicit X exclusion, then clean and reject unusable retained rows. |
 | 2 | [Dataset step 4](#dataset-step-4--check-the-parsed-values) | Check parsed values and plan missing sample sizes. |
-| — | *chromosome-X reconstruction guard* | Stop before further dataset work when X would require assumption-based Z-only BETA/SE reconstruction. |
+| — | [Chromosome-X reconstruction guard](#chromosome-x-reconstruction-guard) | Stop before further dataset work when X would require assumption-based Z-only BETA/SE reconstruction. |
 | 2 | [Dataset step 5](#dataset-step-5--determine-the-genome-build) | Determine the genome build from the data. |
 | 2 | [Dataset step 6](#dataset-step-6--determine-strand-policy-and-consensus) | Determine strand policy and consensus. |
 | 2 | [Dataset step 7](#dataset-step-7--determine-statistic-types) | Determine effect, SE, P-value, and frequency types. |
-| — | *exact resource preflight* | Verify every per-chromosome resource for the inferred build. |
+| — | [Exact resource preflight](#exact-resource-preflight) | Verify every per-chromosome resource for the inferred build. |
 | 2 | [Dataset step 8](#dataset-step-8--split-by-chromosome) | Split retained study rows and any shared user EAF/INFO table into per-chromosome work files. |
 | 3 | [Chromosome step 1](#chromosome-step-1--load-the-partition) | Load the chromosome partition. |
-| 3 | [Chromosome step 2](#chromosome-step-2--find-the-reference-files) | Re-resolve this chromosome's reference files. |
+| 3 | [Chromosome step 2](#chromosome-step-2--find-the-reference-files) | Recheck the chromosome resources already validated during preparation. |
 | 3 | [Chromosome step 3](#chromosome-step-3--put-effects-on-the-beta-scale) | Put effects on the BETA scale. |
 | 3 | [Chromosome step 4](#chromosome-step-4--orient-alleles-and-obtain-eaf) | Match alleles to the orientation panel, obtain EAF, and carry eligible unresolved rows forward for the converter. |
 | 3 | [Chromosome step 5](#chromosome-step-5--calculate-sample-size) | Calculate sample size or effective sample size. |
@@ -216,12 +176,12 @@ The 29 numbered steps inside stages 2, 3 and 5 are the ones named in the logs:
 | 3 | [Chromosome step 12](#chromosome-step-12--complete-variant-identifiers) | Complete variant identifiers. |
 | 3 | [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | Check required output fields and reconcile row counts. |
 | 3 | [Chromosome step 14](#chromosome-step-14--export-adapter-input) | Export the adapter input table. |
-| 3 | [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | Check REF against the genome FASTA with the bundled GWAS-to-VCF adapter and write the first indexed VCF. |
+| 3 | [Chromosome step 15](#chromosome-step-15--gwas-to-vcf-conversion) | Check REF against the genome FASTA with the bundled GWAS-to-VCF adapter and write the first indexed VCF. |
 | 3 | [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | Normalize, annotate, and lift over with bcftools. |
 | 5 | [Post-merge step 1](#post-merge-step-1--merge-chromosome-vcfs) | Merge chromosome VCFs. |
 | 5 | [Post-merge step 2](#post-merge-step-2--compare-population-frequencies) | Compare population frequencies. |
 | 5 | [Post-merge step 3](#post-merge-step-3--combine-side-files-and-clean-up) | Combine side files and clean up. |
-| 5 | [Post-merge step 4](#post-merge-step-4--qc-assessment) | Assess the raw merged VCF. |
+| 5 | [Post-merge step 4](#post-merge-step-4--qc-assessment) | Assess the unfiltered, annotated input-build VCF. |
 | 5 | [Post-merge step 5](#post-merge-step-5--finish-the-dataset) | Validate promised outputs and finish the dataset. |
 
 ## How your data is represented at each hand-off
@@ -237,7 +197,7 @@ row below is a real hand-off; the representation changes only where shown.
 | [Dataset step 8](#dataset-step-8--split-by-chromosome) | retained study rows plus projected shared user EAF/INFO fields | per-chromosome partitions |
 | [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | rows that meet the required-field rules, including eligible rows still awaiting the converter's REF check | per-chromosome table |
 | [Chromosome step 14](#chromosome-step-14--export-adapter-input) | a TSV plus a JSON column mapping the adapter understands | adapter input |
-| [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | a first VCF in the study's input build, with effects expressed relative to ALT | indexed per-chromosome VCF |
+| [Chromosome step 15](#chromosome-step-15--gwas-to-vcf-conversion) | a first VCF in the study's input build, with effects expressed relative to ALT | indexed per-chromosome VCF |
 | [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | a normalized, dbSNP- and AF-annotated VCF in both builds | per-chromosome VCF ×2 builds |
 | [Post-merge step 1](#post-merge-step-1--merge-chromosome-vcfs) | one whole-genome VCF per build | merged, bgzipped, indexed VCF |
 | [Post-merge step 5](#post-merge-step-5--finish-the-dataset) | a validated, QC-assessed deliverable | the file downstream modules consume |
@@ -248,28 +208,24 @@ path.
 
 ## Visual workflow
 
-Read this diagram from top to bottom. The three large boxes show which work is
-performed once for the complete study, which work repeats for each chromosome,
-and which work happens only after chromosome processing.
+The diagram shows the main execution branches. The step list above gives the
+exact order within each stage.
 
-![PostGWAS harmonisation workflow showing whole-study, chromosome-wise, and finalization stages](harmonisation-processing-order.svg)
+![PostGWAS harmonisation flowchart with study preparation, chromosome processing, decisions, and finalization](harmonisation-processing-order.svg)
 
-The unresolved-variant branch does not rejoin the retained-variant path. The
-retry arrow represents failed chromosomes only; completed chromosomes are not
-needlessly repeated.
-
-The most important distinction is:
-
-- **Study-wide decisions are made once.** Genome build, strand consensus,
-  beta versus odds ratio, SE scale, P-value representation, INFO versus MaCH
-  Rsq representation, and initial EAF/MAF classification must be the same for
-  every chromosome.
-- **Variant orientation is checked row by row.** After the study-wide decisions
-  are known, each variant is compared with its chromosome reference and may be
-  kept, swapped, reverse-complemented, rejected, or reported as unresolved.
-
-Therefore, “study strand is forward” does **not** mean PostGWAS blindly leaves
-every allele unchanged. It still checks every variant against the reference.
+- **Orientation panel (chromosome step 4):** Checks the study's allele pair.
+  Eligible ambiguous or unmatched rows can continue under the default
+  `retain` policies. Palindromic and multiallelic safeguards still apply.
+- **Genome FASTA (chromosome step 15):** GWAS-to-VCF checks the proposed
+  REF sequence and can try the swapped assignment. A rejected row leaves the
+  processing path. A row retained for FASTA checking still has to pass the
+  intervening steps.
+- **Chromosome failure:** Retry only failed chromosomes in the chromosome
+  retry rounds. After retries, the default blocks the merge if a chromosome
+  remains failed. Explicit partial-output policy can merge completed
+  chromosomes.
+- **After merge:** QC assesses the unfiltered VCF. Optional input-to-VCF
+  concordance is a separate check against the original input.
 
 ## Where each part happens
 
@@ -280,7 +236,7 @@ every allele unchanged. It still checks every variant against the reference.
 | Dataset preparation | Once per study | Clean the input and make decisions shared by all chromosomes. |
 | Chromosome processing | Once per chromosome | Harmonise individual variants and create chromosome VCFs. |
 | Dataset finalization | Once after chromosome work | Merge VCFs, assess QC, and write final status. |
-| Concordance validation | Only with `--validate` | Compare the original input with the same-build merged VCF. |
+| Concordance validation | When enabled | Compare the original input with the same-build merged VCF. |
 
 ## Stage 1 — Check the run before reading the large file
 
@@ -308,15 +264,15 @@ PostGWAS performs these checks first:
    rows. For each dataset, write its metadata, check active external EAF/INFO
    resources, prepare its input and immediately execute the full pipeline using
    that preparation. Its summary changes to `RUNNING` when its turn starts.
-   Record a dataset-specific failure and proceed to the next dataset; complete
-   required output validation before reporting any dataset as `OK`.
+   Record the outcome and continue to the next dataset where allowed. Shared
+   setup or reporting errors stop the batch. Complete required output validation
+   before reporting a dataset as `OK`.
+7. Track shared reference identities after startup and track study inputs when
+   each study starts. Changed contents or an unstable input prevent a completed
+   checkpoint.
 
 If initial configuration, sheet or shared-setup validation fails, chromosome
 analysis has not started. Dataset checks run only in that dataset's turn.
-
-The screen report is an output-routing step, not a second analysis. PostGWAS
-copies each emitted stdout message to the active dataset report and optionally
-to the terminal. It performs no additional GWAS scan or scientific calculation.
 
 ## Stage 2 — Prepare the complete dataset
 
@@ -344,6 +300,9 @@ guidance; other sample-sheet entries continue. Optional last-line warnings
 remain separate from confirmed read failures.
 
 #### Dataset step 3 — Read and clean the study
+
+**Topics:** column mappings, chromosome scope, input missingness, coordinates,
+numeric fields, allele checks, INFO aggregation, duplicates, and row counts.
 
 Polars reads the study table;
 the sample-sheet mappings select its raw scientific inputs. Empty mappings
@@ -470,6 +429,18 @@ across the whole study. If mean or median filling is configured, one
 dataset-wide fill value is calculated here and reused by every chromosome.
 Too much missing sample size stops the dataset.
 
+#### Chromosome-X reconstruction guard
+
+After step 4 and before build inference, PostGWAS checks whether chromosome X
+would need effect reconstruction from Z alone. The default
+`effect_from_z.x_chromosome_z_only_action: fail` stops that dataset. Supply BETA
+or SE, or use `--exclude-chr-x` for an autosomal analysis.
+
+The explicit `allow_autosomal_assumption` policy uses the autosomal variance
+assumption on X and records a warning. Pooled EAF and Neff cannot establish
+X coding, sex composition, or pseudo-autosomal status. Recovery from a
+supplied BETA or SE follows the usual rules.
+
 #### Dataset step 5 — Determine the genome build
 
 Study coordinates and
@@ -498,6 +469,10 @@ instead of inferring consensus, but chromosome rows must still match direct
 or swapped reference REF/ALT.
 
 #### Dataset step 7 — Determine statistic types
+
+**Topics:** BETA/OR, SE scale, signed Z, P-value scale, Z–P agreement, and
+initial EAF/MAF evidence. External and replacement AF approval finishes in
+step 8.
 
 PostGWAS decides or verifies:
 
@@ -542,66 +517,34 @@ rules determine the outcome. A conclusive other-allele diagnosis stops
 the dataset with the mapped column identified. Inconclusive or skipped
 evidence leaves study EAF unavailable for palindrome orientation.
 
-Native AF preparation retains all reference allele rows at requested
-study sites. It uses a bounded sequential scan by default. Sparse requests
-can use a verified Tabix index when indexed matching is enabled for a
-validated panel. Preparation jobs share the
-resolved CPU and memory budget. Prepared matches travel with the chromosome
-partitions. Step 4 reuses them without rereading the orientation tables.
+**Frequency comparison and replacement**
 
-Rule 2 alone selects explicit replacement B for native or external A. After
-staging, merge B in the same original-EA direction and screen all GWAS rows.
-MAF-like or zero-usable B stops without another default comparison, replacement,
-retry or fallback. A non-MAF-like B must still pass the separate consistency
-gate before approval. Initial external A and its descriptor remain frozen;
-B acquires its own source/cache bindings. During dataset step 8, external and
-replacement AF chromosome preparation can run concurrently within the
-configured CPU and memory budgets. The parent evaluates the pooled evidence
-in the original partition order and publishes the approved assignments before
-chromosome harmonisation starts. Screen and log progress count prepared
-chromosomes separately from the whole-study decision.
+- Reference comparison uses the AF of the same original study effect allele.
+  MAF comparison uses `min(f, 1 − f)`. Correlations retain their sign.
+  Negative EAF correlation alone neither establishes MAF nor authorizes an
+  allele-frequency inversion.
+- A replacement frequency source is eligible only when the configured MAF
+  comparison supports replacement. The supplied frequency is kept as
+  provenance. The replacement must have usable values, pass its own MAF-like
+  screen, and pass the separate consistency check. A failed replacement
+  stops preparation.
+- The report distinguishes **supplied frequency**, **reference comparison**,
+  and **replacement validation**. Counts of unresolved preparation matches
+  are separate from final variant-removal counts.
 
-The terminal and HTML frequency summary lead with the saved source decision,
-followed by **supplied frequency**, **reference comparison**, and
-**replacement validation**. They use these names instead of A/B labels and
-list multiple reference files once. Detailed thresholds, mappings, identities
-and diagnostic exclusions remain in the run manifest. Failure summaries keep
-the actionable reason and recorded limits visible. Unresolved preparation
-counts are not final variant-removal counts. Chromosome reports reuse the
-approved source and show local assignment/QC rather than repeat study-wide
-classification; approved replacement EAF must not be labelled unresolved MAF.
+**P-value and declaration checks**
 
-Correlations retain their sign. Agreement with EAF compares unchanged supplied
-frequency with reference frequency of the same listed effect allele;
-agreement with MAF compares it with `min(f,1-f)`. Negative EAF correlation
-alone does not establish MAF or authorise inversion of the supplied column.
+- Finite numeric values are the denominator for the study-wide negative-P
+  check. With the packaged 0.1% limit, any negative values at or below the
+  limit produce a warning. Exceeding it stops the dataset before chromosome
+  processing.
+- Explicit study declarations are compared with the evidence. The study
+  report records inferred or declared scales and planned transformations.
+  Declaration conflicts and fatal warnings are reported when detected.
 
-For the P-value column, finite numeric values provide the denominator for a
-study-wide negative-value check. At the packaged 0.1% maximum, any non-zero
-fraction up to and including 0.1% produces a prominent warning; more than 0.1%
-stops before chromosome processing.
+#### Exact resource preflight
 
-Explicit sample-sheet declarations remain visible and are compared with the
-detected evidence. Routine automatic effect/P-value inference notices are
-recorded here and shown once inside the consolidated study report after
-preparation finishes. They retain warning severity, supporting evidence,
-interpretation limits, recommendations and the planned transformation.
-Declaration conflicts and fatal warnings remain immediate. Direct library
-calls retain their immediate inference notices by default.
-
-Immediately after dataset step 4, PostGWAS applies the **chromosome-X Z-only reconstruction
-guard**. If X is present and the study supplies Z but neither BETA nor SE, the
-default `effect_from_z.x_chromosome_z_only_action: fail` stops the dataset
-before build/strand inference, resource preflight, partitioning, or worker launch. The autosomal
-`2*EAF*(1-EAF)` variance cannot identify male `0/1` versus `0/2` coding,
-sex-specific sample composition, or PAR status from pooled EAF and Neff. The
-error names three corrections: provide BETA, provide SE, or exclude X by
-setting both chromosome allow-lists to chromosomes 1 through 22 only. An
-expert may explicitly select `allow_autosomal_assumption`; PostGWAS then warns
-and records the assumption in
-QC and VCF provenance. Exact recovery from supplied BETA or SE is unaffected.
-
-Before step 8, PostGWAS performs the **exact resource preflight**. It resolves
+After resolving the study properties, PostGWAS resolves
 the source and target build resources for every chromosome actually present in
 the study, then checks all problems in one pass:
 
@@ -630,79 +573,35 @@ and the standard
 
 #### Dataset step 8 — Split by chromosome
 
-This happens only after resource
-preflight passes. Only retained study rows are partitioned. PostGWAS selects
-and writes one chromosome at a time, releasing that subset before selecting
-the next, rather than materialising every chromosome partition together.
-Working rows retain their existing order, and each immutable source subset is
-selected by its stable one-to-one input-row ID. Both are schema- and
-row-count-validated, then atomically published as typed Parquet. The resolved
-`input.chromosome_partition_compression` changes internal storage only, not
-scientific values, types, chromosome assignment, or rejection provenance.
-If a user EAF or INFO path is one file without `{chromosome}` and the study
-contains multiple chromosomes, PostGWAS then scans that file once in
-configured-size batches, projects only the mapped variant and value fields,
-and atomically writes a temporary Parquet partition for each observed
-chromosome. A `{chromosome}` path template and a single-chromosome run are
-left unchanged.
+**Topics:** Parquet partitions, external source staging, frequency approval,
+INFO metric type, and worker budgets.
 
-Before study splitting, PostGWAS validates reference-input paths against
-chromosome work-file and immutable-source-snapshot destinations, even when
-reference staging is unnecessary. Before creating staging outputs, it repeats
-those checks and validates the resolved source, final-partition, and
-atomic-temporary paths for all staging groups together.
-Conflicting custom paths stop processing before any staging file is written
-or replaced; paths are never silently renamed. This protects selected external
-inputs, chromosome work files, and immutable source snapshots from being
-replaced by a reference partition, and prevents one group's temporary or final
-output from overwriting another's. EAF and INFO may legitimately share a
-partition when they use the same resolved source and structural mapping:
-their selected value columns are projected together in one read.
+1. **Check work-file paths.** Fail before writing if staging would overwrite a
+   study or reference input, a work file, or a source-row snapshot.
+2. **Write chromosome partitions.** Write typed Parquet work rows and their
+   preserved original rows, one chromosome at a time. Verify row counts,
+   schema, and the chromosome set.
+3. **Stage shared EAF and INFO references.** Partition a shared all-chromosome
+   table for a multi-chromosome study. Use individual template files or a
+   single-chromosome input directly. Shared compatible EAF and INFO columns
+   can be projected in one read.
+4. **Approve the frequency source.** Prepare bounded allele matches for the
+   selected source. Check initial external AF and stage and validate an
+   explicit replacement when required. For native EAF, retain the
+   whole-study direction check used for palindromic eligibility. Save
+   the approved source and prepared matches for chromosome step 4.
+5. **Resolve the INFO metric type.** Use the selected source and recorded
+   evidence to distinguish standard INFO from MaCH Rsq where applicable.
+   Apply metric-specific value handling in chromosome step 11.
+6. **Set worker budgets and report the study decisions.** Verify the scope
+   and feasible CPU and memory budget before starting workers. The terminal
+   shows aggregate preparation progress and the pooled decision. Detailed
+   per-chromosome EAF preparation notices go to the file log. If preparation
+   fails, the report shows the failed check and any evidence already
+   collected.
 
-Staging does not deduplicate, transform alleles, or change annotation values;
-the ordinary chromosome step remains responsible for all scientific
-validation and harmonisation. The full in-memory study is released before
-the external scan. PostGWAS then resolves how many chromosomes may run
-together and how many threads each chromosome receives. The total
-`--threads` budget reserves one thread for coordination when possible.
-Adaptive workers use one to five threads by default. Memory estimates use
-existing row counts, Parquet metadata and reference sizes with configured
-safety margins. Chromosomes 1–4 share one slot while smaller chromosomes
-remain. After the smaller chromosomes finish, the scheduler can run the
-remaining protected jobs together within the CPU and memory budgets.
-An estimate exceeding the worker budget fails before any chromosome starts.
-`execution.scheduling_mode: fixed` retains fixed per-chromosome reservations.
-Estimates are logged and need calibration; they are not measured peak RAM.
-Before each spawn pool starts, the same
-per-chromosome thread limit is exported through `POLARS_MAX_THREADS`, so
-Polars and bcftools are bounded consistently inside every worker.
-
-After AF validation, INFO resolution, partition validation and chromosome-set
-checks have finished, PostGWAS shows one **Study-wide decisions and evidence**
-report immediately before returning the prepared worker inputs. It brings
-together build, effect and P-value interpretation, SE scale, BETA/Z direction,
-strand consensus, AF A/B and INFO decisions, with the saved counts, denominators,
-policy limits and planned actions. A and any selected B appear together in one
-frequency subsection; provisional selection does not produce a separate pending
-report before the terminal preparation outcome. A skipped semantic frequency
-comparison is labelled as skipped, not reference-confirmed.
-
-Genome build appears once as a dataset decision with pooled supporting evidence.
-The readable terminal, screen and dataset logs do not expand routine chromosome
-build rows. Full chromosome evidence, distinct loci and normal/fallback gate
-outcomes remain in the existing structured stage evidence and manifests.
-
-If preparation fails earlier, one partial-evidence report shows the known
-decisions, failed check and stop reason before the original exception propagates.
-This includes AF/staging, INFO, partition-write and chromosome-set failures.
-Unvisited checks remain unknown or pending, never passed. A later failure shows
-the failing stage and new findings without replaying unchanged study decisions.
-Mandatory step progress and final output/completeness summaries remain visible;
-they describe different stages. Rendering uses saved evidence and adds no input
-scan, join or scientific comparison.
-
-At this point PostGWAS has not yet created VCFs. It has a validated study,
-recorded study-wide decisions, and one work file per chromosome.
+At this point PostGWAS has prepared chromosome tables. VCF creation starts
+in chromosome step 15.
 
 ## Stage 3 — Process every chromosome
 
@@ -713,26 +612,8 @@ configured builds.
 Chromosomes may run in parallel, but the following sixteen steps always occur
 in this order inside each chromosome.
 
-Every step uses the resolved column mapping. Generated coordinates, identifiers,
-BETA, SE, Z, fixed sample counts, and effective N receive collision-free working
-names, and downstream checks and adapter export follow those names. External
-EAF and INFO source names are kept in provenance while their values are attached
-to unused study destinations. An existing selected statistic or unselected raw
-column is never replaced merely because its name matches a generated or external
-field. This is necessary because
-[Polars `with_columns`](https://docs.pola.rs/api/python/version/0.20/reference/dataframe/api/polars.DataFrame.with_columns.html)
-replaces an existing column with the same name. Unselected raw statistic columns
-remain preserved rather than supplying values through a familiar header.
-Populated mapped SE cells are preserved during missing-statistic recovery;
-null cells follow the existing configured recovery, sign, and P-value policies.
-This mapping contract changes no calculation defaults or scientific equations.
-Coordinate, identifier and annotation stages check resolved role compatibility
-before and after their transformations. The input and resolved effect aliases
-may share their effect column, but unrelated scientific roles cannot share one
-working column. Export independently requires a distinct physical destination
-for each exported role and reports conflicting field names before creating its
-outputs. The input-to-VCF concordance path uses the same coordinate-selection
-contract as the reader.
+Each worker uses the validated mappings. Generated and external values get
+distinct working columns, so source statistics remain available for auditing.
 See [Authoritative input mappings](sample-sheet.md#authoritative-input-mappings).
 
 #### Chromosome step 1 — Load the partition
@@ -759,6 +640,9 @@ preserving the source. Both conversions occur before allele swapping:
 after conversion, swapping negates BETA while leaving log-odds SE unchanged.
 
 #### Chromosome step 4 — Orient alleles and obtain EAF
+
+**Topics:** panel matching, swaps, multiallelic and palindromic safeguards,
+unresolved rows, EAF source, duplicate checks, and AF discordance.
 
 PostGWAS looks for a compatible allele pair in the chromosome's orientation
 panel using chromosome, position, and alleles. At a multiallelic position, the
@@ -826,7 +710,7 @@ then updates allele-specific statistics and records the result in
 `strand_action`.
 
 For the following two outcomes, Step 04 applies the configured policy.
-Both policies default to `retain`.
+Both policies default to `retain` for eligible rows.
 
 | Orientation-panel outcome | What `retain` does |
 | --- | --- |
@@ -836,7 +720,7 @@ Both policies default to `retain`.
 For either outcome, `reject` records a variant rejection and `fail` stops
 the chromosome. In automatic mode, an unmatched palindromic SNP still needs
 strong study-wide strand consensus to proceed. Forwarded rows lack an aligned
-orientation-panel AF. Their genome FASTA check happens at [chromosome step 15](#chromosome-step-15--create-the-first-vcf)
+orientation-panel AF. Their genome FASTA check happens at [chromosome step 15](#chromosome-step-15--gwas-to-vcf-conversion)
 because the bundled converter assigns the VCF REF and ALT alleles there.
 
 PostGWAS then validates the selected internal EAF. When no internal EAF
@@ -968,9 +852,11 @@ no row. Recovered values do not count as independent BETA/SE–Z checks.
 
 Apply the six
 basic SE, BETA, and Z checks; handle SE-from-clipped-p-value provenance;
-check `Z ≈ BETA / SE`; compare Z with the harmonised P value using the
-two-sided GWAS relationship and configured tolerance; and apply the
-per-chromosome rejection-fraction guard. The shipped settings warn when this
+check `Z ≈ BETA / SE`; compare Z with the harmonised P value under the
+two-sided normal model, using the configured tolerance; and apply the
+per-chromosome rejection-fraction guard. The Z–P check is skipped for a
+one-sided setting because the source tail direction is unspecified.
+The shipped settings warn when this
 step alone removes more than 20% of the variants that entered it and fail
 the chromosome when it removes more than 95%. Rejections from other steps
 are not included in either fraction.
@@ -1022,9 +908,9 @@ exported row, including rows carried forward for REF matching. The positional
 JSON mapping omits this audit column, so GWAS-to-VCF reads the TSV without
 using `strand_action`.
 
-#### Chromosome step 15 — Create the first VCF
+#### Chromosome step 15 — GWAS-to-VCF conversion
 
-Run the bundled GWAS-to-VCF adapter in the inferred input build.
+Run the bundled GWAS-to-VCF adapter (`gwas2vcf`) in the resolved input build.
 
 1. The adapter starts with the exported other allele as REF and the exported
    effect allele as ALT. It reads as many reference bases as the length of the
@@ -1115,9 +1001,9 @@ association did not change.
 | Result | What PostGWAS does |
 |---|---|
 | Forward | Keep the direction. |
-| Forward swapped | Swap alleles; negate BETA/Z; use `1 − EAF`. |
+| Forward swapped | Swap alleles; negate BETA/Z; use `1 − EAF` when the native two-allele contrast is supported, or obtain EAF for the aligned allele from the approved external source. |
 | Reverse complement | Complement alleles; keep the effect direction. |
-| Reverse complement swapped | Complement and swap; negate BETA/Z; use `1 − EAF`. |
+| Reverse complement swapped | Complement and swap; negate BETA/Z; use `1 − EAF` when the native two-allele contrast is supported, or obtain EAF for the aligned allele from the approved external source. |
 | Palindromic resolved by consensus | Use strong full-study non-palindromic strand consensus; decisive internal EAF must agree when available. |
 | Palindromic resolved by internal EAF | With no strong consensus, require study and reference AF outside the configured ambiguity interval plus one candidate passing the configured maximum-difference and error-margin rules. |
 | Palindromic consensus/frequency conflict | Reject or fail because strong consensus and decisive internal EAF select different study effect directions. |
@@ -1188,34 +1074,24 @@ row-specific problems such as missing or conflicting statistics.
 **Out:** a decided dataset status and one combined rejection file whose row count
 is proven against the input.
 
-After each chromosome round:
-
-1. Keep completed chromosomes.
-2. Clean partial files and retry failed chromosomes up to the configured limit.
-3. Stop retrying when the limit is reached or a retry round makes no progress.
-4. Fail the dataset by default if a chromosome still fails. If partial output
-   was explicitly allowed, label the result `PARTIAL`, never `OK`.
-5. Combine input-stage and chromosome-stage rejected rows into one rejection
-   file. The parent streams each shard in `rejects.concat_batch_rows` batches,
-   preserves source and row order, and accumulates exact row and reason counts
-   per source during the write. It validates the final header and
-   empty/non-empty state before deleting source shards; it does not materialise
-   all rejected rows or re-read the full gzip output.
-6. Fail finalization if required rejection provenance cannot be written.
-7. Hard-assert the dataset-wide identity
-   `parsed rows = recorded rejects + chromosome exports + unprocessed rows from failed chromosomes`.
-   The input-stage reject count must also reconcile with the rows passed to
-   chromosome partitioning, every validated partition must be represented by
-   exactly one final chromosome status, and completed chromosomes must agree
-   with both their partition and reject-shard counts. An `OK` dataset permits
-   no unprocessed rows. In an explicitly allowed `PARTIAL` dataset, surviving
-   rows from a failed chromosome are reported as unprocessed; they are not
-   mislabelled as scientific rejects.
-8. Write the reason-by-chromosome report from the same validated streaming
-   counts used by the assertion.
-9. Finalize frequency provenance from completed chromosome outputs and the saved
-   whole-study source approval. Incomplete coverage or a chromosome failure
-   cannot establish final EAF adoption. No semantic classification is repeated.
+1. **Retry failed chromosomes.** Keep completed results and retry failed
+   chromosomes within the configured limit. Respect cleanup and
+   no-progress retry policies.
+2. **Decide whether the merge can proceed.** A remaining failure stops
+   the dataset by default. When partial output is explicitly enabled and
+   at least one chromosome completed, merge the completed chromosomes and
+   record `PARTIAL`.
+3. **Combine rejection evidence.** When requested, stream the input and
+   chromosome rejection shards into one file and write counts by reason
+   and chromosome. Failure to publish required evidence stops finalization.
+4. **Reconcile rows.** With rejection accounting enabled, verify that
+   parsed rows equal recorded rejects, exported chromosome rows, and any
+   surviving rows left unprocessed by failed chromosomes. An `OK` dataset
+   has no unprocessed rows. A failed chromosome's unprocessed rows have
+   no variant-level rejection reason.
+5. **Finalize frequency provenance.** Use the recorded study approval and
+   completed chromosome results. Incomplete coverage cannot establish final
+   EAF adoption.
 
 ## Stage 5 — Merge chromosome results and run final QC
 
@@ -1273,10 +1149,11 @@ cannot truncate the previous validated audit.
 
 One extraction calculates
 metrics from the same unfiltered, annotated input-build VCF and evaluates the
-configured EAF, INFO, reference-AF,
-variant-type, palindromic, and MHC rules. It also calculates metrics for variants
-passing all active rules. Rule flags can overlap. Flagged variants remain in
-the delivered VCF.
+configured P-value, MAF, INFO, AF difference, variant-type, palindromic,
+and MHC checks that are active. Study and reference AF have separate
+missing-value actions. It reports **all input variants** and **variants
+passing all checks**. One variant can fail several checks, and it is counted
+once in the overall failing total. The delivered VCF retains these variants.
 
 #### Post-merge step 5 — Finish the dataset
 
@@ -1319,7 +1196,9 @@ AF values even when the dataset completes successfully.
 **In:** the original input table and the merged VCF in the same build.
 **Out:** a concordance verdict and per-category difference reports.
 
-This stage runs only with `--validate`, after required VCFs and QC are complete.
+Enable this stage with `postgwas harmonisation --validate` or
+`modules.harmonisation.concordance_validation.enabled: true`. It runs after
+the required VCFs and QC are complete.
 
 1. Select the merged VCF in the inferred input build.
 2. Stage the original input, duplicate evidence, and VCF values.
@@ -1336,12 +1215,19 @@ This stage runs only with `--validate`, after required VCFs and QC are complete.
    padding while preserving the original values. This proves equivalence across
    minimal padding differences but does not use a FASTA or claim equivalence for
    repeat-shifted indels that require left-alignment.
-7. Compare oriented effect, final EAF, and Z values using configured tolerances.
-8. Write summary, mismatch, input-only, VCF-only, duplicate-VCF, and optional
-   all-match reports, then add the result to the run manifest.
+7. Compare effect, allele frequency, and Z in the VCF ALT orientation. Also
+   compare SE and P using the configured tolerances. Frequency comparison
+   follows the recorded frequency source. Palindromic comparisons use
+   resolved orientation evidence when available.
+8. Report unmatched variants separately. Same-position diagnostics compare
+   only variants still unmatched on both sides.
+9. Write summary, mismatch, input-only, VCF-only, duplicate-VCF,
+   same-position, and optional all-match reports. Record the result in the
+   manifest.
 
-A validation failure does not erase harmonised files, but the dataset is not
-reported as successfully validated.
+During a harmonisation run, concordance findings are report-only. A recorded
+mismatch does not change the harmonisation outcome. If the comparison cannot
+complete, the CLI records `CONCORDANCE_FAILED` and preserves existing VCFs.
 
 The same comparison can be run later against an existing merged VCF with
 `postgwas --validate`. See the
@@ -1394,6 +1280,9 @@ the terminal shows the CSV location and the numbers that are OK, partial,
 failed, or not finished, followed by the named unsuccessful datasets and their
 recorded reasons and available logs.
 
+A failed or partial dataset prevents a successful batch exit and a completed
+batch checkpoint. Valid outputs from completed datasets remain available.
+
 ## What can happen to one input row?
 
 | Final outcome | Meaning | Where to look |
@@ -1409,7 +1298,7 @@ recorded reasons and available logs.
 
 ## What should the user check before downstream analysis?
 
-1. Final status is `OK` and all expected chromosomes completed.
+1. Check the harmonisation status and which chromosomes completed.
 2. Genome build and strand evidence are convincing.
 3. Effect type, SE scale, P-value type, and final EAF/MAF decisions are correct.
 4. Rejection counts and reasons are acceptable.
@@ -1417,7 +1306,7 @@ recorded reasons and available logs.
 6. Required VCFs and indexes are present and liftover retention is acceptable.
 7. Reference-AF concordance and closest-population results are sensible.
 8. QC results and variant counts are acceptable for the intended downstream method.
-9. Optional concordance passed when `--validate` was requested.
+9. Review the concordance verdict and reported differences if validation was enabled.
 
 ## Related pages
 

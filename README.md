@@ -152,9 +152,21 @@ so the reported effect size and effect-allele frequency both refer to `ALT`.
    [Learn more about running harmonisation](docs/wiki/harmonisation/run-harmonisation.md#command-examples)
    · [Understand and review the outputs and QC reports](docs/wiki/harmonisation/outputs-and-qc.md#what-to-review-before-downstream-use)
 
-Read [how PostGWAS harmonises your data internally](docs/wiki/harmonisation/processing-order.md).
-See the [validation and policy reference](docs/wiki/harmonisation/policies.md)
-for harmonisation rules and configuration options.
+Harmonisation runs in two blocks for each study:
+
+1. **Study-wide decisions.** Check and clean the input, resolve the genome
+   build, strand evidence, statistic scales and frequency source, then prepare
+   one file per chromosome.
+2. **Chromosome-wise analysis.** Run the same 16 steps on each chromosome.
+   Step 14 exports the adapter input. Step 15 runs the bundled `gwas2vcf`
+   adapter against the source-build FASTA. Step 16 normalizes, annotates, lifts
+   over, and indexes the chromosome VCFs.
+   [Step 15 — GWAS-to-VCF conversion](docs/wiki/harmonisation/processing-order.md#chromosome-step-15--gwas-to-vcf-conversion)
+
+After chromosome processing, PostGWAS merges the VCFs and writes the QC
+reports. [Full processing order and decisions](docs/wiki/harmonisation/processing-order.md)
+· [Workflow diagram](docs/wiki/harmonisation/harmonisation-processing-order.svg)
+· [Harmonisation policies](docs/wiki/harmonisation/policies.md)
 
 ### Downstream analyses
 
