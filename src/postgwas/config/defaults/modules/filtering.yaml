@@ -5,7 +5,8 @@ inputs:
 output_directory: null
 maf_min: 0.01
 maf_max: null
-missing_af_action: remove
+missing_study_af_action: remove
+missing_reference_af_action: remove
 info_min: 0.7
 info_max: null
 missing_info_action: remove

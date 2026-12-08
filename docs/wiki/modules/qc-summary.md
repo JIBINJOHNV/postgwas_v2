@@ -91,7 +91,8 @@ diagnostic removes variants from the passing subset.
 | `--maximum-maf VALUE` | Counts variants whose less common allele exceeds this frequency. A maximum of 0.40 flags MAF above 40%, regardless of which allele is less common. | Off |
 | `--reference-af-column TAG` | Chooses the reference frequency INFO tag already present in the VCF. The concordance result identifies the tag used to compare against study `INFO/AF`. | `EUR` |
 | `--maximum-af-difference VALUE` | Sets how far apart study and reference frequencies can be. QC reports how many variants exceed that difference. | 0.20, or 20 percentage points |
-| `--missing-af-action ACTION` | Use `remove` to fail variants with missing frequencies or `keep` to let them pass the affected MAF or reference comparison check. QC still reports the missing counts. | `remove` |
+| `--missing-study-af-action ACTION` | When study AF is missing for MAF or the AF-difference check, `remove` counts the variant as failing that check and `keep` does not. Both report the missing count. | `remove` |
+| `--missing-reference-af-action ACTION` | When reference AF is missing, `remove` counts the variant as failing the AF-difference check and `keep` does not. Both report the missing count. | `remove` |
 | `--minimum-info VALUE` | Sets the lowest imputation quality score allowed. QC reports how many variants score below it. | 0.70 |
 | `--maximum-info VALUE` | Sets the highest imputation quality score allowed. When set, QC reports how many variants score above it. | Off |
 | `--missing-info-action ACTION` | Use `remove` to fail variants with missing imputation quality scores or `keep` to let them pass this check. QC still reports how many scores are missing. | `remove` |
@@ -105,6 +106,10 @@ diagnostic removes variants from the passing subset.
 | `--qc-mhc-end POSITION` | Overrides the one-based inclusive end of the MHC interval. Requires the MHC rule to be enabled. | Build-specific YAML interval |
 | `--sample-size-reference-quantile VALUE` | Chooses which percentile of usable input effective sample sizes (Neff) supplies the benchmark. QC reports that percentile and its Neff value. | 0.90 |
 | `--sample-size-minimum-fraction VALUE` | Sets the low-Neff cutoff as a fraction of the benchmark. QC reports how many variants fall below it before and after QC. These variants can still pass. | Two-thirds |
+
+Existing configurations that used `missing_af_action` can preserve their
+behavior by setting both `missing_study_af_action` and
+`missing_reference_af_action` to the previous value.
 
 For the reference comparison, use frequencies for the same allele and genome
 build and a population appropriate for your study. A missing value inside a
@@ -174,7 +179,8 @@ postgwas pipeline \
   --maximum-maf 0.40 \
   --reference-af-column EUR \
   --maximum-af-difference 0.20 \
-  --missing-af-action remove \
+  --missing-study-af-action remove \
+  --missing-reference-af-action remove \
   --minimum-info 0.70 \
   --maximum-info 1.05 \
   --missing-info-action remove \

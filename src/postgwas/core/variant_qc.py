@@ -112,7 +112,8 @@ class VariantQCPolicy:
     minimum_neglog10_p: float | None
     missing_pvalue_action: str
     maf_min: float | None
-    missing_af_action: str
+    missing_study_af_action: str
+    missing_reference_af_action: str
     info_min: float | None
     info_max: float | None
     missing_info_action: str
@@ -130,7 +131,8 @@ class VariantQCPolicy:
 
     def __post_init__(self) -> None:
         for name in (
-            "missing_pvalue_action", "missing_af_action", "missing_info_action",
+            "missing_pvalue_action", "missing_study_af_action",
+            "missing_reference_af_action", "missing_info_action",
         ):
             if getattr(self, name) not in _MISSING_ACTIONS:
                 raise ValueError("%s must be either 'keep' or 'remove'" % name)

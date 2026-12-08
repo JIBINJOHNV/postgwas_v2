@@ -81,7 +81,8 @@ those records past that check.
 | `--maximum-maf VALUE` | Variants pass when study MAF is at or below this maximum. For example, `0.2` accepts study ALT frequencies of `AF ≤ 0.2` or `AF ≥ 0.8`. | Off |
 | `--reference-af-column TAG` | Chooses the VCF INFO tag that supplies the reference allele frequency for study/reference concordance. | `EUR` |
 | `--maximum-af-difference VALUE` | Variants pass when the absolute study–reference allele-frequency difference is at or below this maximum. | 0.20, or 20 percentage points |
-| `--missing-af-action ACTION` | Use `remove` to fail variants with a missing study or reference frequency, or `keep` to let them pass the affected MAF or concordance check. | `remove` |
+| `--missing-study-af-action ACTION` | When study AF is missing for an enabled MAF or AF-difference filter, `remove` excludes the variant and `keep` lets it through that filter. | `remove` |
+| `--missing-reference-af-action ACTION` | When reference AF is missing for the enabled AF-difference filter, `remove` excludes the variant and `keep` lets it through that filter. | `remove` |
 | `--minimum-info VALUE` | Variants pass when imputation quality is at or above this minimum. | 0.70 |
 | `--maximum-info VALUE` | Variants pass when imputation quality is at or below this maximum. Accepts 0 through 2, inclusive. Use the score provenance to choose a cutoff. | Off |
 | `--missing-info-action ACTION` | Use `remove` to fail variants with a missing imputation quality score, or `keep` to let them pass. | `remove` |
@@ -94,6 +95,10 @@ those records past that check.
 | `--mhc-start POSITION` | Overrides the one-based inclusive MHC start for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
 | `--mhc-end POSITION` | Overrides the one-based inclusive MHC end for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
 | `--write-soft-filter-vcf` | Also writes an indexed audit VCF that retains every input record, with FILTER IDs for each active rule it fails. The hard-filtered VCF remains the pipeline output used downstream. | Off |
+
+Existing configurations that used `missing_af_action` can preserve their
+behavior by setting both `missing_study_af_action` and
+`missing_reference_af_action` to the previous value.
 
 Compare frequencies for the same allele and use a reference population
 appropriate for the study. Read the VCF's imputation-score provenance before
@@ -179,7 +184,8 @@ postgwas pipeline \
   --minimum-info 0.70 \
   --maximum-info 1.0 \
   --missing-pvalue-action remove \
-  --missing-af-action remove \
+  --missing-study-af-action remove \
+  --missing-reference-af-action remove \
   --missing-info-action remove \
   --include-indels \
   --remove-palindromic \

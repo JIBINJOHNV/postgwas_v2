@@ -213,7 +213,8 @@ class FilteringConfig(ModuleConfig):
     output_directory: Path | None = None
     maf_min: float | None = Field(default=None, ge=0, le=0.5, allow_inf_nan=False)
     maf_max: float | None = Field(default=None, ge=0, le=0.5, allow_inf_nan=False)
-    missing_af_action: Literal["keep", "remove"]
+    missing_study_af_action: Literal["keep", "remove"]
+    missing_reference_af_action: Literal["keep", "remove"]
     info_min: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     info_max: float | None = Field(
         default=None,

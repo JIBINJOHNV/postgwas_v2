@@ -583,7 +583,8 @@ def filter_gwas_vcf_bcftools(
     threads: int,
     max_mem: str,
     lp_missing: str,
-    af_missing: str,
+    study_af_missing: str,
+    reference_af_missing: str,
     empty_expression: str,
     sort_output: bool,
     write_soft_filter_vcf: bool,
@@ -611,8 +612,12 @@ def filter_gwas_vcf_bcftools(
     use_maf = maf_cutoff is not None or maf_max is not None
     if info_missing not in MISSING_CHOICES:
         raise ValueError("❌ info_missing must be either 'keep' or 'remove'")
-    if af_missing not in MISSING_CHOICES:
-        raise ValueError("❌ af_missing must be either 'keep' or 'remove'")
+    for option, action in (
+        ("--missing-study-af-action", study_af_missing),
+        ("--missing-reference-af-action", reference_af_missing),
+    ):
+        if action not in MISSING_CHOICES:
+            raise ValueError(f"{option} must be either 'keep' or 'remove'")
     if lp_missing not in MISSING_CHOICES:
         raise ValueError("❌ lp_missing must be either 'keep' or 'remove'")
     if empty_expression not in EMPTY_EXPRESSION_CHOICES:
@@ -935,7 +940,8 @@ def filter_gwas_vcf_bcftools(
                 missing_pvalue_action=lp_missing,
                 maf_min=maf_cutoff,
                 maf_max=maf_max,
-                missing_af_action=af_missing,
+                missing_study_af_action=study_af_missing,
+                missing_reference_af_action=reference_af_missing,
                 info_min=info_min,
                 info_max=info_max,
                 missing_info_action=info_missing,
@@ -1159,7 +1165,7 @@ def filter_gwas_vcf_bcftools(
         missing_checks.append({
             "field": study_af_format,
             "expr": f"{study_af_format} == '.'",
-            "action": af_missing, "key": "af_missing", "priority": 20,
+            "action": study_af_missing, "key": "study_af_missing", "priority": 20,
             "reason_key": "missing_study_af",
             **rule_display_groups["allele_frequency"],
         })
@@ -1193,7 +1199,7 @@ def filter_gwas_vcf_bcftools(
                 "policy_key": "allele_frequency",
                 **rule_display_groups["allele_frequency"],
             })
-        include_parts.append(_include_with_missing_policy(study_af_format, af_pass, af_missing))
+        include_parts.append(_include_with_missing_policy(study_af_format, af_pass, study_af_missing))
 
     info_expr = None
     base_expr = None
@@ -1262,24 +1268,29 @@ def filter_gwas_vcf_bcftools(
             f"(abs({study_af_info} - {external_af_info}) "
             f"<= {allelefreq_diff_cutoff})"
         )
-        if af_missing == "keep":
-            af_diff_expr = (
-                f"({af_diff_expr} | ({study_af_info} == '.') | "
-                f"({external_af_info} == '.'))"
-            )
+        missing_guards = []
+        for field, action in (
+            (study_af_info, study_af_missing),
+            (external_af_info, reference_af_missing),
+        ):
+            if action == "keep":
+                af_diff_expr = f"({af_diff_expr} | ({field} == '.'))"
+            else:
+                missing_guards.append(f"({field} != '.')")
+        af_diff_expr = "(" + " & ".join([af_diff_expr, *missing_guards]) + ")"
         missing_checks.extend([{
             "field": study_af_info,
             "expr": f"{study_af_info} == '.'",
-            "action": af_missing,
-            "key": "af_missing",
+            "action": study_af_missing,
+            "key": "study_af_missing",
             "priority": 40,
             "reason_key": "missing_study_info_af",
             **rule_display_groups["external_af_concordance"],
         }, {
             "field": external_af_info,
             "expr": f"{external_af_info} == '.'",
-            "action": af_missing,
-            "key": "af_missing",
+            "action": reference_af_missing,
+            "key": "reference_af_missing",
             "priority": 41,
             "reason_key": "missing_external_af",
             **rule_display_groups["external_af_concordance"],

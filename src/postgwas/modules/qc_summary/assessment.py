@@ -552,7 +552,8 @@ def _resolved_qc_policy(
         missing_pvalue_action=rules.missing_pvalue_action,
         maf_min=rules.maf_min,
         maf_max=rules.maf_max,
-        missing_af_action=rules.missing_af_action,
+        missing_study_af_action=rules.missing_study_af_action,
+        missing_reference_af_action=rules.missing_reference_af_action,
         info_min=rules.info_min,
         info_max=rules.info_max,
         missing_info_action=rules.missing_info_action,
@@ -687,7 +688,7 @@ def build_qc_rules(
     # Complement the configured decimal threshold before casting to Float64
     # so the upper AF endpoint agrees with the decimal value in the VCF.
     high_af = complementary_allele_frequency(maf)
-    af_missing_action = policy.missing_af_action
+    study_af_missing_action = policy.missing_study_af_action
     missing_format_af = _missing("FORMAT_AF")
     below_af = _present("FORMAT_AF") & (af < maf)
     above_af = _present("FORMAT_AF") & (af > high_af)
@@ -701,12 +702,12 @@ def build_qc_rules(
             "allele frequency at or above the configured minimum."
         ),
         "criterion": "%.6g ≤ %s ≤ %.6g; missing values %s"
-        % (maf, format_af_label, high_af, _missing_outcome(af_missing_action)),
+        % (maf, format_af_label, high_af, _missing_outcome(study_af_missing_action)),
         **rule_display_groups["allele_frequency"],
         "plan_items": [
             {
                 "label": "Missing %s" % format_af_label,
-                "removes": af_missing_action == "remove",
+                "removes": study_af_missing_action == "remove",
             },
             {
                 "label": "Minor allele frequency outside %.6g ≤ AF ≤ %.6g"
@@ -715,11 +716,11 @@ def build_qc_rules(
             },
         ],
         "failure": outside_maf | (
-            missing_format_af if af_missing_action == "remove" else pl.lit(False)
+            missing_format_af if study_af_missing_action == "remove" else pl.lit(False)
         ),
         "details": [
             {"key": "missing", "label": "Missing %s" % format_af_label, "mask": missing_format_af,
-             "removes": af_missing_action == "remove"},
+             "removes": study_af_missing_action == "remove"},
             {"key": "below_minimum", "label": "%s below %.6g" % (format_af_label, maf),
              "mask": below_af, "removes": True},
             {"key": "above_maximum", "label": "%s above %.6g" % (format_af_label, high_af),
@@ -797,7 +798,7 @@ def build_qc_rules(
         & _present("INFO_EXTERNAL_AF")
         & ((study_info_af - external_af).abs() > difference_cutoff)
     )
-    missing_for_comparison = missing_study_info_af | missing_external_af
+    reference_af_missing_action = policy.missing_reference_af_action
     rules.append({
         "key": "external_af_concordance",
         "label": "Reference-frequency concordance",
@@ -806,20 +807,21 @@ def build_qc_rules(
             "Checks agreement between study and configured reference "
             "ALT-allele frequencies on the same allele orientation."
         ),
-        "criterion": "|%s − %s| ≤ %.6g; missing values %s"
+        "criterion": "|%s − %s| ≤ %.6g; missing study AF %s; missing reference AF %s"
         % (
             study_info_af_label, external_info_af_label, difference_cutoff,
-            _missing_outcome(af_missing_action),
+            _missing_outcome(study_af_missing_action),
+            _missing_outcome(reference_af_missing_action),
         ),
         **rule_display_groups["external_af_concordance"],
         "plan_items": [
             {
                 "label": "Missing %s" % study_info_af_label,
-                "removes": af_missing_action == "remove",
+                "removes": study_af_missing_action == "remove",
             },
             {
                 "label": "Missing %s" % external_info_af_label,
-                "removes": af_missing_action == "remove",
+                "removes": reference_af_missing_action == "remove",
             },
             {
                 "label": "External AF absolute difference |%s − %s| > %.6g"
@@ -832,14 +834,15 @@ def build_qc_rules(
             },
         ],
         "failure": discordant | (
-            missing_for_comparison
-            if af_missing_action == "remove" else pl.lit(False)
+            missing_study_info_af if study_af_missing_action == "remove" else pl.lit(False)
+        ) | (
+            missing_external_af if reference_af_missing_action == "remove" else pl.lit(False)
         ),
         "details": [
             {"key": "missing_study", "label": "Missing %s" % study_info_af_label, "mask": missing_study_info_af,
-             "removes": af_missing_action == "remove"},
+             "removes": study_af_missing_action == "remove"},
             {"key": "missing_reference", "label": "Missing %s" % external_info_af_label,
-             "mask": missing_external_af, "removes": af_missing_action == "remove"},
+             "mask": missing_external_af, "removes": reference_af_missing_action == "remove"},
             {"key": "difference_above_maximum", "label": "Absolute frequency difference above %.6g" % difference_cutoff,
              "mask": discordant, "removes": True},
         ],

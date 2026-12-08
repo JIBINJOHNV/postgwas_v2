@@ -24,6 +24,7 @@ def add_variant_qc_policy_arguments(
     maximum_af_difference,
     group_title: str,
     paired_defaults=None,
+    assessment_only: bool = False,
     mhc_help: str | None = None,
 ):
     """Add the policy options shared by QC assessment and VCF filtering."""
@@ -117,6 +118,23 @@ def add_variant_qc_policy_arguments(
             default_for("info_max", defaults.info_max),
         ),
     )
+    if paired_defaults is not None:
+        af_action_help = (
+            "keep: Let the variant pass the affected check. "
+            "remove: Count it as failing in QC and exclude it in Filtering."
+        )
+    elif assessment_only:
+        af_action_help = (
+            "QC reports missing counts for either choice. "
+            "keep: Let the variant pass the affected check. "
+            "remove: Also count it as failing the check."
+        )
+    else:
+        af_action_help = (
+            "keep: Let the variant through the affected filter. "
+            "remove: Exclude it from the filtered VCF."
+        )
+
     for option, destination, label, value in (
         (
             "--missing-pvalue-action",
@@ -125,11 +143,18 @@ def add_variant_qc_policy_arguments(
             default_for("missing_pvalue_action", defaults.missing_pvalue_action),
         ),
         (
-            "--missing-af-action",
-            "missing_af_action",
-            "Choose whether missing allele frequencies pass the active MAF and "
-            "study–reference allele frequency checks",
-            default_for("missing_af_action", defaults.missing_af_action),
+            "--missing-study-af-action",
+            "missing_study_af_action",
+            "When study frequency is missing for MAF or the AF-difference check. "
+            + af_action_help,
+            default_for("missing_study_af_action", defaults.missing_study_af_action),
+        ),
+        (
+            "--missing-reference-af-action",
+            "missing_reference_af_action",
+            "When reference frequency is missing for the AF-difference check. "
+            + af_action_help,
+            default_for("missing_reference_af_action", defaults.missing_reference_af_action),
         ),
         (
             "--missing-info-action",
@@ -237,6 +262,7 @@ def sumstat_summary_arg_parser(*, configuration=None, paired_defaults=None) -> a
         reference_af_column=defaults.reference_af_column,
         maximum_af_difference=defaults.rules.maximum_af_difference,
         group_title="GWAS-VCF QC policy",
+        assessment_only=True,
         paired_defaults=paired_defaults,
     )
     group.description = QC_SUMMARY_HELP_DESCRIPTION
