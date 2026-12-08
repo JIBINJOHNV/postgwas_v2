@@ -2,11 +2,10 @@
 
 Regenerates the two files in `docs/assets/`:
 
-- `postgwas-workflow-at-a-glance.png` — the static figure embedded in the
-  project README.
-- `postgwas-workflow.html` — an interactive version of the same figure:
-  every step, box title and named tool is a real hyperlink to its wiki page
-  or tutorial, plus an accessible text-list fallback.
+- [Static workflow diagram](../postgwas-workflow-at-a-glance.png) — embedded
+  in the project README.
+- [Interactive workflow diagram](../postgwas-workflow.html) — links steps and
+  tools to their guides and provides a text-list fallback.
 
 ## Why this exists
 
@@ -42,8 +41,8 @@ python3 build_html.py  # writes out/postgwas-workflow.html, built from that SVG
 cp out/postgwas-workflow-at-a-glance.png out/postgwas-workflow.html ..
 ```
 
-The intermediate `postgwas-workflow.svg` is a build artifact (not committed)
-— only the two files `build_html.py` and the README reference are published.
+The `out/` directory holds disposable build outputs. Commit the published PNG
+and HTML in `docs/assets/` after regeneration.
 
 Requires `matplotlib>=3.7` (already a project dependency).
 

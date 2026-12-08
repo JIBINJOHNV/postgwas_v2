@@ -3,7 +3,10 @@
 [![Validate installation](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/installation.yml/badge.svg)](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/installation.yml)
 [![Validate user documentation](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/wiki-docs.yml/badge.svg)](https://github.com/JIBINJOHNV/postgwas_v2/actions/workflows/wiki-docs.yml)
 
-PostGWAS is a command-line toolkit that harmonises GWAS summary statistics into GWAS-VCFs. In each GWAS-VCF, the alternate allele (`ALT`) is the effect allele, so the reported allele frequency and effect size both refer to it. Learn more about the [harmonisation step](docs/wiki/harmonisation/run-harmonisation.md). With harmonised data, you can filter variants, fine-map association signals, test genes and gene sets for association, link GWAS signals to cell types, prioritise candidate genes, estimate SNP heritability and polygenicity, and plot your results. If you’re starting with a gene list, you can run pathway enrichment on its own. For details on each method, [browse the analysis modules](#analysis-modules).
+PostGWAS harmonises GWAS summary statistics into indexed GWAS-VCFs and runs
+downstream analyses. In each GWAS-VCF, the reported effects and allele
+frequencies refer to the alternate allele (`ALT`).
+[Browse the user guide](docs/wiki/home.md).
 
 ## Contents
 
@@ -13,7 +16,6 @@ PostGWAS is a command-line toolkit that harmonises GWAS summary statistics into 
   - [Install locally with Mamba](#install-locally-with-mamba)
   - [Verify the local installation](#verify-the-local-installation)
   - [Build and run with Docker](#build-and-run-with-docker)
-  - [Before your first analysis](#before-your-first-analysis)
 - [Analysis Modules](#analysis-modules)
   - [Harmonisation](#harmonisation)
   - [Downstream analyses](#downstream-analyses)
@@ -27,8 +29,6 @@ PostGWAS is a command-line toolkit that harmonises GWAS summary statistics into 
 ## Workflow at a Glance
 
 [![PostGWAS workflow at a glance](docs/assets/postgwas-workflow-at-a-glance.png)](#analysis-modules)
-
-[Open the interactive version](docs/assets/postgwas-workflow.html) to click through from each box straight to its guide.
 
 ## Requirements
 
@@ -115,42 +115,9 @@ in the image.
 [Resource setup](docs/wiki/getting-started/resource-setup.md) ·
 [Troubleshooting](docs/wiki/help/troubleshooting.md)
 
-### Before your first analysis
-
-- **Software:** Finish installing PostGWAS and run the checks for the installation
-  method you chose.
-- **Study inputs:** Keep your original summary statistics and study documentation.
-  Review the sample sheet if you’re starting with raw files. If you already have
-  a GWAS-VCF, check its provenance and index.
-- **Reference data:** Download the files listed in each module’s guide
-  separately. Choose the files that match your GWAS genome build, study
-  population, and analysis method.
-- **Storage and compute:** Choose an output folder you can write to, with enough
-  free space for results, temporary files, and logs. Set the thread count and
-  memory limit to fit what your system or container has available.
-
 ## Analysis Modules
 
 ### Harmonisation
-
-If you’re starting with raw GWAS summary statistics, **harmonise them before
-running downstream analyses**: PostGWAS aligns variants to the reference genome,
-and in the output GWAS-VCF the **alternate allele (`ALT`) is the effect allele**,
-so the reported effect size and effect-allele frequency both refer to `ALT`.
-
-1. **Prepare the sample sheet.** Create a CSV with one row per study dataset.
-   Include the path to the summary statistics, the column mappings, and the
-   study details. Give the total sample size for a quantitative trait or the
-   number of cases and controls for a case-control trait.
-   [Prepare and verify the sample sheet](docs/wiki/harmonisation/sample-sheet.md)
-2. **Prepare the harmonisation references.** Use the
-   [harmonisation reference guide](docs/wiki/harmonisation/references.md) to check
-   which files and indexes you need and where to put them.
-3. **Run harmonisation and review the results.** Run PostGWAS with your reviewed
-   sample sheet and reference directory. Before starting downstream analyses,
-   check the QC reports and review which variants were excluded and why.
-   [Learn more about running harmonisation](docs/wiki/harmonisation/run-harmonisation.md#command-examples)
-   · [Understand and review the outputs and QC reports](docs/wiki/harmonisation/outputs-and-qc.md#what-to-review-before-downstream-use)
 
 Harmonisation runs in two blocks for each study:
 

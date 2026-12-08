@@ -78,14 +78,9 @@ replacement of a Wiki clone or another user-owned directory.
 
 ## Publication
 
-GitHub Wiki publication is not configured for this private repository. Users
-browse the canonical pages through the complete documentation index in the
-user-guide home. The workflow validates the Markdown, generated navigation, links,
-and documented commands, but does not attempt to push a `.wiki.git` repository.
-
-If Wiki access is enabled in the future, the optional generated tree can be
-reviewed and published as a separate change. The canonical Markdown and the
-user-guide index must remain the source of truth.
+The user guide is browsable directly in the repository. CI validates the
+Markdown, navigation, and documented commands. GitHub Wiki publication is
+disabled.
 
 ## Add a page
 
@@ -123,10 +118,11 @@ README's introductory navigation separately.
 
 ## Local regression suite
 
-`tests/` is deliberately excluded from Git and preserved only in maintainer
-working copies. A fresh clone does not contain it. Maintainers with those files
-can run `python -m pytest -q`; do not describe that as a command available from
-every public checkout. Published CI uses the documentation tools above,
-installer shell-syntax checks and the complete Linux installation job. Removing
-the tracked tests reduces published regression coverage; these remaining checks
-are not a replacement for the full suite or reference-backed analysis tests.
+Run the documentation regression tests with:
+
+```console
+python -m pytest -q tests/test_wiki_docs.py
+```
+
+The repository includes selected regression tests. Maintainer checkouts may
+include additional local tests. CI also runs the documentation validators above.

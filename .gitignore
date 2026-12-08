@@ -29,6 +29,9 @@ imputed_harmonised/
 installation_comans.sh
 data_resourse_preparation.sh
 
+# Generated workflow diagram intermediates
+/docs/assets/workflow_diagram/out/
+
 # Python caches and build products
 __pycache__/
 *.pyc

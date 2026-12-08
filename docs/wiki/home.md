@@ -1,10 +1,6 @@
 # PostGWAS user guide
 
-This is the complete documentation index for PostGWAS. The repository README
-provides installation, the analysis catalogue and a short introduction; use the
-pages below for input contracts, method-specific commands and interpretation.
-All guides remain available as ordinary repository Markdown without a separate
-GitHub Wiki deployment.
+Start with the guide that matches your input, or use the full index below.
 
 ## Start with your input
 
@@ -17,50 +13,10 @@ GitHub Wiki deployment.
 | No installation or reference data yet | [Installation](getting-started/installation.md) and [resource setup](getting-started/resource-setup.md) |
 | A workflow from the previous repository | [Migration guide](getting-started/migrating-from-v1.md) before reusing old commands or sample sheets |
 
-Pipeline entry requires an indexed, single-sample PostGWAS-harmonised VCF with
-provenance, not an arbitrary VCF. Direct commands accept their documented file
-types; some can use compatible inputs prepared outside PostGWAS. Harmonisation
-and pathway enrichment are standalone-only. Use the pipeline target
-`qc_summary` to reassess an existing harmonised VCF.
-
-## How analysis branches connect
-
-The following example shows two branches leading to gene prioritisation. It
-is not a request to run every module and does not show external references,
-which remain user inputs. Start at the VCF when it already exists.
-
-```mermaid
-flowchart TD
-    RAW["Raw summary statistics + sample sheet"] --> HARM["Standalone harmonisation"]
-    HARM --> VCF["PostGWAS-harmonised VCF + QC"]
-    VCF --> FMAG["Formatter: MAGMA inputs"]
-    FMAG --> MAGMA["MAGMA"]
-    MAGMA --> POPS["PoPS"]
-    MAGMA --> KPOPS["K-POPS"]
-    MAGMA --> COVAR["MAGMAcovar"]
-    VCF --> CLUMP["Standard clumping"]
-    CLUMP --> FFINE["Formatter: fine-mapping inputs"]
-    FFINE --> FINE["SuSiE-RSS or FINEMAP"]
-    FINE --> CALDERA["CALDERA"]
-    POPS --> CALDERA
-```
-
-This diagram explicitly selects standard clumping. Region clumping adds
-LD-block annotation; COJO selection adds formatting and a PLINK reference.
-MAGMA cell typing and scDRS use the MAGMA branch in pipeline mode, whereas LDSC
-cell typing uses formatter/LDSC inputs without MAGMA. CALDERA consumes PoPS,
-not K-POPS. The [pipeline guide](core/pipeline-workflow.md) explains the remaining
-branches, conditional dependencies and current limitations.
-
-## Find the right level of detail
-
-- For a first run, use the [connected tutorial](getting-started/quick-start.md).
-- To understand harmonisation decisions, read the [processing walkthrough](harmonisation/processing-order.md), then the [complete policy reference](harmonisation/policies.md).
-- For an analysis, open its module guide: **Input requirements**, **Direct
-  mode**, **Pipeline mode** and **Outputs** are shared navigation sections.
-  The pipeline section identifies generated intermediates versus references
-  you still supply, or states explicitly that the command is standalone-only.
-- To investigate a result, start with [output structure](reference/output-structure.md), [validation](reference/validation.md) and [troubleshooting](help/troubleshooting.md).
+For harmonisation decisions and their order, see the
+[processing guide](harmonisation/processing-order.md). To see the prerequisites
+for a downstream analysis, use the
+[pipeline execution order](core/pipeline-workflow.md#how-the-execution-order-is-decided).
 
 ## Complete documentation index
 
