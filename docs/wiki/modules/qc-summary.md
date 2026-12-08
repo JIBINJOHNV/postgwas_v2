@@ -218,11 +218,22 @@ structured form. These reports contain no variant-by-variant list.
 
 | File | What it contains |
 |---|---|
-| `reports/<dataset>_<build>_qc_report.html` | A browser report with input and passing counts, individual rule results, overlap between failures, allele-frequency and imputation-score provenance, and links to the other reports. |
-| `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv` | One row per metric, with `stage`, `metric`, and `value` columns. The `raw` and `qc_passed` stages contain variant counts, mutation-type statistics, missing-frequency and score counts, and effective sample size summaries. Other stages cover validation, provenance, counts by rule trigger, and overall accounting. |
-| `qc_summary/<dataset>_<build>_vcf_qc_rule_results.tsv` | A `rule` row gives the criterion and the number and fraction of input variants that fail, including how many fail that rule alone or also fail another rule. `detail` rows give individual trigger counts, such as P values above the cutoff and missing P values. `inactive_rule` rows explain why optional rules were off. |
-| `qc_summary/<dataset>_<build>_qc_summary.csv` | One spreadsheet-ready file with overall totals, input and passing metrics, rule and trigger counts, provenance, and report paths. The `record_type` column identifies the kind of row. |
-| `qc_summary/<dataset>_<build>_qc_assessment.json` | The full structured assessment, including `raw` and `qc_passed` metrics, `excluded_total`, per-rule details, inactive rules, the resolved QC policy, and VCF validation and provenance. |
+| `reports/<dataset>_<build>_qc_report.html` | QC outcome, a rule results table, side-by-side variant metrics, input validation and sources, and links to run files. |
+| `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv` | One row per metric. Columns show the metric group, metric name, and side-by-side values for all input variants and variants passing all checks. |
+| `qc_summary/<dataset>_<build>_vcf_qc_rule_results.tsv` | One row per rule, reason, or inactive check. The report gives the pass condition, action, variant count, and overlap counts. Percentages use all input variants as the denominator. |
+| `qc_summary/<dataset>_<build>_qc_summary.csv` | One row per dataset with the input, passing, and failing counts, percent passed, and count failing multiple checks. |
+| `qc_summary/<dataset>_<build>_qc_assessment.json` | The full structured assessment, including `raw` and `qc_passed` metrics, rule details, settings, VCF validation, and provenance. |
+
+For scripts that read earlier exports, use `input_variants`, `passed_all_checks`,
+and `failed_at_least_one_check` in the summary CSV in place of `raw_variants`,
+`qc_passed_variants`, and `excluded_variants`. `percent_passed` is on a
+0–100 scale. The metrics TSV pairs the earlier `raw` and `qc_passed` rows into
+`all_input_variants` and `variants_passing_all_checks` columns. In the rule TSV,
+`variant_count` gives the number of variants that failed a rule or matched a
+specific reason. For a reason row, `action` tells you whether those variants
+passed or failed that check. A zero is a measured count. A blank numeric cell
+means the value is unavailable or does not apply.
+Use the assessment JSON for structured settings and validation details.
 
 ### Run records
 

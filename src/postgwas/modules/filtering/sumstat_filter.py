@@ -1,6 +1,5 @@
 """Filter a harmonised GWAS-VCF with a validated bcftools configuration."""
 
-import csv
 import io
 import json
 import os
@@ -19,6 +18,7 @@ from postgwas.core.input_validation import (
     current_validation_recorder, current_validation_session, record_file_validation,
 )
 from postgwas.core.io.artifacts import publish_artifact_set
+from postgwas.core.io.reports import write_delimited_report
 from postgwas.core.paths import configured_output_path, validate_filename_component
 from postgwas.core.polars_runtime import (
     current_polars_thread_runtime,
@@ -43,6 +43,7 @@ from postgwas.core.vcf import (
 from postgwas.modules.filtering.input_values import validate_filtering_input_values
 from postgwas.modules.filtering.reporting import (
     build_filtering_summary,
+    filtering_rule_records,
     render_filtering_plan,
     render_input_vcf_validation,
     render_filtering_summary,
@@ -370,72 +371,30 @@ def _write_filter_reason_report(
     """Persist the exact reason accounting as a reloadable TSV."""
     if statistics is None:
         return None
-    path = Path(report_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle = tempfile.NamedTemporaryFile(
-        mode="w",
-        newline="",
-        encoding="utf-8",
-        prefix=".%s." % path.name,
-        suffix=".tmp",
-        dir=path.parent,
-        delete=False,
+    records = filtering_rule_records(statistics.get("checks") or ())
+    records.extend({
+        "record_type": "summary",
+        "reason": reason,
+        "variant_count": statistics.get(key),
+    } for reason, key in (
+        ("Variants failing multiple active rules", "overlap_variants"),
+        ("Rule failures beyond the first", "extra_rule_matches"),
+        ("All primary removal assignments", "primary_removed_total"),
+        ("Removed from final VCF", "actual_removed"),
+    ))
+    records.append({
+        "record_type": "summary",
+        "reason": "Reason reconciliation",
+        "status": "PASS" if statistics.get("reconciled") else "FAILED",
+    })
+    path = write_delimited_report(
+        records, report_path,
+        fieldnames=(
+            "record_type", "order", "filter_id", "category", "reason", "action",
+            "variant_count", "bcftools_expression", "status",
+        ),
+        delimiter="\t", null_value="",
     )
-    temporary_path = Path(handle.name)
-    try:
-        writer = csv.DictWriter(
-            handle,
-            fieldnames=[
-                "order", "filter_id", "category", "reason", "action",
-                "variants_matching_reason", "variants_removed_for_this_reason",
-                "bcftools_expression", "status",
-            ],
-            delimiter="\t",
-            extrasaction="ignore",
-        )
-        writer.writeheader()
-        for order, check in enumerate(statistics.get("checks") or [], 1):
-            writer.writerow({
-                "order": order,
-                "filter_id": (
-                    check.get("tag")
-                    if check.get("removes", check.get("action") == "remove")
-                    else None
-                ),
-                "category": check.get("category"),
-                "reason": check.get("label"),
-                "action": check.get("action", "remove"),
-                "variants_matching_reason": check.get("count"),
-                "variants_removed_for_this_reason": check.get("primary_count"),
-                "bcftools_expression": check.get("expr"),
-            })
-        for reason, observed, primary, status in (
-            ("Variants failing multiple active rules",
-             statistics.get("overlap_variants"), None, None),
-            ("Rule failures beyond the first",
-             statistics.get("extra_rule_matches"), None, None),
-            ("All primary removal assignments",
-             None, statistics.get("primary_removed_total"), None),
-            ("Removed from final VCF",
-             None, statistics.get("actual_removed"), None),
-            ("Reason reconciliation",
-             None, None, "PASS" if statistics.get("reconciled") else "FAILED"),
-        ):
-            writer.writerow({
-                "category": "summary",
-                "reason": reason,
-                "variants_matching_reason": observed,
-                "variants_removed_for_this_reason": primary,
-                "status": status,
-            })
-        handle.flush()
-        os.fsync(handle.fileno())
-        handle.close()
-        os.replace(temporary_path, path)
-    except BaseException:
-        handle.close()
-        temporary_path.unlink(missing_ok=True)
-        raise
     return str(path)
 
 

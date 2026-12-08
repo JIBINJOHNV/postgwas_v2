@@ -48,7 +48,11 @@ from postgwas.core.vcf import (
     validate_vcf_header_contract,
 )
 from postgwas.modules.qc_summary.reporting import (
+    QC_METRIC_COLUMNS,
+    QC_RULE_COLUMNS,
     QC_SUMMARY_COLUMNS,
+    qc_metric_records,
+    qc_rule_records,
     qc_summary_csv_records,
     render_qc_summary_html,
 )
@@ -1533,114 +1537,6 @@ def qc_assessment_stage(
             )
 
 
-def _metric_report_records(
-    assessment: dict[str, Any], null_output: str,
-) -> list[dict[str, Any]]:
-    records = []
-    header_validation = assessment["vcf_header_validation"]
-    for metric in (
-        "status", "genome_build", "genome_build_source",
-        "declared_contig_count", "required_field_count", "required_fields",
-        "declared_info_field_count", "declared_format_field_count",
-    ):
-        value = header_validation[metric]
-        if isinstance(value, list):
-            value = ",".join(value)
-        records.append({
-            "stage": "vcf_header_validation",
-            "metric": metric,
-            "value": null_output if value is None else value,
-        })
-    provenance = assessment.get("vcf_provenance") or {}
-    records.append({
-        "stage": "vcf_scientific_provenance",
-        "metric": "status",
-        "value": provenance.get("status", "not_checked"),
-    })
-    for key, value in (provenance.get("values") or {}).items():
-        records.append({
-            "stage": "vcf_scientific_provenance",
-            "metric": key,
-            "value": null_output if value is None else value,
-        })
-    for stage in ("raw", "qc_passed"):
-        for metric, value in assessment[stage].items():
-            records.append({
-                "stage": stage,
-                "metric": metric,
-                "value": null_output if value is None else value,
-            })
-    for rule in assessment["rules"]:
-        stage = f'qc_rule.{rule["key"]}'
-        records.extend(
-            {"stage": stage, "metric": detail["key"], "value": detail["matched_raw"]}
-            for detail in rule["details"]
-        )
-    for metric, value in assessment["aggregation"].items():
-        records.append({
-            "stage": "aggregation",
-            "metric": metric,
-            "value": null_output if value is None else value,
-        })
-    for metric in (
-        "active_rule_count", "excluded_total", "unique_rule_only_total",
-        "accounting_balanced", "retained_fraction", "overlap_variants",
-        "sample_size_outlier_standard_deviations",
-        "sample_size_reference_quantile",
-        "sample_size_minimum_fraction_of_reference", "definition",
-    ):
-        value = assessment[metric]
-        records.append({
-            "stage": "assessment",
-            "metric": metric,
-            "value": null_output if value is None else value,
-        })
-    return records
-
-
-def _rule_report_records(assessment: dict[str, Any]) -> list[dict[str, Any]]:
-    records = []
-    for rule in assessment["rules"]:
-        records.append({
-            "record_type": "rule",
-            "rule_number": rule["number"],
-            "category": rule["category"],
-            "rule": rule["label"],
-            "purpose": rule["purpose"],
-            "criterion": rule["criterion"],
-            "decision": rule["decision"],
-            "variants_matching_in_raw_vcf": rule["failed_raw"],
-            "fraction_matching_in_raw_vcf": rule["failed_fraction_raw"],
-            "variants_unique_to_rule": rule["unique_only_raw"],
-            "variants_overlapping_other_rules": rule["overlap_raw"],
-        })
-        for detail in rule["details"]:
-            records.append({
-                "record_type": "detail",
-                "rule_number": rule["number"],
-                "category": rule["category"],
-                "rule": rule["label"],
-                "purpose": rule["purpose"],
-                "criterion": rule["criterion"],
-                "detail_key": detail["key"],
-                "detail": detail["label"],
-                "decision": detail["decision"],
-                "variants_matching_in_raw_vcf": detail["matched_raw"],
-                "fraction_matching_in_raw_vcf": detail[
-                    "matched_fraction_raw"
-                ],
-            })
-    for inactive in assessment.get("inactive_rules") or ():
-        records.append({
-            "record_type": "inactive_rule",
-            "category": inactive["category"],
-            "rule": inactive["label"],
-            "purpose": inactive["reason"],
-            "decision": "inactive",
-        })
-    return records
-
-
 def _write_assessment_reports(
     assessment: dict[str, Any],
     report_paths: dict[str, Path],
@@ -1673,23 +1569,16 @@ def _write_assessment_reports(
             "Generate and validate the QC reports",
         ):
             write_delimited_report(
-                _metric_report_records(assessment, null_output),
+                qc_metric_records(assessment),
                 staged_paths["summary"],
-                fieldnames=("stage", "metric", "value"),
+                fieldnames=QC_METRIC_COLUMNS,
                 delimiter=delimiter,
                 null_value=null_output,
             )
             write_delimited_report(
-                _rule_report_records(assessment),
+                qc_rule_records(assessment),
                 staged_paths["rules"],
-                fieldnames=(
-                    "record_type", "rule_number", "category", "rule",
-                    "purpose", "criterion", "detail_key", "detail", "decision",
-                    "variants_matching_in_raw_vcf",
-                    "fraction_matching_in_raw_vcf",
-                    "variants_unique_to_rule",
-                    "variants_overlapping_other_rules",
-                ),
+                fieldnames=QC_RULE_COLUMNS,
                 delimiter=delimiter,
                 null_value=null_output,
             )

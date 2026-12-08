@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from html import escape
+from itertools import groupby
 import json
 import os
 from typing import Any, Mapping, Sequence
@@ -31,42 +32,61 @@ _QC_TERMINAL_LABEL_WIDTH: ContextVar[int | None] = ContextVar(
     "qc_terminal_label_width", default=None,
 )
 QC_SUMMARY_COLUMNS = (
-    "record_type",
-    "dataset_id",
-    "genome_build",
-    "order",
-    "section",
-    "key",
-    "detail_key",
-    "label",
-    "category",
-    "purpose",
-    "criterion",
-    "decision",
-    "raw_value",
-    "qc_passed_value",
-    "variants_matching_raw",
-    "fraction_matching_raw",
-    "variants_unique_to_rule",
-    "variants_overlapping_other_rules",
-    "provenance_value",
-    "raw_variants",
-    "qc_passed_variants",
-    "excluded_variants",
-    "variants_unique_to_one_rule",
-    "variants_matching_multiple_rules",
-    "retained_fraction",
-    "accounting_balanced",
-    "requested_threads",
-    "polars_thread_pool_size",
-    "thread_budget_enforced",
-    "raw_vcf",
-    "metric_report",
-    "rule_report",
-    "assessment_json",
-    "summary_csv",
-    "html_report",
+    "dataset_id", "genome_build", "input_variants", "passed_all_checks",
+    "failed_at_least_one_check", "percent_passed", "failed_multiple_checks",
 )
+QC_METRIC_COLUMNS = (
+    "metric_group", "metric", "all_input_variants", "variants_passing_all_checks",
+)
+QC_RULE_COLUMNS = (
+    "row_type", "rule", "pass_condition", "reason", "action", "variant_count",
+    "percent_of_input", "failed_only_this_check",
+    "also_failed_another_check",
+)
+_QC_METRICS = (
+    ("Variant composition", (
+        ("num_records", "Variants"),
+        ("num_snps", "SNPs"),
+        ("num_indels", "Indels"),
+        ("num_other_variants", "Other variants"),
+        ("num_non_snps", "All non-SNP variants"),
+        ("transitions", "Transitions"),
+        ("transversions", "Transversions"),
+        ("ts_tv_ratio", "Transition/transversion ratio"),
+    )),
+    ("Allele frequency and imputation quality", (
+        ("format_af_missing", "Missing study AF for MAF"),
+        ("study_af_missing", "Missing study AF for reference comparison"),
+        ("external_af_missing", "Missing reference allele frequency"),
+        ("af_comparable", "Comparable study and reference frequencies"),
+        ("af_difference_above_cutoff", "AF difference above cutoff"),
+        ("format_si_missing", "Missing imputation quality score"),
+    )),
+    ("Effective sample size (Neff)", (
+        ("effective_sample_size_available", "Variants with usable Neff"),
+        ("effective_sample_size_missing_or_invalid", "Variants with missing or invalid Neff"),
+        ("effective_sample_size_minimum", "Minimum Neff"),
+        ("effective_sample_size_maximum", "Maximum Neff"),
+        ("effective_sample_size_mean", "Mean Neff"),
+        ("effective_sample_size_standard_deviation", "Standard deviation of Neff"),
+        ("effective_sample_size_reference_quantile_value", "Neff benchmark"),
+        ("effective_sample_size_minimum_threshold", "Low-Neff threshold"),
+        ("effective_sample_size_below_minimum_threshold", "Variants below the low-Neff threshold"),
+        ("effective_sample_size_below_minimum_threshold_fraction", "Fraction of usable Neff values below threshold"),
+        ("effective_sample_size_outlier_threshold", "High-Neff diagnostic threshold"),
+        ("effective_sample_size_above_outlier_threshold", "Variants above the high-Neff threshold"),
+    )),
+)
+_QC_RULE_TITLES = {
+    "significance": "P-value range",
+    "allele_frequency": "Minor allele frequency",
+    "imputation_quality": "Imputation quality",
+    "external_af_concordance": "Study–reference frequency difference",
+    "palindromic_variants": "Palindromic SNPs",
+    "mhc_region": "MHC region",
+    "variant_type": "Variant type",
+}
+
 
 def _qc_label_width(indent: int) -> int:
     """Pad labels so every QC field colon has one terminal column."""
@@ -1129,142 +1149,93 @@ def qc_summary_screen_lines(
 def qc_summary_csv_records(
     assessment: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
-    """Return one overall row plus validation, metric, rule, and detail rows."""
-    raw = assessment["raw"]
-    passed = assessment["qc_passed"]
-    aggregation = assessment.get("aggregation") or {}
-    reports = assessment.get("reports") or {}
-    common = {
+    """Return one outcome row for the assessed dataset."""
+    input_count = assessment["raw"]["num_records"]
+    passed_count = assessment["qc_passed"]["num_records"]
+    return [{
         "dataset_id": assessment.get("dataset_id"),
         "genome_build": assessment.get("genome_build"),
-    }
-    records = [{
-        **common,
-        "record_type": "overall",
-        "section": "assessment",
-        "raw_variants": raw.get("num_records"),
-        "qc_passed_variants": passed.get("num_records"),
-        "excluded_variants": assessment.get("excluded_total"),
-        "variants_unique_to_one_rule": assessment.get("unique_rule_only_total"),
-        "variants_matching_multiple_rules": assessment.get("overlap_variants"),
-        "retained_fraction": assessment.get("retained_fraction"),
-        "accounting_balanced": assessment.get("accounting_balanced"),
-        "requested_threads": aggregation.get("requested_threads"),
-        "polars_thread_pool_size": aggregation.get("polars_thread_pool_size"),
-        "thread_budget_enforced": aggregation.get("thread_budget_enforced"),
-        "raw_vcf": assessment.get("raw_vcf"),
-        "metric_report": reports.get("summary"),
-        "rule_report": reports.get("rules"),
-        "assessment_json": reports.get("json"),
-        "summary_csv": reports.get("csv"),
-        "html_report": reports.get("html"),
+        "input_variants": input_count,
+        "passed_all_checks": passed_count,
+        "failed_at_least_one_check": assessment.get("excluded_total"),
+        "percent_passed": 100 * passed_count / input_count if input_count else None,
+        "failed_multiple_checks": assessment.get("overlap_variants"),
     }]
-    for order, (key, value) in enumerate(
-        (assessment.get("vcf_header_validation") or {}).items(), 1,
-    ):
+
+
+def qc_metric_records(assessment: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Pair input and passing values without changing the stored metric units."""
+    return [
+        {
+            "metric_group": group,
+            "metric": label,
+            "all_input_variants": assessment["raw"].get(key),
+            "variants_passing_all_checks": assessment["qc_passed"].get(key),
+        }
+        for group, metrics in _QC_METRICS
+        for key, label in metrics
+    ]
+
+
+def qc_rule_records(assessment: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Report overall failures separately from observed reason counts."""
+    records = []
+    for rule in assessment.get("rules") or ():
+        rule_label = _QC_RULE_TITLES.get(rule["key"], rule["label"])
+        common = {"rule": rule_label, "pass_condition": _rule_condition(rule)}
         records.append({
             **common,
-            "record_type": "validation",
-            "order": order,
-            "section": "vcf_header_validation",
-            "key": key,
-            "label": key.replace("_", " ").title(),
-            "raw_value": (
-                ",".join(str(item) for item in value)
-                if isinstance(value, (list, tuple)) else value
-            ),
+            "row_type": "rule",
+            "action": _decision_label(rule["decision"]),
+            "percent_of_input": 100 * rule["failed_fraction_raw"]
+            if rule.get("failed_fraction_raw") is not None else None,
+            "variant_count": rule["failed_raw"],
+            "failed_only_this_check": rule["unique_only_raw"],
+            "also_failed_another_check": rule["overlap_raw"],
         })
-    metric_keys = list(raw)
-    metric_keys.extend(key for key in passed if key not in raw)
-    for order, key in enumerate(metric_keys, 1):
-        records.append({
-            **common,
-            "record_type": "metric",
-            "order": order,
-            "section": "raw_vs_qc_passed",
-            "key": key,
-            "label": key.replace("_", " ").title(),
-            "raw_value": raw.get(key),
-            "qc_passed_value": passed.get(key),
-        })
-    for order, rule in enumerate(assessment.get("rules") or (), 1):
-        records.append({
-            **common,
-            "record_type": "rule",
-            "order": order,
-            "section": "active_qc_rules",
-            "key": rule.get("key"),
-            "label": rule.get("label"),
-            "category": rule.get("category"),
-            "purpose": rule.get("purpose"),
-            "criterion": rule.get("criterion"),
-            "decision": rule.get("decision"),
-            "variants_matching_raw": rule.get("failed_raw"),
-            "fraction_matching_raw": rule.get("failed_fraction_raw"),
-            "variants_unique_to_rule": rule.get("unique_only_raw"),
-            "variants_overlapping_other_rules": rule.get("overlap_raw"),
-        })
-        for detail_order, detail in enumerate(rule.get("details") or (), 1):
+        for detail in rule.get("details") or ():
+            matches = detail["matched_raw"]
+            action = detail["decision"]
+            fraction = detail.get("matched_fraction_raw")
             records.append({
                 **common,
-                "record_type": "rule_detail",
-                "order": "%s.%s" % (order, detail_order),
-                "section": "active_qc_rules",
-                "key": rule.get("key"),
-                "detail_key": detail.get("key"),
-                "label": detail.get("label"),
-                "category": rule.get("category"),
-                "purpose": rule.get("purpose"),
-                "criterion": rule.get("criterion"),
-                "decision": detail.get("decision"),
-                "variants_matching_raw": detail.get("matched_raw"),
-                "fraction_matching_raw": detail.get("matched_fraction_raw"),
+                "row_type": "reason",
+                "reason": _reason_label(assessment, rule, detail),
+                "action": _decision_label(action),
+                "variant_count": matches,
+                "percent_of_input": 100 * fraction if fraction is not None else None,
             })
-    for order, inactive in enumerate(assessment.get("inactive_rules") or (), 1):
-        records.append({
-            **common,
-            "record_type": "inactive_rule",
-            "order": order,
-            "section": "inactive_qc_rules",
-            "key": inactive.get("key"),
-            "label": inactive.get("label"),
-            "category": inactive.get("category"),
-            "purpose": inactive.get("reason"),
-            "decision": "inactive",
-        })
-    provenance = assessment.get("vcf_provenance") or {}
-    records.append({
-        **common,
-        "record_type": "vcf_provenance",
-        "order": 1,
-        "section": "vcf_scientific_provenance",
-        "key": "status",
-        "label": "Scientific provenance status",
-        "provenance_value": provenance.get("status"),
-    })
-    for order, (key, value) in enumerate(
-        (provenance.get("values") or {}).items(), 2,
-    ):
-        records.append({
-            **common,
-            "record_type": "vcf_provenance",
-            "order": order,
-            "section": "vcf_scientific_provenance",
-            "key": key,
-            "label": _provenance_label(key),
-            "provenance_value": value,
-        })
-    for order, (key, value) in enumerate(aggregation.items(), 1):
-        records.append({
-            **common,
-            "record_type": "provenance",
-            "order": order,
-            "section": "aggregation",
-            "key": key,
-            "label": key.replace("_", " ").title(),
-            "raw_value": value,
-        })
+    records.extend({
+        "row_type": "inactive_rule",
+        "rule": _QC_RULE_TITLES.get(rule["key"], rule["label"]),
+        "reason": rule["reason"],
+        "action": "Inactive",
+    } for rule in assessment.get("inactive_rules") or ())
     return records
+
+
+def _reason_label(
+    assessment: Mapping[str, Any], rule: Mapping[str, Any], detail: Mapping[str, Any],
+) -> str:
+    label = detail["label"]
+    if rule["key"] == "external_af_concordance" and detail["key"] == "missing_reference":
+        return "Reference allele frequency missing"
+    if rule["key"] == "significance":
+        tag = (assessment.get("field_labels") or {}).get("log_pvalue_format")
+        if tag:
+            return label.replace(tag, "−log₁₀(p)")
+    return label
+
+
+def _rule_condition(rule: Mapping[str, Any]) -> str:
+    criterion = str(rule.get("criterion") or "").replace(
+        "exclude from the virtual subset", "fail this check",
+    ).replace("retain in the virtual subset", "pass this check")
+    if rule["key"] == "mhc_region":
+        return "Outside " + criterion
+    if rule["key"] == "palindromic_variants":
+        return "Exclude " + criterion
+    return criterion
 
 
 def _html_value(value: Any) -> str:
@@ -1330,7 +1301,7 @@ def _html_key_values(
 _QC_HTML_STYLES = """
 :root{
   --ink:#172b3a;--muted:#536777;--line:#d8e2e8;--panel:#fff;
-  --canvas:#f3f6f8;--brand:#165c64;--ok:#166534;--error:#991b1b;
+  --canvas:#f3f6f8;--brand:#165c64;
 }
 *{box-sizing:border-box}
 html{scroll-padding-top:20px}
@@ -1363,22 +1334,6 @@ a:focus-visible,summary:focus-visible{outline:3px solid #126f86;outline-offset:3
 .metric-label{font-size:13px;font-weight:700;color:var(--muted)}
 .metric-value{font-size:24px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .notice{padding:10px 14px;background:#eef5f9;border-left:4px solid #317798;border-radius:5px}
-.badge,.category{display:inline-block;padding:3px 8px;border-radius:5px;font-size:12px;font-weight:700}
-.badge.ok{color:var(--ok);background:#e2f4e8}
-.badge.fail{color:var(--error);background:#fee2e2}
-.category{color:var(--brand);background:#e8f4f3}
-.findings{margin:14px 0 0;padding-left:22px}.findings li+li{margin-top:6px}
-.rule-list{display:grid;gap:12px}
-.rule-card{border:1px solid var(--line);border-left:3px solid #5a9f9e;border-radius:8px;padding:16px}
-.rule-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 18px;flex-wrap:wrap}
-.rule-head h3{margin:4px 0 0;font-size:18px}
-.rule-impact strong{font-size:20px;font-variant-numeric:tabular-nums}
-.rule-impact span{display:block;color:var(--muted);font-size:13px}
-.rule-purpose{margin:8px 0}
-.rule-meta{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,3fr);gap:4px 12px;margin:10px 0}
-.rule-meta dt{font-weight:650;color:var(--muted)}.rule-meta dd{margin:0;overflow-wrap:anywhere}
-.impact-bar{height:6px;margin:10px 0;background:#e6edf0;border-radius:8px;overflow:hidden}
-.impact-bar span{display:block;height:100%;width:var(--impact);background:#5a9f9e}
 details{margin:12px 0;border:1px solid var(--line);border-radius:7px;background:#fbfcfd}
 summary{cursor:pointer;padding:8px 12px;font-weight:650}
 details[open]>summary{border-bottom:1px solid var(--line)}
@@ -1392,15 +1347,14 @@ tbody tr:last-child>*{border-bottom:0}
 .path{overflow-wrap:anywhere}
 @media(max-width:700px){
   .page-header{padding:24px 16px}.container{padding:14px 10px 32px}
-  .report-section{padding:14px}.rule-card{padding:12px}
-  .rule-meta{grid-template-columns:minmax(105px,1fr) minmax(0,2fr)}
+  .report-section{padding:14px}
   .key-value th{width:42%}th,td{padding:7px 8px}
 }
 @media print{
   body,.page-header{background:#fff;color:var(--ink)}
   .page-header{padding:0;border:0}.page-header .lede{color:var(--muted)}
   .container{max-width:none;padding:0}.section-nav{display:none}
-  .table-wrap{overflow:visible}.rule-card{break-inside:avoid}
+  .table-wrap{overflow:visible}
   details::details-content{display:block;content-visibility:visible}
   thead{display:table-header-group}
 }
@@ -1409,8 +1363,8 @@ tbody tr:last-child>*{border-bottom:0}
 
 def _decision_label(value: Any) -> str:
     return {
-        "exclude_from_virtual_subset": "Flag under QC rules",
-        "retain_by_configured_policy": "Passes this check",
+        "exclude_from_virtual_subset": "Fail this check",
+        "retain_by_configured_policy": "Pass this check",
         "inactive": "Inactive",
     }.get(str(value), str(value).replace("_", " ").capitalize())
 
@@ -1422,100 +1376,72 @@ def _missing_policy_label(value: Any) -> str:
     }.get(str(value), _decision_label(value))
 
 
-def _html_percent(numerator: Any, denominator: Any) -> str:
-    return format_metric_percent(numerator, denominator)
-
-
-def _html_rule_cards(assessment: Mapping[str, Any]) -> str:
-    raw_total = (assessment.get("raw") or {}).get("num_records")
-    cards = []
-    for rule in assessment.get("rules") or ():
-        fraction = 100.0 * float(rule.get("failed_fraction_raw") or 0.0)
-        width = min(100.0, max(0.0, fraction))
-        detail_rows = [
-            (
-                detail.get("label"),
-                _decision_label(detail.get("decision")),
-                "%s (%s)" % (
-                    format_metric_count(detail.get("matched_raw")),
-                    _html_percent(detail.get("matched_raw"), raw_total),
-                ),
-            )
-            for detail in rule.get("details") or ()
-        ]
-        cards.append(
-            '<article class="rule-card"><div class="rule-head"><div>'
-            '<span class="category">%s</span><h3>Rule %s · %s</h3></div>'
-            '<div class="rule-impact"><strong>%s</strong><span>%s of input</span>'
-            '</div></div><p class="rule-purpose">%s</p>'
-            '<div class="impact-bar" aria-hidden="true"><span style="--impact:%.6g%%">'
-            '</span></div><dl class="rule-meta"><dt>Condition</dt><dd>%s</dd>'
-            '<dt>Decision</dt><dd>%s</dd><dt>Failed this check</dt><dd>%s</dd>'
-            '<dt>Failed only this check</dt><dd>%s</dd>'
-            '<dt>Also failed another check</dt><dd>%s</dd></dl>'
-            '<details><summary>Counts by reason</summary>%s</details></article>'
-            % (
-                escape(str(rule.get("category") or "Unclassified")),
-                _html_cell(rule.get("number")),
-                escape(str(rule.get("label") or "Unnamed rule")),
-                escape(format_metric_count(rule.get("failed_raw"))),
-                escape(_html_percent(rule.get("failed_raw"), raw_total)),
-                escape(str(rule.get("purpose") or "").replace(
-                    "Restricts the virtual subset to ", "Allows only ",
-                )),
-                width,
-                escape(str(rule.get("criterion") or "").replace(
-                    "exclude from the virtual subset", "fail this check",
-                ).replace("retain in the virtual subset", "pass this check")),
-                escape(_decision_label(rule.get("decision"))),
-                escape(format_metric_count(rule.get("failed_raw"))),
-                escape(format_metric_count(rule.get("unique_only_raw"))),
-                escape(format_metric_count(rule.get("overlap_raw"))),
-                _html_table(("Reason", "Result", "Variants"), detail_rows),
-            )
-        )
-    return '<div class="rule-list">%s</div>' % "".join(cards)
-
-
-def _html_key_findings(assessment: Mapping[str, Any]) -> str:
-    raw = assessment["raw"]
-    rules = list(assessment.get("rules") or ())
-    findings = []
-    if rules:
-        largest = max(rules, key=lambda rule: int(rule.get("failed_raw") or 0))
-        findings.append(
-            "%s had the most failures among the individual rules (%s variants, "
-            "%s of input)."
-            % (
-                largest.get("label"),
-                format_metric_count(largest.get("failed_raw")),
-                _html_percent(largest.get("failed_raw"), raw.get("num_records")),
-            )
-        )
-    score_rule = next(
-        (rule for rule in rules if rule.get("key") == "imputation_quality"), {},
+def _html_rule_results(assessment: Mapping[str, Any]) -> str:
+    rows = []
+    details = []
+    inactive = []
+    for title, rule_records in groupby(qc_rule_records(assessment), key=lambda row: row["rule"]):
+        rule, *reasons = rule_records
+        if rule["row_type"] == "inactive_rule":
+            inactive.append((title, rule["reason"]))
+            continue
+        percentage = rule["percent_of_input"]
+        rows.append((
+            title, rule["pass_condition"], rule["variant_count"],
+            None if percentage is None else f"{percentage:.4f}%",
+            rule["failed_only_this_check"], rule["also_failed_another_check"],
+        ))
+        details.append(_html_disclosure(title + " — counts by reason", _html_table(
+            ("Reason", "Variant count", "Action"),
+            [(row["reason"], row["variant_count"], row["action"]) for row in reasons],
+        )))
+    return _html_table(
+        ("Rule", "Pass condition", "Variants failing", "% of input",
+         "Failed only this check", "Also failed another check"), rows,
+    ) + "".join(details) + (
+        _html_disclosure("Inactive checks", _html_table(("Rule", "Why inactive"), inactive))
+        if inactive else ""
     )
-    if score_rule:
-        missing = _rule_detail(score_rule, "missing").get("matched_raw")
-        low = _rule_detail(score_rule, "below_minimum").get("matched_raw")
-        counts = [
-            f"{format_metric_count(missing)} missing",
-            f"{format_metric_count(low)} below the minimum",
-        ]
-        above = _rule_detail(score_rule, "above_maximum")
-        if above:
-            counts.append(f'{format_metric_count(above.get("matched_raw"))} above the maximum')
-        findings.append(
-            "Imputation quality scores: %s. See the VCF field provenance below."
-            % ", ".join(counts)
-        )
-    findings.append(
-        "%s variants match more than one active condition; per-rule totals must "
-        "not be added together."
-        % format_metric_count(assessment.get("overlap_variants"))
+
+
+def _html_variant_metrics(assessment: Mapping[str, Any]) -> str:
+    return "".join(
+        "<h3>%s</h3>%s" % (escape(group), _html_table(
+            ("Metric", "All input variants", "Variants passing all checks"),
+            [(row["metric"], row["all_input_variants"],
+              row["variants_passing_all_checks"]) for row in rows],
+        ))
+        for group, rows in groupby(qc_metric_records(assessment), key=lambda row: row["metric_group"])
     )
-    return '<ul class="findings">%s</ul>' % "".join(
-        "<li>%s</li>" % escape(item) for item in findings
+
+
+def _html_main_finding(assessment: Mapping[str, Any]) -> str:
+    largest = max(
+        assessment.get("rules") or (), key=lambda rule: rule["failed_raw"], default=None,
+    )
+    if not largest or not largest["failed_raw"]:
+        return ""
+    count = format_metric_count(largest["failed_raw"])
+    title = _QC_RULE_TITLES.get(largest["key"], largest["label"])
+    failures = sorted(
+        (
+            detail for detail in largest.get("details") or ()
+            if detail["decision"] == "exclude_from_virtual_subset" and detail["matched_raw"]
+        ),
+        key=lambda detail: detail["matched_raw"],
+        reverse=True,
+    )
+    reasons = " · ".join(
+        "%s (%s)" % (escape(_reason_label(assessment, largest, detail)), format_metric_count(detail["matched_raw"]))
+        for detail in failures[:2]
+    )
+    return (
+        '<p class="notice"><strong>%s</strong> had the most failures (%s variants). '
+        'Pass condition: %s.%s</p>'
+        % (
+            escape(title), escape(count), escape(_rule_condition(largest).rstrip(".")),
+            f'<br><span class="muted">{reasons}</span>' if reasons else "",
+        )
     )
 
 
@@ -1559,74 +1485,32 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
     """Render a self-contained report from the reconciled assessment evidence."""
     raw = assessment["raw"]
     passed = assessment["qc_passed"]
-    retained = format_metric_percent(passed.get("num_records"), raw.get("num_records"))
+    input_count = raw.get("num_records")
+    retained = format_metric_percent(passed.get("num_records"), input_count, 4) if input_count else ""
     cards = (
-        ("Input variants", format_metric_count(raw.get("num_records"))),
-        ("Variants passing QC rules", format_metric_count(passed.get("num_records"))),
-        ("Flagged by ≥1 rule", format_metric_count(assessment.get("excluded_total"))),
-        ("Percentage passing QC rules", retained),
+        ("Input variants", format_metric_count(raw.get("num_records")), ""),
+        ("Passed all checks", format_metric_count(passed.get("num_records")), retained + " of input" if retained else ""),
+        ("Failed at least one check", format_metric_count(assessment.get("excluded_total")), ""),
     )
     metric_cards = '<div class="metrics">%s</div>' % "".join(
         '<div class="metric"><div class="metric-label">%s</div>'
-        '<div class="metric-value">%s</div></div>'
-        % (escape(label), escape(value)) for label, value in cards
+        '<div class="metric-value">%s</div>%s</div>'
+        % (escape(label), escape(value), f'<div class="muted">{escape(note)}</div>' if note else "")
+        for label, value, note in cards
     )
     header = assessment.get("vcf_header_validation") or {}
-    header_rows = (
+    input_validation_rows = (
+        ("Input VCF", os.path.basename(str(assessment.get("raw_vcf") or ""))),
         ("Validation status", header.get("status")),
+        ("Reference-frequency tag", assessment.get("external_af_name")),
+    )
+    header_rows = (
+        ("Declared contigs", header.get("declared_contig_count")),
         ("Required field count", header.get("required_field_count")),
         ("Required declared fields", header.get("required_fields")),
         ("Declared INFO fields", header.get("declared_info_field_count")),
         ("Declared FORMAT fields", header.get("declared_format_field_count")),
     )
-    input_validation_rows = (
-        ("Dataset", assessment.get("dataset_id")),
-        (
-            "Input VCF",
-            os.path.basename(str(assessment.get("raw_vcf") or "")),
-        ),
-        ("Genome build", assessment.get("genome_build")),
-        ("Declared contigs", header.get("declared_contig_count")),
-        ("Total variants", raw.get("num_records")),
-        ("Reference-frequency tag", assessment.get("external_af_name")),
-        *header_rows,
-    )
-    accounting_rows = (
-        ("Input variants", raw.get("num_records")),
-        ("Variants passing QC rules", passed.get("num_records")),
-        ("Variants flagged by ≥1 rule", assessment.get("excluded_total")),
-        ("Variants unique to one rule", assessment.get("unique_rule_only_total")),
-        ("Variants matching multiple rules", assessment.get("overlap_variants")),
-        ("Percentage passing QC rules", retained),
-        ("Active rules", assessment.get("active_rule_count")),
-        ("Counts add up", assessment.get("accounting_balanced")),
-    )
-    metric_rows = [
-        (label, raw.get(key), passed.get(key))
-        for label, key in (
-            ("Variant records", "num_records"),
-            ("SNPs", "num_snps"),
-            ("Indels and other non-SNPs", "num_non_snps"),
-            ("Transition/transversion ratio", "ts_tv_ratio"),
-            ("Missing FORMAT/AF", "format_af_missing"),
-            ("Missing imputation quality score", "format_si_missing"),
-            ("Missing study INFO/AF", "study_af_missing"),
-            ("Missing reference AF", "external_af_missing"),
-            ("Comparable study/reference AF pairs", "af_comparable"),
-            ("AF differences above cutoff", "af_difference_above_cutoff"),
-            ("Usable effective sample sizes", "effective_sample_size_available"),
-            ("Missing/invalid effective sample sizes", "effective_sample_size_missing_or_invalid"),
-            ("Minimum effective sample size", "effective_sample_size_minimum"),
-            ("Maximum effective sample size", "effective_sample_size_maximum"),
-            ("Mean effective sample size", "effective_sample_size_mean"),
-            ("Effective sample-size sample SD", "effective_sample_size_standard_deviation"),
-            ("Low-Neff threshold", "effective_sample_size_minimum_threshold"),
-            ("Below low-Neff threshold", "effective_sample_size_below_minimum_threshold"),
-            ("Below low-Neff fraction", "effective_sample_size_below_minimum_threshold_fraction"),
-            ("Upper-tail diagnostic threshold", "effective_sample_size_outlier_threshold"),
-            ("Upper-tail diagnostic count", "effective_sample_size_above_outlier_threshold"),
-        )
-    ]
     policy = assessment.get("variant_qc_policy") or {}
     policy_rows = (
         ("Minimum −log10(P)", "Disabled" if policy.get("minimum_neglog10_p") is None else policy.get("minimum_neglog10_p")),
@@ -1645,6 +1529,9 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
         ("Exclude frequency-ambiguous palindromic SNPs", policy.get("remove_palindromic")),
         ("Palindromic AF interval", "%s–%s" % (policy.get("palindromic_lower"), policy.get("palindromic_upper"))),
         ("Exclude configured MHC region", policy.get("remove_mhc")),
+        ("Neff benchmark quantile", assessment.get("sample_size_reference_quantile")),
+        ("Minimum fraction of Neff benchmark", assessment.get("sample_size_minimum_fraction_of_reference")),
+        ("High-Neff standard deviation multiplier", assessment.get("sample_size_outlier_standard_deviations")),
         ("MHC interval", "%s:%s–%s" % (policy.get("mhc_chromosome"), policy.get("mhc_start"), policy.get("mhc_end")) if policy.get("remove_mhc") else "Inactive"),
     )
     fields = assessment.get("field_labels") or {}
@@ -1656,10 +1543,6 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
         ("Association −log10(P)", fields.get("log_pvalue_format")),
         ("Effective sample size", fields.get("effective_sample_size_format")),
     )
-    inactive_rows = [
-        (item.get("label"), item.get("category"), item.get("reason"))
-        for item in assessment.get("inactive_rules") or ()
-    ]
     aggregation = assessment.get("aggregation") or {}
     execution_rows = (
         ("Aggregation strategy", aggregation.get("aggregation_strategy")),
@@ -1673,58 +1556,40 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
     reports = assessment.get("reports") or {}
     output_rows = (
         ("Input GWAS-VCF", assessment.get("raw_vcf")),
-        ("Metric TSV", reports.get("summary")),
-        ("Rule TSV", reports.get("rules")),
+        ("Variant metrics TSV", reports.get("summary")),
+        ("QC rule results TSV", reports.get("rules")),
         ("Assessment JSON", reports.get("json")),
-        ("Summary CSV", reports.get("csv")),
-        ("Detailed HTML report", reports.get("html")),
-    )
-    status_class = "ok" if assessment.get("accounting_balanced") else "fail"
-    status = "RECONCILED" if assessment.get("accounting_balanced") else "FAILED"
-    reconciliation = (
-        '<div class="notice"><strong>Input total:</strong> '
-        '<span class="badge %s">%s</span> %s input = %s passing QC rules + %s flagged by QC rules.</div>'
-        % (
-            status_class, status, _html_cell(raw.get("num_records")),
-            _html_cell(passed.get("num_records")), _html_cell(assessment.get("excluded_total")),
-        )
+        ("QC summary CSV", reports.get("csv")),
     )
     sections = (
         (
-            "overview", "Results at a glance",
-            '<p class="section-note">QC reports which variants pass your checks. '
-            'It leaves the input VCF unchanged.</p>'
-            + metric_cards + reconciliation + _html_key_findings(assessment)
-            + _html_disclosure("How the counts add up", _html_key_values(accounting_rows)),
+            "overview", "QC outcome",
+            metric_cards + _html_main_finding(assessment)
+            + '<p class="section-note">The input VCF stays intact.</p>',
         ),
         (
-            "rules", "QC results by rule",
-            '<p class="section-note">Each rule is evaluated independently. '
-            'The same variant can appear in several rule counts.</p>'
-            + _html_rule_cards(assessment)
-            + _html_disclosure(
-                "Inactive QC rules",
-                _html_table(("Rule", "Category", "Why inactive"), inactive_rows),
-            ),
+            "rules", "Results by QC rule",
+            '<p class="section-note">%s variants failed more than one check. '
+            'Count each variant once in the overall outcome.</p>'
+            % _html_cell(assessment.get("overlap_variants")) + _html_rule_results(assessment),
         ),
         (
-            "comparison", "Metrics for all variants and variants passing QC rules",
-            _html_table(("Metric", "Input GWAS-VCF", "Variants passing QC rules"), metric_rows),
+            "comparison", "Variant metrics",
+            '<p class="section-note">Effective sample size diagnostics are descriptive.</p>'
+            + _html_variant_metrics(assessment),
         ),
         (
-            "input", "Input VCF and validation",
+            "input", "Input validation and data sources",
             _html_key_values(input_validation_rows)
-            + _html_disclosure("Scientific field provenance", _html_provenance(assessment)),
+            + _html_provenance(assessment)
+            + _html_disclosure("VCF header fields", _html_key_values(header_rows))
+            + _html_disclosure("VCF fields used for QC", _html_key_values(field_rows)),
         ),
         (
-            "settings", "Settings and run details",
-            _html_disclosure("Resolved scientific policy", _html_key_values(policy_rows))
-            + _html_disclosure("Resolved VCF fields", _html_key_values(field_rows))
-            + _html_disclosure("Execution provenance", _html_key_values(execution_rows)),
-        ),
-        (
-            "outputs", "Outputs",
-            _html_key_values(output_rows, path_labels=tuple(label for label, _ in output_rows)),
+            "settings", "Run settings and files",
+            _html_key_values(output_rows, path_labels=tuple(label for label, _ in output_rows))
+            + _html_disclosure("QC settings", _html_key_values(policy_rows))
+            + _html_disclosure("Execution details", _html_key_values(execution_rows)),
         ),
     )
     navigation = "".join(
@@ -1743,12 +1608,12 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>%s — PostGWAS QC report</title>
+<title>%s — PostGWAS QC Summary</title>
 <style>%s</style>
 </head>
 <body>
 <header class="page-header">
-  <h1>GWAS-VCF quality-control report</h1>
+  <h1>GWAS-VCF QC Summary</h1>
   <p class="lede">%s · %s</p>
 </header>
 <main class="container">

@@ -58,17 +58,20 @@ and MHC exclusion are off by default.
 
 ## Read the counts
 
-A variant can fail more than one rule. If 20 variants fail the MAF rule and 10
-fail the score rule, with five failing both, those two rules remove **25
-distinct variants**. If MAF comes first, the report assigns 20 primary
-removals to MAF and five to the score rule. The score rule still shows 10
-matches, including five that already failed MAF. Sum the primary removals
-to reconcile the total removed.
+The main rule table shows **Reason**, **Variant count**, and **Action**.
+The count is the number of input variants that matched the reason. An
+`EXCLUDE` action removes those variants. A `KEEP` action lets them pass this
+check. They can still fail another rule.
 
-In the reason TSV and summary CSV, `variants_matching_reason` is the count
-matching the rule and `variants_removed_for_this_reason` is the primary
-removal count. A `keep` policy may report missing values while allowing
-those records past that check.
+Expand **Removal accounting and FILTER IDs** for the first-failure audit.
+For example, if 20 variants fail MAF and 10 fail imputation quality, with five
+failing both, the result is 25 distinct removals. If MAF comes first, the
+audit assigns 20 removals to MAF and five to imputation quality.
+
+In the CSV and TSV, use `record_type=rule` for counts by reason and
+`record_type=primary_removal` for the first-failure counts. Both use the
+`variant_count` column. Sum only the primary-removal rows to reconcile
+the number of variants removed from the filtered VCF.
 
 ## Filtering options
 
@@ -239,8 +242,8 @@ uses the numbered `filter_post_imp` directory.
 | `<dataset>_<build>_filtered.vcf.gz.tbi` | The Tabix index for the passing VCF. |
 | `<dataset>_<build>_soft_filtered.vcf.gz` | Every input record, with FILTER IDs for each removal rule the record fails. Produced when `--write-soft-filter-vcf` is enabled. |
 | `<dataset>_<build>_soft_filtered.vcf.gz.tbi` | The Tabix index for the optional audit VCF. |
-| `qc_summary/<dataset>_<build>_filter_reason_summary.tsv` | One row per rule, including its condition, action, FILTER ID, number of matching variants, first-failure count, and overlap with earlier removal rules. |
-| `qc_summary/<dataset>_<build>_filter_summary.csv` | Overall input, passing, and removed counts, plus rule results, input validation, and report paths. |
+| `qc_summary/<dataset>_<build>_filter_reason_summary.tsv` | Rule counts and actions, followed by first-failure audit rows and reconciliation totals. |
+| `qc_summary/<dataset>_<build>_filter_summary.csv` | Overall input, passing, and removed counts, plus separate rule and first-failure audit rows, input validation, and report paths. |
 | `reports/<dataset>_<build>_filter_report.html` | Input validation, before-and-after counts, results by rule, first-failure accounting, resolved settings, and links to the supporting files. |
 | `<dataset>_<build>_mhc_exclude.bed` | The MHC interval used for filtering in zero-based, half-open BED coordinates. Produced when MHC exclusion is active. |
 

@@ -45,8 +45,7 @@ SUMMARY_COLUMNS = (
     "variants_removed",
     "variants_retained_percent",
     "soft_filter_variants",
-    "variants_matching_reason",
-    "variants_removed_for_this_reason",
+    "variant_count",
     "variants_failing_multiple_rules",
     "overlapping_rule_matches",
     "reconciliation_status",
@@ -252,8 +251,36 @@ def build_filtering_summary(
     }
 
 
+def filtering_rule_records(rules: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Show one count per reason, followed by the exclusive removal audit."""
+    reason_rows = []
+    audit_rows = []
+    for order, rule in enumerate(rules, 1):
+        removes = _rule_removes(rule)
+        common = {
+            "order": order,
+            "filter_id": rule.get("tag") if removes else None,
+            "category": rule.get("category"),
+            "reason": _display_rule_label(rule),
+        }
+        reason_rows.append({
+            **common,
+            "record_type": "rule",
+            "action": "remove" if removes else "keep",
+            "variant_count": rule.get("count"),
+            "bcftools_expression": rule.get("expr"),
+        })
+        if removes:
+            audit_rows.append({
+                **common,
+                "record_type": "primary_removal",
+                "variant_count": rule.get("primary_count"),
+            })
+    return reason_rows + audit_rows
+
+
 def filtering_summary_records(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Return one overall row plus one row per active rule for the CSV."""
+    """Return the overall result, rule counts, and separate removal audit rows."""
     outputs = summary["outputs"]
     common = {
         "dataset_id": summary["dataset_id"],
@@ -297,20 +324,9 @@ def filtering_summary_records(summary: Mapping[str, Any]) -> list[dict[str, Any]
         "html_report": outputs.get("html_report"),
         "filter_log": outputs.get("filter_log"),
     }]
-    for order, rule in enumerate(summary.get("rules") or (), 1):
-        removes = _rule_removes(rule)
-        records.append({
-            **common,
-            "record_type": "rule",
-            "order": order,
-            "filter_id": rule.get("tag") if removes else None,
-            "category": rule.get("category"),
-            "reason": rule.get("label"),
-            "action": rule.get("action", "remove"),
-            "variants_matching_reason": rule.get("count"),
-            "variants_removed_for_this_reason": rule.get("primary_count"),
-            "bcftools_expression": rule.get("expr"),
-        })
+    records.extend(
+        {**common, **row} for row in filtering_rule_records(summary.get("rules") or ())
+    )
     return records
 
 
@@ -665,77 +681,26 @@ def _key_value_table(
     return '<div class="table-wrap"><table class="key-value"><tbody>%s</tbody></table></div>' % body
 
 
-def _rule_count_interpretation(summary: Mapping[str, Any]) -> str:
-    """Explain first-failure attribution with one observed run example."""
-    removal_rules = [
-        rule for rule in summary.get("rules") or () if _rule_removes(rule)
+def _removal_audit_html(
+    summary: Mapping[str, Any], records: Sequence[Mapping[str, Any]],
+) -> str:
+    """Keep first-failure attribution available beside the main result table."""
+    details = [
+        (row["reason"], row["variant_count"], row["filter_id"])
+        for row in records if row["record_type"] == "primary_removal"
     ]
-    example_rule = next(
-        (
-            rule
-            for rule in removal_rules
-            if (
-                _earlier_rule_overlap(rule) is not None
-                and _earlier_rule_overlap(rule) > 0
-            )
-        ),
-        None,
-    )
-    if example_rule is None:
-        worked_example = (
-            '<div class="worked-example"><h3>Worked example</h3>'
-            '<p>No active rule in this run had an earlier-rule overlap greater '
-            'than zero. For every removal rule, the independent failure count '
-            'therefore equals its primary-removal count.</p></div>'
-        )
-    else:
-        failed = example_rule.get("count")
-        primary = example_rule.get("primary_count")
-        overlap = _earlier_rule_overlap(example_rule)
-        worked_example = (
-            '<div class="worked-example"><h3>Worked example from this run</h3>'
-            '<p><strong>%s</strong></p><dl class="example-counts">'
-            '<div><dt>Variants failing this rule</dt><dd>%s</dd></div>'
-            '<div><dt>Primary removals assigned here</dt><dd>%s</dd></div>'
-            '<div><dt>Overlapping earlier removal rules</dt><dd>%s</dd></div>'
-            '</dl><p>Every variant in the first count fails this rule and is '
-            'excluded from the hard-filtered VCF. The second and third counts '
-            'partition that failure count according to whether a primary '
-            'removal reason had already been assigned.</p></div>'
-            % (
-                escape(str(example_rule.get("label", "Removal rule"))),
-                _cell(failed),
-                _cell(primary),
-                _cell(overlap),
-            )
-        )
+    status = str(summary.get("reconciliation_status") or "Not available")
     return (
-        '<section id="rule-count-interpretation"><h2>How to read rule counts</h2>'
-        '<p class="section-note">Each active removal rule is evaluated '
-        'independently, but final removal accounting assigns every excluded '
-        'variant to exactly one primary reason.</p>'
-        '<div class="definition-grid">'
-        '<article class="definition"><h3>1. Variants failing this rule</h3>'
-        '<p>The independent number of variants satisfying this rule\'s failure '
-        'expression. A variant may appear in this count for several rules, so '
-        'these values must not be summed to estimate total removals.</p></article>'
-        '<article class="definition"><h3>2. Primary removals assigned here</h3>'
-        '<p>The subset first encountered at this rule after applying the '
-        'recorded audit order. These counts are mutually exclusive and their '
-        'sum must equal the number removed from the hard-filtered VCF.</p></article>'
-        '<article class="definition"><h3>3. Overlapping earlier removal rules</h3>'
-        '<p>Variants failing this rule whose primary reason was already assigned '
-        'to an earlier rule. They are still removed; they are simply not counted '
-        'a second time under this rule.</p></article></div>'
-        '<div class="formula"><strong>Per-rule identity</strong><code>'
-        'overlapping earlier removal rules = variants failing this rule − '
-        'primary removals assigned here</code></div>'
-        '%s'
-        '<div class="callout"><strong>Accounting rule:</strong> sum primary '
-        'removals, not independent rule-failure counts. The reconciliation '
-        'status confirms that primary removal assignments equal actual '
-        'hard-filter removals.</div></section>'
-        % worked_example
+        '<details><summary>Removal accounting and FILTER IDs</summary>'
+        '<p>Each removed variant is assigned to its first failed rule. '
+        'These assignments are counted once per variant.</p>%s'
+        '<p><strong>Reconciliation: %s.</strong> '
+        '%s assignments and %s variants removed from the filtered VCF.</p></details>'
+        % (
+            _table(("Reason", "Primary removals", "FILTER ID"), details),
+            escape(status), _cell(summary.get("primary_removed_total")),
+            _cell(summary.get("variants_removed")),
+        )
     )
 
 
@@ -808,7 +773,7 @@ def _input_validation_html(summary: Mapping[str, Any]) -> str:
 
 
 _STYLES = """
-:root{--ink:#172033;--muted:#64748b;--line:#dbe3ee;--canvas:#f4f7fb;--panel:#fff;--brand:#155e75;--brand2:#0891b2;--ok:#166534;--warn:#92400e}*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.page-header{padding:36px max(24px,calc((100vw - 1320px)/2));color:#fff;background:linear-gradient(135deg,#164e63,#0e7490)}.eyebrow{margin:0 0 5px;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.86}.page-header h1{margin:0;font-size:clamp(28px,4vw,44px);line-height:1.1}.page-header p{max-width:900px;margin:12px 0 0;color:#cffafe}.container{max-width:1320px;margin:0 auto;padding:26px 24px 58px}.notice,.callout,section{background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 7px 24px rgba(15,23,42,.05)}.notice{margin-bottom:20px;padding:14px 16px;border-left:4px solid var(--brand2)}.notice.validation-error{margin:16px 0 0;border-left-color:#dc2626;background:#fef2f2}.callout{margin:16px 0 0;padding:14px 16px;border-left:4px solid var(--brand2)}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:0 0 22px}.metric{padding:15px;border:1px solid var(--line);border-radius:11px;background:#fff}.metric-label{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}.metric-value{margin-top:4px;font-size:22px;font-weight:780;overflow-wrap:anywhere}.badge{display:inline-flex;padding:5px 9px;border-radius:999px;font-size:12px;font-weight:850}.badge.ok{color:var(--ok);background:#dcfce7}.badge.fail{color:#991b1b;background:#fee2e2}section{margin:18px 0;padding:22px}section h2{margin:0 0 5px;font-size:21px}section h3{margin:18px 0 5px;font-size:17px}.section-note{margin:0 0 14px;color:var(--muted)}.definition-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.definition{padding:16px;border:1px solid var(--line);border-radius:10px;background:#f8fafc}.definition h3,.worked-example h3{margin:0 0 7px;font-size:16px}.definition p,.worked-example p{margin:0}.worked-example p+p{margin-top:8px}.formula,.worked-example{margin-top:14px;padding:15px 16px;border-radius:10px;background:#ecfeff}.formula strong{display:block;margin-bottom:5px;color:var(--brand)}.formula code{font:600 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:normal}.example-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}.example-counts div{padding:10px;border:1px solid #a5f3fc;border-radius:8px;background:#fff}.example-counts dt{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase}.example-counts dd{margin:3px 0 0;font-size:20px;font-weight:800;color:var(--brand)}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}thead th{background:#ecfeff;color:#334155;font-size:12px;text-transform:uppercase;letter-spacing:.04em}.key-value th{width:290px;background:#f8fafc;color:#475569}.path{overflow-wrap:anywhere;word-break:break-word;color:#075985}.muted{color:var(--muted)}.footer{max-width:1320px;margin:0 auto;padding:0 24px 34px;color:var(--muted);font-size:13px}@media(max-width:900px){.definition-grid,.example-counts{grid-template-columns:1fr}}@media(max-width:700px){.container{padding:16px 10px 40px}section{padding:14px}.key-value th{width:42%}th,td{padding:8px}.page-header{padding:28px 18px}}@media print{body{background:#fff}.page-header{background:#fff;color:var(--ink);padding:0}.page-header p{color:var(--muted)}.container{max-width:none;padding:0}.notice,section{box-shadow:none;break-inside:avoid}.table-wrap{overflow:visible}a{color:inherit;text-decoration:none}}
+:root{--ink:#172033;--muted:#64748b;--line:#dbe3ee;--canvas:#f4f7fb;--panel:#fff;--brand:#155e75;--brand2:#0891b2;--ok:#166534;--warn:#92400e}*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.page-header{padding:36px max(24px,calc((100vw - 1320px)/2));color:#fff;background:linear-gradient(135deg,#164e63,#0e7490)}.eyebrow{margin:0 0 5px;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.86}.page-header h1{margin:0;font-size:clamp(28px,4vw,44px);line-height:1.1}.page-header p{max-width:900px;margin:12px 0 0;color:#cffafe}.container{max-width:1320px;margin:0 auto;padding:26px 24px 58px}.notice,section{background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 7px 24px rgba(15,23,42,.05)}.notice{margin-bottom:20px;padding:14px 16px;border-left:4px solid var(--brand2)}.notice.validation-error{margin:16px 0 0;border-left-color:#dc2626;background:#fef2f2}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;margin:0 0 22px}.metric{padding:15px;border:1px solid var(--line);border-radius:11px;background:#fff}.metric-label{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.05em;text-transform:uppercase}.metric-value{margin-top:4px;font-size:22px;font-weight:780;overflow-wrap:anywhere}.badge{display:inline-flex;padding:5px 9px;border-radius:999px;font-size:12px;font-weight:850}.badge.ok{color:var(--ok);background:#dcfce7}.badge.fail{color:#991b1b;background:#fee2e2}section{margin:18px 0;padding:22px}section h2{margin:0 0 5px;font-size:21px}section h3{margin:18px 0 5px;font-size:17px}.section-note{margin:0 0 14px;color:var(--muted)}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:9px}table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}thead th{background:#ecfeff;color:#334155;font-size:12px;text-transform:uppercase;letter-spacing:.04em}.key-value th{width:290px;background:#f8fafc;color:#475569}.path{overflow-wrap:anywhere;word-break:break-word;color:#075985}.muted{color:var(--muted)}.footer{max-width:1320px;margin:0 auto;padding:0 24px 34px;color:var(--muted);font-size:13px}@media(max-width:700px){.container{padding:16px 10px 40px}section{padding:14px}.key-value th{width:42%}th,td{padding:8px}.page-header{padding:28px 18px}}@media print{body{background:#fff}.page-header{background:#fff;color:var(--ink);padding:0}.page-header p{color:var(--muted)}.container{max-width:none;padding:0}.notice,section{box-shadow:none;break-inside:avoid}.table-wrap{overflow:visible}a{color:inherit;text-decoration:none}}
 """
 
 
@@ -834,46 +799,21 @@ def render_filtering_html(summary: Mapping[str, Any]) -> str:
         % (escape(label), escape(value))
         for label, value in cards
     )
-    status_class = "ok" if summary.get("reconciled") else "fail"
-    reconciliation = (
-        '<div class="notice"><strong>Removal reconciliation:</strong> '
-        '<span class="badge %s">%s</span> %s primary removal assignments and '
-        '%s hard removals.</div>'
-        % (
-            status_class,
-            escape(str(summary.get("reconciliation_status"))),
-            _cell(summary.get("primary_removed_total")),
-            _cell(summary.get("variants_removed")),
-        )
+    reconciliation_warning = (
+        "" if summary.get("reconciled") else
+        '<p class="notice validation-error">Removal accounting could not be reconciled. '
+        'See the filtering log for details.</p>'
     )
-
-    rule_rows = []
-    for order, rule in enumerate(summary.get("rules") or (), 1):
-        removes = _rule_removes(rule)
-        failure_count = (
-            rule.get("count")
-            if removes
-            else "%s observed; not a removal rule" % _count(rule.get("count"))
-        )
-        rule_rows.append((
-            order,
-            rule.get("tag") if removes else "Not applied",
-            str(rule.get("category", "")).replace("_", " ").title(),
-            _display_rule_group(rule)[0] or "Not specified",
-            _display_rule_label(rule),
-            _display_rule_action(rule),
-            failure_count,
-            rule.get("primary_count") if removes else "Not applicable",
-            _earlier_rule_overlap(rule) if removes else "Not applicable",
-            rule.get("expr"),
-        ))
+    rule_records = filtering_rule_records(summary.get("rules") or ())
     rule_table = _table(
-        (
-            "Order", "FILTER ID", "Category", "Rule family", "Rule", "Action",
-            "Variants failing this rule", "Primary removals assigned here",
-            "Overlapping earlier removal rules", "bcftools expression",
-        ),
-        rule_rows,
+        ("Reason", "Variant count", "Action"),
+        [
+            (
+                row["reason"], row["variant_count"],
+                "EXCLUDE" if row["action"] == "remove" else "KEEP",
+            )
+            for row in rule_records if row["record_type"] == "rule"
+        ],
     )
 
     flow_rows = [
@@ -931,11 +871,12 @@ def render_filtering_html(summary: Mapping[str, Any]) -> str:
     )
     sections = "".join((
         _input_validation_html(summary),
-        _rule_count_interpretation(summary),
         '<section><h2>Variant flow and exact accounting</h2><p class="section-note">Counts are copied from the validated filtering audit and hard-filter output.</p>%s</section>'
         % _key_value_table(tuple(flow_rows)),
-        '<section><h2>Filtering plan and rule results</h2><p class="section-note">The table lists every applied EXCLUDE or KEEP policy in the recorded first-failure audit order, followed by its observed result. Independent rule-failure counts may overlap; primary-removal counts are mutually exclusive. Rows with action KEEP report an observed condition count and mark removal attribution as not applicable.</p>%s</section>'
-        % rule_table,
+        '<section><h2>Results by filtering rule</h2>'
+        '<p class="section-note">The count shows how many input variants matched each reason. '
+        'A variant can match several reasons. KEEP lets the variant pass this check.</p>%s%s</section>'
+        % (rule_table, _removal_audit_html(summary, rule_records)),
         '<section><h2>Resolved scientific policy</h2><p class="section-note">These are the effective schema-validated settings used for this run.</p>%s</section>'
         % _key_value_table(settings),
         '<section><h2>Outputs</h2>%s</section>'
@@ -982,7 +923,7 @@ def render_filtering_html(summary: Mapping[str, Any]) -> str:
         escape(str(summary["dataset_id"])),
         escape(str(summary["genome_build"])),
         metrics,
-        reconciliation,
+        reconciliation_warning,
         sections,
     )
 
@@ -997,6 +938,7 @@ def write_filtering_html_report(
 __all__ = [
     "SUMMARY_COLUMNS",
     "build_filtering_summary",
+    "filtering_rule_records",
     "filtering_summary_records",
     "render_filtering_html",
     "render_filtering_plan",

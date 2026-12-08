@@ -1,7 +1,9 @@
 """Exercise independent study and reference missing-AF policies on a VCF."""
 
+import csv
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from rich.text import Text
@@ -68,6 +70,28 @@ def test_missing_frequency_actions_are_independent(tmp_path, study_action, refer
         if study_action == "keep":
             expected.append("missing_both")
     assert observed == expected
+    with Path(result["filter_reason_summary"]).open(newline="", encoding="utf-8") as handle:
+        filtering_rows = list(csv.DictReader(handle, delimiter="\t"))
+    reference_filter, = [
+        row for row in filtering_rows
+        if row["record_type"] == "rule" and row["reason"] == "Missing INFO/EUR"
+    ]
+    assert reference_filter["variant_count"] == "2"
+    assert reference_filter["action"] == reference_action
+    assert sum(
+        int(row["variant_count"])
+        for row in filtering_rows if row["record_type"] == "primary_removal"
+    ) == len(frequencies) - len(expected)
+    with Path(result["filter_summary_csv"]).open(newline="", encoding="utf-8") as handle:
+        filter_summary, *filter_details = csv.DictReader(handle)
+    assert int(filter_summary["variants_removed"]) == len(frequencies) - len(expected)
+    assert next(
+        row for row in filter_details
+        if row["record_type"] == "rule" and row["reason"] == "Missing INFO/EUR"
+    )["variant_count"] == reference_filter["variant_count"]
+    filtering_html = Path(result["filter_html_report"]).read_text(encoding="utf-8")
+    assert '<th scope="col">Variant count</th>' in filtering_html
+    assert "<summary>Removal accounting and FILTER IDs</summary>" in filtering_html
 
     qc_args = sumstat_summary_arg_parser().parse_args(options)
     configuration = resolve_qc_summary_configuration(qc_args)
@@ -84,6 +108,29 @@ def test_missing_frequency_actions_are_independent(tmp_path, study_action, refer
     assert qc["raw"]["format_af_missing"] == 1
     assert qc["qc_passed"]["num_records"] == len(expected)
     assert qc["variant_qc_policy"] == result["variant_qc_policy"]
+    summary_path = Path(qc["reports"]["csv"])
+    with summary_path.open(newline="", encoding="utf-8") as handle:
+        summary, = csv.DictReader(handle)
+    assert int(summary["passed_all_checks"]) == len(expected)
+    assert int(summary["failed_at_least_one_check"]) == len(frequencies) - len(expected)
+    assert float(summary["percent_passed"]) == pytest.approx(100 * len(expected) / len(frequencies))
+    with Path(qc["reports"]["summary"]).open(newline="", encoding="utf-8") as handle:
+        metrics = csv.DictReader(handle, delimiter="\t")
+        assert metrics.fieldnames == [
+            "metric_group", "metric", "all_input_variants", "variants_passing_all_checks",
+        ]
+    with Path(qc["reports"]["rules"]).open(newline="", encoding="utf-8") as handle:
+        reference_reason, = [
+            row for row in csv.DictReader(handle, delimiter="\t")
+            if row["reason"] == "Reference allele frequency missing"
+        ]
+    assert reference_reason["variant_count"] == "2"
+    assert reference_reason["action"] == (
+        "Fail this check" if reference_action == "remove" else "Pass this check"
+    )
+    qc_html = Path(qc["reports"]["html"]).read_text(encoding="utf-8")
+    assert "<h1>GWAS-VCF QC Summary</h1>" in qc_html
+    assert '<th scope="col">Variant count</th>' in qc_html
 
 
 @pytest.mark.parametrize(

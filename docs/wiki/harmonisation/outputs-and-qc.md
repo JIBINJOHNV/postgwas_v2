@@ -498,19 +498,15 @@ smallest P value.
   statistics for the harmonised columns exported for VCF creation.
 - `qc_summary/<dataset>_gwas2vcf_column_mapping.json`: the validated common
   mapping from GWAS-to-VCF field names to exported column positions.
-- `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv`: metrics for all assessed variants
-  and for variants passing QC rules.
-- `qc_summary/<dataset>_<build>_vcf_qc_rule_results.tsv`: each active rule,
-  scientific category and purpose, criterion, configured QC decision,
-  input-wide percentage, unique-only impact, overlap, and directional trigger
-  counts evaluated against all input records.
+- `qc_summary/<dataset>_<build>_vcf_qc_metrics.tsv`: side-by-side metrics for
+  all input variants and variants passing all checks.
+- `qc_summary/<dataset>_<build>_vcf_qc_rule_results.tsv`: active and inactive
+  checks, pass conditions, counts by reason, failures, and overlap.
 - `qc_summary/<dataset>_<build>_qc_assessment.json`: complete structured QC.
-- `qc_summary/<dataset>_<build>_qc_summary.csv`: combined overall, metric,
-  rule, validation, and execution-provenance rows for portable review.
-- `reports/<dataset>_<build>_qc_report.html`: detailed self-contained QC report
-  with key findings, PostGWAS AF/score provenance, readable rule cards, inactive
-  rules, and exact accounting, rendered from the same reconciled assessment
-  without rereading the VCF.
+- `qc_summary/<dataset>_<build>_qc_summary.csv`: one row per dataset with
+  the input, passing, and failing counts, percent passed, and overlap.
+- `reports/<dataset>_<build>_qc_report.html`: QC outcome, results by rule,
+  grouped variant metrics, input validation, settings, and output links.
 
 A variant can match more than one rule. The total flagged count includes each
 variant once. Variants flagged by this assessment remain in the delivered VCF.
