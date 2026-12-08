@@ -155,10 +155,14 @@ CLI value overrides the matching YAML setting.
 
 ### Explicit filtering policy
 
-This example keeps P values between approximately 10⁻¹⁰ and 5×10⁻⁸ and
-MAF between 1% and 20%. The upper −log₁₀(P) bound removes variants with
-P smaller than 10⁻¹⁰. It also enables MHC exclusion for the supplied GRCh37
-interval. These settings are examples of a specific policy.
+This example uses every filtering-policy option. It keeps P values between
+approximately 10⁻¹⁰ and 5×10⁻⁸ and MAF between 1% and 20%. It uses `INFO/EUR`
+for the reference comparison and assumes an imputation quality score for which
+an upper bound of 1.0 is appropriate. Choose the reference tag and score bounds
+that match your data. The command allows indels and other non-SNP records to
+pass if they meet the other rules. It excludes palindromic SNPs within the
+specified study allele-frequency range and variants in the GRCh37 MHC interval.
+It also saves a soft-filter VCF containing all input records for review.
 
 ```console
 postgwas pipeline \
@@ -170,10 +174,22 @@ postgwas pipeline \
   --maximum-neglog10-p 10 \
   --minimum-maf 0.01 \
   --maximum-maf 0.20 \
+  --reference-af-column EUR \
+  --maximum-af-difference 0.20 \
+  --minimum-info 0.70 \
+  --maximum-info 1.0 \
+  --missing-pvalue-action remove \
+  --missing-af-action remove \
+  --missing-info-action remove \
+  --include-indels \
+  --remove-palindromic \
+  --palindromic-af-lower 0.40 \
+  --palindromic-af-upper 0.60 \
   --remove-mhc \
   --mhc-chrom 6 \
   --mhc-start 28477797 \
-  --mhc-end 33448354
+  --mhc-end 33448354 \
+  --write-soft-filter-vcf
 ```
 
 MHC endpoints are one-based and inclusive. When MHC exclusion is enabled,

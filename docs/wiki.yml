@@ -57,6 +57,10 @@ wiki:
       slug: Harmonisation-Sample-Sheet
       source: docs/wiki/harmonisation/sample-sheet.md
       section: Harmonisation
+    - title: Harmonisation Reference Files
+      slug: Harmonisation-Reference-Files
+      source: docs/wiki/harmonisation/references.md
+      section: Harmonisation
     - title: Harmonisation Configuration
       slug: Harmonisation-Configuration
       source: docs/modules/harmonisation/configuration.md

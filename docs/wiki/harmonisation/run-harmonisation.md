@@ -40,7 +40,7 @@ harmonisation results.
   [Choose the EAF and INFO fields](sample-sheet.md#which-eaf-and-info-fields-to-fill-in).
   When no INFO source is available, supply an
   [explicit fixed INFO value](sample-sheet.md#when-info-is-unavailable).
-- The [harmonisation reference directory](../getting-started/resource-setup.md#harmonisation-resource-tree),
+- The [harmonisation reference directory](references.md),
   including build-check tables, chromosome FASTA and dbSNP files, frequency
   panels, gene annotation, liftover chains, and the required indexes.
 - The [installed software](../getting-started/installation.md), including
@@ -68,21 +68,51 @@ This example selects the `height` row and uses ALFA EUR for both
 population that is comparable to the GWAS population. A poor match can
 affect frequency-based orientation evidence and post-merge comparisons.
 
-The command sets a [compute budget and seed](#computing-resources), keeps
-the raw merged GWAS-to-VCF intermediate after successful finalisation, and
-uses `--validate` to compare the input study with its same-build final VCF.
+The expanded command shows how to set the strand, EAF, INFO and P-value
+policies together. Supply both replacement-table options if you have a
+[separate ALT-frequency table for MAF replacement](#use-a-replacement-frequency-table-when-the-input-may-be-maf).
+Adjust the [thread and memory budgets](#computing-resources) for your machine.
+The command keeps the raw merged GWAS-to-VCF intermediate after successful
+finalisation and uses `--validate` to compare the input study with its
+same-build final VCF. The output directory is separate from the default run.
 [Read the concordance results](outputs-and-qc.md#optional-concordance-validation).
 
 ```console
+postgwas config export \
+  --module harmonisation \
+  --scope common \
+  --style full \
+  --output /project/harmonisation.yaml
+
 postgwas harmonisation \
   --sample-sheet /project/studies.csv \
   --dataset-id height \
   --resource-directory /project/references/harmonisation \
-  --output-directory /project/results/harmonisation \
+  --output-directory /project/results/harmonisation-custom \
+  --run-config /project/harmonisation.yaml \
   --orientation-af-source ALFA \
   --orientation-af-column EUR \
   --comparison-af-source ALFA \
   --comparison-af-column EUR \
+  --eaf-replacement-file '/project/references/replacement/{build}/panel_chr{chromosome}.tsv.gz' \
+  --eaf-replacement-column EUR \
+  --strand-mode auto \
+  --strand-unmatched-action retain \
+  --strand-ambiguous-action reject \
+  --strand-multiallelic-action reject \
+  --strand-af-tolerance 0.20 \
+  --strand-af-discordance-action warn \
+  --strand-palindromic-af-discordance-action warn \
+  --eaf-missing-action retain \
+  --eaf-missing-fallback none \
+  --eaf-degenerate-action keep \
+  --info-missing-action keep \
+  --info-out-of-range-action keep \
+  --zero-p-action recover \
+  --z-p-tolerance-log10 1.0 \
+  --zero-p-min-agreement-percent 95 \
+  --raw-p-output-action floor \
+  --raw-p-floor 1e-307 \
   --threads 8 \
   --memory-gb 32 \
   --seed 10 \
@@ -90,6 +120,17 @@ postgwas harmonisation \
   --validate \
   --resume
 ```
+
+Omit `--dataset-id height` to apply these settings to every study. If you
+have no replacement table, omit both replacement-table options.
+The example uses `--info-out-of-range-action keep` to preserve and log
+out-of-range INFO scores. The packaged default is `reject`.
+
+See the other examples for when to add [`--exclude-chr-x`](#exclude-chromosome-x-from-a-run),
+[`--fixed-info`](#assign-a-fixed-info-value-when-none-is-available), or
+[`--hide-screen`](#overwrite-previous-results-and-run-unattended), and when
+to use `--overwrite` in place of `--resume`. See [CLI options](#cli-options)
+for the available values and defaults, or run `postgwas harmonisation --help`.
 
 ### Tune zero-P recovery and raw-P output
 

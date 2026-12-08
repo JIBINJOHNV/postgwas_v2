@@ -87,6 +87,7 @@ branches, conditional dependencies and current limitations.
 
 - [Run Harmonisation](harmonisation/run-harmonisation.md)
 - [Harmonisation Sample Sheet](harmonisation/sample-sheet.md)
+- [Harmonisation Reference Files](harmonisation/references.md)
 - [Harmonisation Configuration](../modules/harmonisation/configuration.md)
 - [Optional EAF Replacement Source](../modules/harmonisation/eaf_replacement.md)
 - [Harmonisation Workflow and Policy Reference](harmonisation/policies.md)
