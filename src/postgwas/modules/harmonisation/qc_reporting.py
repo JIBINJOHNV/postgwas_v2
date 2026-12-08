@@ -445,6 +445,9 @@ def harmonisation_qc_takeaway_lines(
             ("loss", "Rows excluded by indel filter", format_metric_count(
                 pre_vcf.get("total_variant_removed_excluded_indels"),
             )),
+            ("loss", "Palindromic SNPs excluded by request", format_metric_count(
+                pre_vcf.get("total_variant_removed_palindromic_by_user"),
+            )),
             ("loss", "Variants rejected", "%s · reasons in the rejection report" % (
                 format_metric_count(rejected_rows)
             ) if dataset_summary.get("rejected_variants_file") else (

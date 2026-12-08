@@ -86,6 +86,8 @@ _REASONS = {
     "indel_excluded_by_user":
         "The effect and other alleles have different lengths and the resolved "
         "allele.remove_indels policy (--remove-indels) excludes indels.",
+    "palindromic_excluded_by_user":
+        "A palindromic SNP meets the configured user-selected removal policy.",
     "non_standard_allele":
         "An allele is not written as plain A, C, G or T letters - insertions and "
         "deletions coded as I, D or - land here.",
@@ -378,12 +380,13 @@ class RejectCollector(object):
 
     # -- the one way to remove a variant -----------------------------------
     def reject(self, df, mask, step, reason, detail=None):
-        # type: (pl.DataFrame, Union[pl.Expr, pl.Series], str, str, Optional[str]) -> pl.DataFrame
+        # type: (pl.DataFrame, Union[pl.Expr, pl.Series], str, str, Optional[Union[str, pl.Expr]]) -> pl.DataFrame
         """Split `df` on `mask`, record the rejected rows, return the survivors.
 
         A row whose mask value is null is REJECTED, never dropped from both
         sides.  The mask is materialised once, so the keep half and the reject
-        half are exact complements of each other by construction.
+        half are exact complements of each other by construction. An expression
+        in detail is evaluated on rejected rows to preserve row-specific evidence.
         """
         if reason not in REASONS:
             raise RejectReasonError(
@@ -433,7 +436,7 @@ class RejectCollector(object):
 
         if self.logger is not None:
             plain = REASONS[reason]
-            if detail:
+            if isinstance(detail, str) and detail:
                 plain = "%s (%s)" % (plain, detail)
             self.logger.qc(
                 "%s" % reason.replace("_", " "),
@@ -446,7 +449,7 @@ class RejectCollector(object):
         return survivors
 
     def _record(self, rejected, step, reason, detail):
-        # type: (pl.DataFrame, str, str, Optional[str]) -> None
+        # type: (pl.DataFrame, str, str, Optional[Union[str, pl.Expr]]) -> None
         if self.source_row_column not in rejected.columns:
             raise RejectOutputError(
                 "A rejected working row has no stable source-row ID column %r, "
@@ -454,18 +457,17 @@ class RejectCollector(object):
                 % self.source_row_column
             )
         count = rejected.height
+        detail_expr = detail if isinstance(detail, pl.Expr) else pl.lit(detail)
         events = (
             rejected.select(
                 pl.col(self.source_row_column)
                 .cast(pl.UInt64, strict=True)
-                .alias(self.source_row_column)
+                .alias(self.source_row_column),
+                detail_expr.cast(pl.Utf8).alias("reject_detail"),
             )
             .with_row_index(self._event_order_column, offset=self._total)
             .with_columns([
                 pl.lit(str(step), dtype=pl.Utf8).alias("reject_step"),
-                pl.lit(
-                    None if detail is None else str(detail), dtype=pl.Utf8,
-                ).alias("reject_detail"),
                 pl.lit(str(reason), dtype=pl.Utf8).alias("reject_reason"),
             ])
         )

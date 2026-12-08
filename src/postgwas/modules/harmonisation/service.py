@@ -2084,6 +2084,10 @@ def _activate_eaf_replacement_resources(
 # 2️⃣ Per-Chromosome Harmonization Pipeline  (16 steps)
 # ===============================================================
 
+class _ChromosomeFilteredOut(Exception):
+    """Finish worker accounting without creating an empty adapter input."""
+
+
 def _finalize_chromosome_rejects(rejects, status, qc_dict):
     # type: (RejectCollector, str, Dict[str, Any]) -> str
     """Flush required provenance without replacing an earlier analysis error."""
@@ -2365,6 +2369,13 @@ def process_one_chromosome(
             study_decision=orientation_decisions,
         )
 
+        if df.is_empty() and eaf_qc["palindromic_removed_by_user"]:
+            if rejects is not None:
+                reconciliation = reconcile(
+                    rows_read, 0, rejects, logger=logger, label="chromosome %s" % chromosome,
+                )
+            raise _ChromosomeFilteredOut
+
         # --------------------------------------------------------------
         # 05  sample_size
         # --------------------------------------------------------------
@@ -2631,6 +2642,13 @@ def process_one_chromosome(
         status = "ok"
         logger.info("Chromosome %s completed all %d steps." % (chromosome, CHR_STEP_TOTAL))
 
+    except _ChromosomeFilteredOut:
+        qc_dict = {"eaf_qc": eaf_qc, "filtered_out_by_palindromic_policy": True}
+        status = "ok"
+        logger.info(
+            "No variants remain on chromosome %s after palindromic filtering. "
+            "Steps 05–16 are skipped for this chromosome." % chromosome
+        )
     except KeyboardInterrupt:
         raise
     except Exception as exc:
@@ -4493,6 +4511,10 @@ def harmonise_chromosomes(
         for chrom in all_chromosomes
     )
     dataset_extra["completed"] = completed
+    dataset_extra["completed_without_variants"] = [
+        chromosome for chromosome in completed
+        if per_chr_qc[chromosome].get("filtered_out_by_palindromic_policy")
+    ]
     dataset_extra["failed"] = failed
     dataset_extra["rounds"] = round_no
     dataset_extra["genome_build"] = genome_build_info
@@ -4704,9 +4726,12 @@ def _completed_adapter_row_expectations(dataset_extra):
             "Cannot finalise GWAS-to-VCF summary audits: no completed "
             "chromosomes were recorded."
         )
+    filtered_out = set(dataset_extra.get("completed_without_variants") or [])
     summaries = dataset_extra.get("chromosome_summaries") or {}
     expected = {}
     for chromosome in completed:
+        if chromosome in filtered_out:
+            continue
         summary = summaries.get(chromosome) or {}
         value = summary.get("rows_out")
         if value is None:
@@ -4788,11 +4813,17 @@ def _run_post_merge_stages(
     retains exactly the same partial provenance and terminal status.
     """
     postgwas_qc_df2 = chromosome_qc_frame
+    expected_adapter_rows = _completed_adapter_row_expectations(dataset_extra)
+    if not expected_adapter_rows:
+        raise PipelineError(
+            "No variants remain for VCF export after --remove-palindromic. "
+            "Review the rejection report or rerun with a higher MAF cutoff."
+        )
     vcf_provenance = build_harmonisation_vcf_provenance(
         sample=sample_column_dict,
         study_decisions=dataset_extra.get("study_decisions") or {},
         resource_preflight=dataset_extra.get("resource_preflight") or {},
-        completed_chromosomes=dataset_extra.get("completed") or [],
+        completed_chromosomes=list(expected_adapter_rows),
         policies=policies,
         resource_directory=sample_column_dict["resource_folder"],
         output_directory=sample_column_dict["output_folder"],
@@ -4817,7 +4848,7 @@ def _run_post_merge_stages(
             output_dir=sample_column_dict["output_folder"],
             gwas_outputname=sample_id,
             grch_version=grch_version,
-            expected_chromosomes=dataset_extra.get("completed", []),
+            expected_chromosomes=list(expected_adapter_rows),
             threads=threads,
             policies=policies,
             output_layout=output_layout,
@@ -4951,7 +4982,6 @@ def _run_post_merge_stages(
     # =====================================================
     # POST MERGE 03/05 — clean the per-chromosome intermediates
     # =====================================================
-    expected_adapter_rows = _completed_adapter_row_expectations(dataset_extra)
     with logger.step(
         3, POST_MERGE_STEP_TOTAL, "Merge the side files and clean up",
         "cleanup.finalise_harmonisation_outputs",
@@ -5104,6 +5134,9 @@ def _run_post_merge_stages(
         ),
         "total_variant_ready_indels_or_other": qc_results.get(
             "total_variant_ready_indels_or_other"
+        ),
+        "total_variant_removed_palindromic_by_user": _metric_total(
+            postgwas_qc_df2, "palindromic_removed_by_user"
         ),
         "total_variant_removed_palindromic_ambiguous": (
             dataset_extra.get("reject_counts") or {}

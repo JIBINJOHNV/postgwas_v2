@@ -1550,6 +1550,7 @@ def _run_primary_sections(records, manifests, *, supplements=None):
         ("Removed · excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
         ("Removed · non-standard alleles", "total_variant_removed_non_standard_alleles"),
         ("Removed · user-excluded indels", "total_variant_removed_excluded_indels"),
+        ("Removed · user-excluded palindromic SNPs", "total_variant_removed_palindromic_by_user"),
     ))
     setup.extend((label, manifest_value("config", key)) for label, key in (
         ("Chromosome column", "chr_col"), ("Position column", "pos_col"),

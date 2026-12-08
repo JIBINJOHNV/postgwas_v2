@@ -165,7 +165,7 @@ headings below.
 | 3 | [Chromosome step 1](#chromosome-step-1--load-the-partition) | Load the chromosome partition. |
 | 3 | [Chromosome step 2](#chromosome-step-2--find-the-reference-files) | Recheck the chromosome resources already validated during preparation. |
 | 3 | [Chromosome step 3](#chromosome-step-3--put-effects-on-the-beta-scale) | Put effects on the BETA scale. |
-| 3 | [Chromosome step 4](#chromosome-step-4--orient-alleles-and-obtain-eaf) | Match alleles to the orientation panel, obtain EAF, and carry eligible unresolved rows forward for the converter. |
+| 3 | [Chromosome step 4](#chromosome-step-4--orient-alleles-and-obtain-eaf) | Match alleles to the orientation panel, obtain EAF, apply optional palindromic SNP filtering, and carry eligible unresolved rows forward for the converter. |
 | 3 | [Chromosome step 5](#chromosome-step-5--calculate-sample-size) | Calculate sample size or effective sample size. |
 | 3 | [Chromosome step 6](#chromosome-step-6--recover-beta-or-se-from-z-when-needed) | Recover BETA or SE from Z where possible. |
 | 3 | [Chromosome step 7](#chromosome-step-7--harmonise-p-values) | Harmonise P values. |
@@ -378,8 +378,8 @@ them.
 
 The input ledger is fail-closed and disjoint: variants read must equal rows
 removed by explicit chromosome exclusion, read-stage mandatory values,
-invalid coordinates, unsupported
-chromosomes, unusable alleles, and duplicates, plus rows ready for
+invalid coordinates, unsupported chromosomes, unusable alleles, user-excluded indels, and
+duplicates, plus rows ready for
 harmonisation. PostGWAS stops if those counts do not reconcile. Coordinate
 and chromosome-scope validation runs once; it is not repeated after numeric
 normalization because the canonical chromosome and position columns are
@@ -789,6 +789,20 @@ and palindromic SNPs. Both policies accept `warn` to retain
 the variant and log the discrepancy, `reject` to exclude it, or `fail` to
 stop chromosome processing.
 
+At the end of Step 04, `--remove-palindromic` optionally excludes A/T and C/G
+SNPs using the final working EAF. The default cutoff is MAF 0.40 when removal
+is enabled. For a positive minimum MAF `t`, PostGWAS removes palindromic SNPs
+with working EAF in the inclusive interval from `t` to `1 − t`. The working
+EAF can come from the study column, an approved external or replacement file,
+or an explicitly enabled orientation-panel fallback. Rows with no usable EAF
+remain subject to the existing EAF policies. Set `--palindromic-maf-min 0` to
+remove every palindromic SNP still present in Step 04, including rows without
+EAF. The filter runs before Step 05 and GWAS-to-VCF, so excluded rows are
+absent from both output builds. If the filter removes the last row on a
+chromosome, PostGWAS records the exclusions and skips Steps 05–16 for that
+chromosome. If no chromosome has variants to export, the dataset stops after
+writing rejection and QC evidence.
+
 | Rejection step | Reason in the rejection file | What triggers it |
 | --- | --- | --- |
 | `04 strand_orientation` | `reference_unmatched` | No compatible allele pair is found in the orientation panel and the unmatched policy is `reject`. |
@@ -801,6 +815,7 @@ stop chromosome processing.
 | `04 eaf_harmonisation` | `af_discordant` | The final aligned frequency difference exceeds the tolerance and the applicable `strand.af_discordance_action` or `strand.palindromic_af_discordance_action` is `reject`. |
 | `04 eaf_harmonisation` | `eaf_out_of_range` | The EAF is non-finite or outside 0–1 and `eaf.out_of_range` is `reject`. |
 | `04 eaf_harmonisation` | `eaf_degenerate` | The EAF equals 0 or 1 and `eaf.degenerate` is `reject`. |
+| `04 eaf_harmonisation` | `palindromic_excluded_by_user` | The enabled filter removes the palindromic SNP at the selected cutoff. The rejection detail records the cutoff and working EAF and its source. |
 
 See the [validation and policy reference](policies.md) for all available
 actions and their defaults.

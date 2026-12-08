@@ -453,3 +453,130 @@ def test_indel_exclusion_is_reported_separately_from_unmatched_variants():
     assert result.summary["input_only_variants"] == 0
     assert result.summary["matched_variants"] == 1
     assert result.input_only["not_retained_reason"].to_list() == ["indel_excluded_by_user"]
+
+
+def test_palindromic_filter_cli_uses_yaml_defaults_and_separate_enable_flag(tmp_path):
+    parser = cli.get_harmonisation_parser(add_help=True)
+    scope = next(group for group in parser._action_groups if group.title == "Variant scope")
+    actions = {action.dest: action for action in scope._group_actions}
+    for name, default in (("remove_palindromic", False), ("palindromic_maf_min", 0.4)):
+        assert actions[name].default == argparse.SUPPRESS
+        assert cli.format_cli_default(default) in actions[name].help
+
+    config_file = tmp_path / "palindromic.yaml"
+    config_file.write_text("policies:\n  allele:\n    remove_palindromic: true\n    palindromic_maf_min: 0.45\n")
+
+    def resolved(args):
+        config = cli.resolve_harmonisation_configuration(args)
+        policies = load_policies(config.modules.harmonisation.policies)
+        return policies.get("allele.remove_palindromic"), policies.get("allele.palindromic_maf_min")
+
+    assert resolved([]) == (False, 0.4)
+    assert resolved(["--palindromic-maf-min", "0"]) == (False, 0.0)
+    assert resolved(["--remove-palindromic"]) == (True, 0.4)
+    assert resolved(["--run-config", str(config_file)]) == (True, 0.45)
+    assert resolved(["--run-config", str(config_file), "--palindromic-maf-min", "0.50"]) == (
+        True, 0.5,
+    )
+
+
+@pytest.mark.parametrize("value", ["-0.01", "0.51", "nan", "inf", "invalid"])
+def test_palindromic_filter_rejects_invalid_cutoffs(value):
+    with pytest.raises(ConfigurationError, match="palindromic"):
+        config = cli.resolve_harmonisation_configuration([f"--palindromic-maf-min={value}"])
+        load_policies(config.modules.harmonisation.policies)
+
+
+@pytest.mark.parametrize(
+    ("enable", "cutoff", "external", "fallback", "expected"),
+    [
+        (False, 0.42, False, False, []),
+        (True, 0.42, False, False, [1, 2, 5]),
+        (True, 0.42, True, False, [1, 2, 5]),
+        (True, 0.42, True, True, [1, 2, 5, 6]),
+        (True, 0.0, True, False, [1, 2, 3, 4, 5, 6]),
+        (True, 0.5, False, False, [5]),
+    ],
+)
+def test_palindromic_filter_uses_the_selected_working_eaf(
+    tmp_path, enable, cutoff, external, fallback, expected,
+):
+    import polars as pl
+
+    from postgwas.modules.harmonisation.allele_frequency import harmonise_allele_frequency
+    from postgwas.modules.harmonisation.rejects import RejectCollector, SOURCE_INPUT_ROW_COLUMN
+
+    args = ["--strand-mode", "reference_aligned", "--palindromic-maf-min", str(cutoff)]
+    if enable:
+        args.append("--remove-palindromic")
+    if fallback:
+        args.extend(["--eaf-missing-fallback", "orientation-panel"])
+    config = cli.resolve_harmonisation_configuration(args).modules.harmonisation
+    positions = list(range(1, 11))
+    frequencies = [0.42, 0.58, 0.419, 0.581, 0.5, None, 0.5, 0.67, 0.68, 0.69]
+    study = pl.DataFrame({
+        "CHR": ["1"] * 10, "POS": positions,
+        "EA": ["A", "T", "G", "C", "T", "C", "A", "C", "G", "T"],
+        "OA": ["T", "A", "C", "G", "A", "G", "G", "A", "A", "C"],
+        "BETA": [0.1] * 10,
+    }).with_row_index(SOURCE_INPUT_ROW_COLUMN, offset=1)
+    if not external:
+        study = study.with_columns(pl.Series("INTERNAL", frequencies))
+    reference = study.select(
+        pl.col("CHR").alias("CHROM"), "POS", pl.col("EA").alias("ALT"), pl.col("OA").alias("REF"),
+    )
+    orientation = tmp_path / "orientation.tsv"
+    reference.with_columns(pl.Series("EUR", [0.22, 0.23, 0.24, 0.25, 0.26, 0.52, 0.48, 0.67, 0.68, 0.69])).write_csv(
+        orientation, separator="\t",
+    )
+    frequency_file = tmp_path / "external.tsv"
+    reference.with_columns(pl.Series("VALUE", frequencies)).write_csv(frequency_file, separator="\t")
+    refmap = {"chr": "CHROM", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    rejected = RejectCollector(
+        source_snapshot=study, logger=None, out_path=str(tmp_path / "rejects.tsv"),
+        delimiter="\t", compress=False,
+    )
+    result, qc, _ = harmonise_allele_frequency(
+        "1", study,
+        {
+            "gwas_outputname": "study", "output_folder": str(tmp_path),
+            "chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+            "beta_or_col": "BETA", "eaf_col": None if external else "INTERNAL",
+            "eafcolumn": "VALUE" if external else None,
+        },
+        dict(config.output_layout.root), "\t",
+        eaffile=str(frequency_file) if external else None,
+        external_eaf_colmap=refmap,
+        default_eaf_file=str(orientation), default_eaf_column="EUR", default_eaf_colmap=refmap,
+        policies=load_policies(config.policies), rejects=rejected,
+        study_decision={"strand": "forward", "effect_type": "beta", "eaf_is_maf": False if not external else None},
+    )
+    audit = rejected.frame()
+    assert qc["palindromic_removed_by_user"] == len(expected)
+    assert result["POS"].to_list() == [pos for pos in positions if pos not in expected]
+    assert audit["POS"].cast(pl.Int64).to_list() == expected
+    assert audit["reject_reason"].to_list() == ["palindromic_excluded_by_user"] * len(expected)
+    assert set(result["BETA"]) == {0.1}
+    if expected:
+        details = dict(audit.select(pl.col("POS").cast(pl.Int64), "reject_detail").iter_rows())
+        assert all(f"Minimum MAF {cutoff}" in detail for detail in details.values())
+        assert "working EAF 0.5" in details[5]
+        if external:
+            assert "frequency source external_eaf" in details[5]
+        if 6 in details:
+            assert ("working EAF 0.52; frequency source orientation-panel fallback"
+                    if fallback else "working EAF missing") in details[6]
+
+
+def test_filtered_empty_chromosome_has_no_expected_adapter_output():
+    from postgwas.modules.harmonisation.service import _completed_adapter_row_expectations
+
+    dataset = {
+        "completed": ["1", "2"],
+        "completed_without_variants": ["1"],
+        "chromosome_summaries": {"1": {"rows_out": 0}, "2": {"rows_out": 5}},
+        "reconciliation": {"rows_exported": 5},
+    }
+    assert _completed_adapter_row_expectations(dataset) == {"2": 5}
+    dataset.update(completed=["1"], reconciliation={"rows_exported": 0})
+    assert _completed_adapter_row_expectations(dataset) == {}

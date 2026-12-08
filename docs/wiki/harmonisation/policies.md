@@ -511,12 +511,14 @@ documentation rather than generated policy descriptions.
 </details>
 
 <details>
-<summary><code>allele</code> — dataset 03 allele validation and indel exclusion (2 settings)</summary>
+<summary><code>allele</code> — dataset 03 and chromosome 04 — allele validation and variant exclusion (4 settings)</summary>
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
 | `allele.pattern` | `^[ACGT]+$` | Text satisfying a regular expression | Sets the pattern that both the effect and the other allele must match for a variant to be kept. Applies: dataset step 03, after the chromosome and position checks and before duplicate removal, and only when both ea_col and oa_col name a column that is in the file. The same pattern is applied again at dataset step 04 as a sanity check that at least some variants survive the basic checks. |
 | `allele.remove_indels` | `false` | `true` or `false` | Excludes rows with different effect-allele and other-allele lengths. Applies: Dataset step 03, after allele validation and before duplicate checks. |
+| `allele.remove_palindromic` | `false` | `true` or `false` | Excludes palindromic SNPs using allele.palindromic_maf_min. Applies: At the end of chromosome step 04, after assigning and checking the working EAF. |
+| `allele.palindromic_maf_min` | `0.4` | Number ≥ `0.0` and ≤ `0.5` | Sets the inclusive minimum MAF for palindromic SNP removal. Applies: At the end of chromosome step 04 when allele.remove_palindromic is true. |
 
 </details>
 

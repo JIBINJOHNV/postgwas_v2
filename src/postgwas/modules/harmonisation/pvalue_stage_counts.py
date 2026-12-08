@@ -159,10 +159,12 @@ def count_merged_vcf(path, dataset_id, config, bcftools, thresholds, expected_re
 
 def assemble_stage_counts(dataset, merges, builds, thresholds):
     """Combine saved evidence without scanning the scientific inputs again."""
+    filtered_out = set(dataset.get("completed_without_variants") or [])
     counts = {
         "input": (dataset.get("study_decisions") or {}).get("input_pvalue_counts"),
         "adapter_input": merge_adapter_counts(
-            dataset.get("chromosome_summaries") or {}, dataset.get("completed") or [],
+            dataset.get("chromosome_summaries") or {},
+            [chromosome for chromosome in dataset.get("completed") or [] if chromosome not in filtered_out],
         ),
         **(merges.get("pvalue_stage_counts") or {}),
     }

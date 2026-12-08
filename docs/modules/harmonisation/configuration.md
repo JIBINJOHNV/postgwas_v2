@@ -399,6 +399,16 @@ lengths in Dataset Step 03. The default is `false`. The dataset report and
 rejection table record the exclusions. Both output builds use the filtered
 input.
 
+### Palindromic SNP exclusion
+
+Set `modules.harmonisation.policies.allele.remove_palindromic: true` or use
+`--remove-palindromic` to enable the filter. The default is `false`.
+`allele.palindromic_maf_min` defaults to `0.40` and accepts values from `0` to
+`0.50`. A positive cutoff uses the final working EAF. A cutoff of `0` removes
+every palindromic SNP still present in Chromosome Step 04, including rows with
+missing EAF. The rejection report records the cutoff, working EAF when
+available, and the selected frequency source.
+
 ### Chromosome scope and PLINK aliases
 
 The packaged harmonisation policy retains autosomes 1–22 and chromosome X

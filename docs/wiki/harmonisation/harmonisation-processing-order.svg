@@ -68,7 +68,8 @@
     <tspan x="225">Steps 1–4: check input,</tspan>
     <tspan x="225" dy="27">read, and clean rows</tspan>
   </text>
-  <text class="node-detail" x="225" y="602" text-anchor="middle">Then apply the X guard</text>
+  <text class="node-detail" x="225" y="589" text-anchor="middle">Optional indel removal</text>
+  <text class="node-detail" x="225" y="609" text-anchor="middle">Then apply the X guard</text>
 
   <rect class="node" x="410" y="500" width="260" height="120" rx="16"/>
   <text class="node-label" x="540" y="558" text-anchor="middle">Step 5: resolve build</text>
@@ -136,9 +137,12 @@
   <rect class="node" x="370" y="1360" width="660" height="82" rx="16"/>
   <text class="node-label" x="700" y="1394" text-anchor="middle">Steps 5–13: complete and check N, effects, P, INFO and IDs</text>
   <text class="node-detail" x="700" y="1422" text-anchor="middle">Check required fields and reconcile rows before export</text>
-  <path class="arrow" d="M260 1310 V1340 H520 V1360"/>
-  <path class="arrow" id="retain-unresolved-to-checks" d="M1020 1310 V1335 H950 V1360"/>
-  <path class="arrow" d="M700 1310 V1360"/>
+  <rect class="node" x="370" y="1321" width="660" height="29" rx="10"/>
+  <text class="node-detail" x="700" y="1341" text-anchor="middle">End of step 4: final EAF checks and optional palindromic SNP removal</text>
+  <path class="arrow" d="M260 1310 V1335 H370"/>
+  <path class="arrow" id="retain-unresolved-to-checks" d="M1050 1310 V1335 H1030"/>
+  <path class="arrow" d="M700 1310 V1321"/>
+  <path class="arrow" d="M700 1350 V1360"/>
   <rect class="rejected" id="strand-policy-stop" x="1080" y="1360" width="240" height="82" rx="16"/>
   <text class="node-label" x="1200" y="1394" text-anchor="middle">Reject row or fail</text>
   <text class="node-detail" x="1200" y="1422" text-anchor="middle">Policy or safeguard stops it</text>

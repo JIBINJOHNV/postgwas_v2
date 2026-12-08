@@ -104,6 +104,7 @@ _RUN_SUMMARY_FIELDS = (
     "input_ready_indels_or_other_variants",
     "excluded_chromosome_variants",
     "excluded_indel_variants",
+    "excluded_palindromic_variants",
     "parsed_variants",
     # Dataset step 5: genome-build inference.
     "genome_build",
@@ -244,6 +245,8 @@ CLI_OVERRIDE_PATHS = {
     "fixed_info": "modules.harmonisation.fixed_info.value",
     "exclude_chr_x": "modules.harmonisation.policies.chromosome.exclude_x",
     "remove_indels": "modules.harmonisation.policies.allele.remove_indels",
+    "remove_palindromic": "modules.harmonisation.policies.allele.remove_palindromic",
+    "palindromic_maf_min": "modules.harmonisation.policies.allele.palindromic_maf_min",
     "zero_p_action": "modules.harmonisation.policies.pvalue.zero_action",
     "raw_p_output_action": "modules.harmonisation.policies.pvalue.raw_p_output_action",
     "raw_p_floor": "modules.harmonisation.policies.pvalue.raw_p_floor",
@@ -605,6 +608,27 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "Exclude rows with different effect- and other-allele lengths after allele "
             "validation, before chromosome processing. Applies to both output builds",
             policy_defaults.get("allele.remove_indels"),
+        ),
+    )
+    scope.add_argument(
+        "--remove-palindromic",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Remove palindromic SNPs using --palindromic-maf-min after assigning and checking EAF",
+            policy_defaults.get("allele.remove_palindromic"),
+        ),
+    )
+    scope.add_argument(
+        "--palindromic-maf-min",
+        type=float,
+        metavar="FLOAT",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Set the inclusive minimum MAF for --remove-palindromic (0 to 0.50). "
+            "Use 0 to remove all palindromic SNPs, including rows with missing EAF. "
+            "Positive cutoffs use the working EAF",
+            policy_defaults.get("allele.palindromic_maf_min"),
         ),
     )
     add_compute_arguments(parser, group_title="Run controls")
@@ -1326,6 +1350,7 @@ def _run_summary_record(
             "total_variant_removed_excluded_chromosomes"
         ),
         "excluded_indel_variants": pre_vcf.get("total_variant_removed_excluded_indels"),
+        "excluded_palindromic_variants": pre_vcf.get("total_variant_removed_palindromic_by_user"),
         "parsed_variants": reconciliation.get("rows_read"),
         "rejected_variants": reconciliation.get("rejected"),
         "unprocessed_failed_chromosome_variants": reconciliation.get(
@@ -2688,6 +2713,17 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                     "--resource-directory resources",
                     "--output-directory results",
                     "--remove-indels",
+                ),
+            ),
+            (
+                "Exclude palindromic SNPs with MAF of at least 0.42:",
+                "postgwas harmonisation",
+                (
+                    "--sample-sheet studies.csv",
+                    "--resource-directory resources",
+                    "--output-directory results",
+                    "--remove-palindromic",
+                    "--palindromic-maf-min 0.42",
                 ),
             ),
             (

@@ -125,6 +125,11 @@ Harmonisation runs in two blocks for each study:
    build, strand evidence, statistic scales and frequency source, then prepare
    one file per chromosome.
 2. **Chromosome-wise analysis.** Run the same 16 steps on each chromosome.
+   Step 04 assigns the working effect-allele frequency. Use
+   `--remove-palindromic` to exclude palindromic SNPs with a minor allele
+   frequency of at least 0.40. Set `--palindromic-maf-min` to change the
+   cutoff, or set it to `0` to remove all remaining palindromic SNPs.
+   [Palindromic SNP filtering](docs/wiki/harmonisation/run-harmonisation.md#exclude-palindromic-snps-from-a-run)
    Step 14 exports the adapter input. Step 15 runs the bundled `gwas2vcf`
    adapter against the source-build FASTA. Step 16 normalizes, annotates, lifts
    over, and indexes the chromosome VCFs.

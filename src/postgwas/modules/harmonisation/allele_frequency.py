@@ -40,6 +40,7 @@ What this module does, in order:
 5.  Apply policy ``eaf.degenerate`` to frequencies of exactly 0 or 1; the
     default removes them, and Z-only reconstruction always rejects any endpoint
     retained by an explicit alternative because its denominator would be zero.
+6.  Apply optional palindromic SNP removal using the selected working EAF.
 
 Logging and rejected variants
 -----------------------------
@@ -79,6 +80,7 @@ from .scheduling import (
 )
 from postgwas.core.required_arguments import RequiredArgument, require_resolved_arguments
 from postgwas.core.completion import configuration_digest
+from postgwas.core.variant_qc import complementary_allele_frequency
 from postgwas.core.checkpointing import software_identity
 from postgwas.core.input_validation import InputValidationSession, capture_preflight_file_identities, record_file_validation
 
@@ -155,6 +157,8 @@ FUNC_NAME = "allele_frequency.harmonise_allele_frequency"
 
 #: The settings block printed at the top of the step.
 POLICY_KEYS = (
+    "allele.remove_palindromic",
+    "allele.palindromic_maf_min",
     "eaf.out_of_range",
     "eaf.clip_tolerance",
     "eaf.degenerate",
@@ -4190,6 +4194,42 @@ def harmonise_allele_frequency(
                     step=STEP_LABEL,
                 )
                 qc_info["eaf_degenerate_removed"] = 0
+
+            qc_info["palindromic_removed_by_user"] = 0
+            if pol.get("allele.remove_palindromic"):
+                minimum_maf = pol.get("allele.palindromic_maf_min")
+                upper_eaf = complementary_allele_frequency(minimum_maf)
+                frequency = pl.col(final_eaf_col).cast(pl.Float64, strict=False)
+                exclude = palindromic_snp_expression(
+                    pl.col(std_cols["ea"]), pl.col(std_cols["oa"])
+                )
+                if minimum_maf > 0:
+                    exclude = exclude & frequency.is_between(minimum_maf, upper_eaf)
+                frequency_source = qc_info["decision_source"]
+                row_source = pl.lit(frequency_source)
+                if fallback_column is not None:
+                    row_source = pl.when(pl.col(fallback_column)).then(
+                        pl.lit("orientation-panel fallback")
+                    ).otherwise(row_source)
+                description = (
+                    f"Apply the palindromic SNP filter with minimum MAF {minimum_maf:g} "
+                    f"and working EAF source {frequency_source}."
+                )
+                final_df, qc_info["palindromic_removed_by_user"] = reject_rows(
+                    final_df,
+                    exclude.fill_null(False),
+                    step_label=STEP_LABEL,
+                    reason="palindromic_excluded_by_user",
+                    context=emit,
+                    collector=rejects,
+                    description=description,
+                    detail=pl.format(
+                        "Minimum MAF {}; working EAF {}; frequency source {}",
+                        pl.lit(minimum_maf),
+                        frequency.cast(pl.Utf8).fill_null("missing"),
+                        row_source,
+                    ),
+                )
 
             final_stats = _summarise_frequency_after_changes(
                 final_df, final_eaf_col,

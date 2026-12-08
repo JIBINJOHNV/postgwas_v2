@@ -20,6 +20,7 @@ harmonisation results.
   - [Tune zero-P recovery and raw-P output](#tune-zero-p-recovery-and-raw-p-output)
   - [Exclude chromosome X from a run](#exclude-chromosome-x-from-a-run)
   - [Exclude indels from a run](#exclude-indels-from-a-run)
+  - [Exclude palindromic SNPs from a run](#exclude-palindromic-snps-from-a-run)
   - [Overwrite previous results and run unattended](#overwrite-previous-results-and-run-unattended)
   - [Assign a fixed INFO value when none is available](#assign-a-fixed-info-value-when-none-is-available)
   - [Use a replacement frequency table when the input may be MAF](#use-a-replacement-frequency-table-when-the-input-may-be-maf)
@@ -261,6 +262,27 @@ postgwas harmonisation \
   --remove-indels
 ```
 
+### Exclude palindromic SNPs from a run
+
+Use `--remove-palindromic` to exclude palindromic SNPs at or above a minimum
+MAF. The cutoff defaults to 0.40 when removal is enabled. The example below
+uses 0.42, which removes palindromic SNPs with working EAF between 0.42 and
+0.58, inclusive.
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --remove-palindromic \
+  --palindromic-maf-min 0.42
+```
+
+The filter runs at the end of Chromosome Step 04 using the working EAF from
+the selected source, including an approved external EAF file. Set the cutoff to
+`0` to remove every palindromic SNP still present at that step, including SNPs
+with missing EAF. The exclusion applies to both VCF builds.
+
 ### Overwrite previous results and run unattended
 
 By default, PostGWAS reuses work only after validating its checkpoints.
@@ -439,6 +461,8 @@ for what the file can hold.
 | --- | --- |
 | `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
 | `--remove-indels` | Excludes rows with unequal allele lengths in Dataset Step 03. Default is off. |
+| `--remove-palindromic` | Enables palindromic SNP removal after EAF assignment and checks in Chromosome Step 04. Default is off. |
+| `--palindromic-maf-min FLOAT` | Sets the inclusive minimum MAF for `--remove-palindromic`. Default is `0.40`. Valid values range from `0` to `0.50`. Use `0` to remove all remaining palindromic SNPs. |
 
 <a id="computing-resources"></a>
 

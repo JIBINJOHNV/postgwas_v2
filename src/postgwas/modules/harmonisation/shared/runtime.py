@@ -249,7 +249,7 @@ def reject_rows(
     context=None,
     collector=None,
     counters: dict[str, int] | None = None,
-    detail: str | None = None,
+    detail: str | pl.Expr | None = None,
     check_name: str | None = None,
     description: str | None = None,
     warn_on_remove: bool = False,
@@ -280,7 +280,7 @@ def reject_rows(
     )
     if context is not None and not collector_logged:
         explanation = description or REASONS[reason]
-        if detail and description is None:
+        if isinstance(detail, str) and detail and description is None:
             explanation = "%s (%s)" % (explanation, detail)
         context.qc(
             check_name or reason.replace("_", " "),

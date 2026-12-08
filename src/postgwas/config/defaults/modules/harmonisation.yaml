@@ -840,7 +840,7 @@ export_layout:
     columns: 'Validate mandatory input fields; missing requirements stop processing before analysis.'
     chromosome: 'Normalize labels and apply explicit X exclusion before scientific QC, then reject chromosomes outside the configured scope.'
     position: 'Validate coordinates and reject invalid positions before reference matching.'
-    allele: 'Validate allele representations and optionally exclude indels before duplicate checks.'
+    allele: 'Validate alleles and optionally exclude indels or palindromic SNPs.'
     duplicates: 'Select one consistent duplicate or apply the conflict action; record every removed row. Recheck after allele orientation.'
     sample_size: 'Validate available N, cases and controls; derive sample sizes using the declared study design.'
     build: 'Infer or declare the build. Insufficient automatic evidence stops the dataset.'
@@ -913,6 +913,8 @@ common:
   - chromosome.drop_mt
   - chromosome.exclude_x
   - allele.remove_indels
+  - allele.remove_palindromic
+  - allele.palindromic_maf_min
   - position.min_value
   - build.mode
   - build.min_match_count
@@ -1194,10 +1196,12 @@ group_order:
       - extraction
   - group: allele
     order: 5
-    stage: dataset 03      allele validation and indel exclusion
+    stage: dataset 03 and chromosome 04 — allele validation and variant exclusion
     keys:
       - pattern
       - remove_indels
+      - remove_palindromic
+      - palindromic_maf_min
   - group: duplicates
     order: 7
     stage: dataset 03 / chromosome 04 — input and reference-aligned duplicate checks
@@ -2117,6 +2121,36 @@ policies:
   # 05  dataset 03      allele validation
   # =================================================================
   allele:
+    remove_palindromic:
+      default: false
+      help: |-
+        What it does: Excludes palindromic SNPs using allele.palindromic_maf_min.
+        When it applies: At the end of chromosome step 04, after assigning and checking the working EAF.
+        Values: false skips the filter. true applies it before exporting either build.
+        Example: --remove-palindromic enables removal.
+      origin: allele_frequency.py:harmonise_allele_frequency
+      recommendation: null
+      type: bool
+      validator:
+        kind: flag
+    palindromic_maf_min:
+      default: 0.40
+      help: |-
+        What it does: Sets the inclusive minimum MAF for palindromic SNP removal.
+        When it applies: At the end of chromosome step 04 when allele.remove_palindromic is true.
+        Values: 0 removes all remaining palindromic SNPs, including those missing EAF.
+          A positive value up to 0.50 uses the final working EAF from the selected source.
+          Rows with no usable EAF remain subject to the existing frequency policies.
+        Example: --remove-palindromic --palindromic-maf-min 0.42 excludes palindromic SNPs
+          with working EAF between 0.42 and 0.58, inclusive.
+      origin: allele_frequency.py:harmonise_allele_frequency
+      recommendation: null
+      type: float
+      validator:
+        kind: num
+        number_kind: float
+        minimum: 0.0
+        maximum: 0.5
     remove_indels:
       default: false
       help: |-
