@@ -797,9 +797,10 @@ replacement or library-declared frequency source. Reject them as
 `strand.ambiguous_action: fail` stops instead. Under unmatched retention,
 known multiallelic rows without reference orientation are also rejected so
 the adapter cannot later perform an unverified fallback effect swap.
-An explicit `strand.multiallelic_action: assume-pairwise` permits a uniquely
+The default `strand.multiallelic_action: assume-pairwise` permits a uniquely
 oriented swap with an approved external EAF source. The external lookup uses
 the aligned allele pair, and the chromosome log counts the assumed swaps.
+Use `reject` when the study model does not establish a reversible pairwise contrast.
 Unswapped, uniquely oriented per-allele associations keep their own effects
 and supplied/approved frequencies, subject to normal QC. A true multiallelic
 study palindrome cannot use a fictitious `1-EAF` competitor in automatic
@@ -836,6 +837,13 @@ Unmatched palindromic SNPs in automatic mode still require strong study-wide
 strand consensus, and unresolved multiallelic study SNPs remain guarded.
 The GWAS-to-VCF adapter verifies accepted REF alleles again. Exported row
 counts and indexed VCF record counts must agree.
+
+When the orientation panel supports multiple alignments for a non-palindromic
+variant, `strand.ambiguous_action: retain` tests the candidate REF sequences
+against the genome FASTA. Exactly one candidate must match. If multiple
+candidates still match or no candidate matches, PostGWAS records the original
+row in the rejection audit. Palindromic effect orientation still requires the
+study evidence described above.
 
 It then validates the selected internal EAF or, only when no internal EAF
 column was selected, allele-matches the configured external EAF. An external
@@ -1110,7 +1118,7 @@ association did not change.
 | Palindromic ambiguous | Reject or fail because near-half or non-unique internal study-EAF evidence leaves no safe orientation. |
 | Reference-aligned palindrome | Accept one direct/swapped REF/ALT match under the explicit declaration; still reject complement-only or unmatched rows. |
 | External palindromic EAF aligned | Use the external mapping's declared ALT AF after upstream orientation; do not change study beta, Z, or `strand_action`. |
-| Reference ambiguous | Reject or fail because more than one reference orientation remains. |
+| Reference ambiguous | Try FASTA matching by default and retain a unique supported orientation. Report rows that remain unresolved. |
 | Reference unmatched, default | Reject because no population-reference allele pair matches; `fail` is the strict alternative. |
 | Reference unmatched, explicitly retained | Preserve the supplied effect-allele order with no panel AF, or complement an SNV under strong reverse consensus; then require all normal EAF, completeness, and genome-FASTA gates. |
 | Unmatched palindrome without strong consensus | Reject or fail as orientation unavailable; `retain` never guesses its study effect direction from FASTA alone. |

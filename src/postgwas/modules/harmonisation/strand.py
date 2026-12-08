@@ -930,6 +930,13 @@ def resolve_palindromic_frequency_evidence(
     ).select(output_columns)
 
 
+def _matches_fasta(reference, chromosome, start, allele):
+    end = start + len(allele)
+    return end <= reference.get_reference_length(chromosome) and (
+        reference.fetch(chromosome, start, end).upper() == allele
+    )
+
+
 def _fasta_unmatched_assignments(rows, source, row, chromosome, position, ea, oa, reverse):
     """Select a unique REF from the same build sequence used by GWAS2VCF."""
     assignments = []
@@ -938,13 +945,8 @@ def _fasta_unmatched_assignments(rows, source, row, chromosome, position, ea, oa
             row, chromosome, position, ea, oa, reverse,
         ).iter_rows():
             start = pos - 1
-            length = reference.get_reference_length(chrom)
-            match_effect = start + len(effect) <= length and (
-                reference.fetch(chrom, start, start + len(effect)).upper() == effect
-            )
-            match_other = start + len(other) <= length and (
-                reference.fetch(chrom, start, start + len(other)).upper() == other
-            )
+            match_effect = _matches_fasta(reference, chrom, start, effect)
+            match_other = _matches_fasta(reference, chrom, start, other)
             action = (
                 FASTA_UNMATCHED_ACTIONS[2 * int(complement) + int(match_effect)]
                 if match_effect != match_other else None
@@ -956,6 +958,19 @@ def _fasta_unmatched_assignments(rows, source, row, chromosome, position, ea, oa
             "__strand_fasta_action": pl.String,
             "__strand_fasta_swap": pl.Boolean,
         }, orient="row",
+    )
+
+
+def _resolve_ambiguous_fasta_candidates(candidates, source, row, chromosome, position):
+    """Keep exactly one panel-supported orientation with a FASTA-matching REF."""
+    with pysam.FastaFile(str(source)) as reference:
+        matches = pl.Series("matches_fasta", [
+            _matches_fasta(reference, chrom, pos - 1, ref)
+            for chrom, pos, ref in candidates.select(chromosome, position, "__strand_ref").iter_rows()
+        ], dtype=pl.Boolean)
+    supported = candidates.filter(matches)
+    return supported.filter(~pl.col(row).is_duplicated()).with_columns(
+        pl.lit("genome_fasta").alias("__strand_resolution_basis"),
     )
 
 
@@ -1328,15 +1343,22 @@ def harmonise_strand_orientation(
         subset=[row_col, STRAND_ACTION_COLUMN, "__strand_ref", "__strand_alt"],
         maintain_order=True,
     )
-    eligible_counts = eligible.group_by(row_col).len().rename({"len": "__strand_eligible"})
+    ambiguous_action = str(pol.get("strand.ambiguous_action"))
+    multiple_candidates = pl.col(row_col).is_duplicated()
+    selected = eligible.filter(~multiple_candidates)
+    if ambiguous_action == "retain" and genome_fasta_file is not None:
+        ambiguous_candidates = eligible.filter(multiple_candidates & ~pl.col("__strand_palindromic"))
+        if ambiguous_candidates.height:
+            selected = pl.concat([
+                selected,
+                _resolve_ambiguous_fasta_candidates(
+                    ambiguous_candidates, genome_fasta_file, row_col, chr_col, pos_col,
+                ),
+            ])
     unsupported_effect_column = unused_column_name("__postgwas_multiallelic_effect_orientation", study, candidates)
     rescued_swap_column = unused_column_name("__postgwas_reported_biallelic_swap", study, candidates)
     native_multiallelic_swap_column = unused_column_name("__postgwas_native_multiallelic_eaf_swap", study, candidates)
-    resolved = eligible.join(
-        eligible_counts, on=row_col, how="left", coalesce=True
-    ).filter(
-        pl.col("__strand_eligible") == 1
-    ).select([
+    resolved = selected.select([
         row_col,
         STRAND_ACTION_COLUMN,
         "__strand_swapped",
@@ -1537,7 +1559,6 @@ def harmonise_strand_orientation(
         raise StrandOrientationError(
             "Unsupported strand.unmatched_action value %r." % unmatched_action
         )
-    ambiguous_action = str(pol.get("strand.ambiguous_action"))
     # Population AF supplies a frequency, never a regression model. This guard
     # therefore precedes the native-EAF-only guard and is source independent.
     # Known multiallelic rows without a panel orientation must not reach the
@@ -1552,7 +1573,7 @@ def harmonise_strand_orientation(
     pairwise_swaps = tagged.filter(effect_swap).height if allow_pairwise_swap else 0
     if pairwise_swaps and ctx is not None:
         ctx.warn(
-            "Applied the explicitly declared pairwise effect contrast to %d multiallelic SNP swaps."
+            "Applied the configured pairwise effect contrast to %d multiallelic SNP swaps."
             % pairwise_swaps
         )
     unsupported_effect = (effect_swap & pl.lit(not allow_pairwise_swap)) | (
@@ -1652,7 +1673,9 @@ def harmonise_strand_orientation(
     tagged, n_ambiguous = reject_rows(
         tagged, ambiguous_reference, step_label=STEP_LABEL, reason="reference_ambiguous",
         context=ctx, collector=rejects,
-        detail="more than one reference orientation remained valid",
+        detail=("genome FASTA did not uniquely resolve competing panel orientations"
+                if ambiguous_action == "retain" and genome_fasta_file is not None
+                else "more than one reference orientation remained valid"),
     )
 
     n_reported_biallelic_swaps = int(tagged.select(pl.col(rescued_swap_column).sum()).item() or 0)
@@ -1674,6 +1697,7 @@ def harmonise_strand_orientation(
         updates.append(pl.when(swap).then(1.0 - eaf).otherwise(eaf).alias(eaf_col))
 
     output = tagged.with_columns(updates).sort(row_col)
+    n_ambiguous_retained = output.filter(pl.col("__strand_resolution_basis") == "genome_fasta").height
     resolution_counts = {
         str(row["__strand_resolution_basis"]): int(row["len"])
         for row in output.filter(pl.col("__strand_is_palindromic"))
@@ -1728,6 +1752,7 @@ def harmonise_strand_orientation(
         "palindromic_frequency_discordant": n_frequency_discordant,
         "palindromic_ambiguous": n_palindromic,
         "reference_ambiguous": n_ambiguous,
+        "reference_ambiguous_retained": n_ambiguous_retained,
         "multiallelic_effect_orientation_unsupported": n_unsupported_effect,
         "multiallelic_pairwise_effect_swaps": pairwise_swaps,
         "native_multiallelic_eaf_swap_unsupported": n_native_multiallelic_swaps,
@@ -1742,6 +1767,8 @@ def harmonise_strand_orientation(
             "Reference orientation retained %s of %s variants; actions: %s."
             % ("{:,}".format(output.height), "{:,}".format(initial), action_counts)
         )
+        if n_ambiguous_retained:
+            ctx.info("Genome FASTA uniquely resolved %d ambiguous reference orientations." % n_ambiguous_retained)
         if n_reported_biallelic_swaps:
             ctx.info("Native EAF inverted for %s reported two-allele SNP contrasts at multiallelic panel sites; "
                      "no population AF substituted. Two reported alleles do not prove biological biallelicity."

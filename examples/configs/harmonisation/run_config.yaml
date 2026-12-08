@@ -25,13 +25,14 @@ modules:
     policies:
       strand:
         unmatched_action: retain
-        multiallelic_action: reject
+        ambiguous_action: retain
+        multiallelic_action: assume-pairwise
       eaf:
         missing_action: retain
         missing_fallback: none
         degenerate: keep
       info:
-        out_of_range: reject
+        out_of_range: keep
         on_missing: keep
       chromosome:
         # Set true, or supply --exclude-chr-x, to exclude X before scientific QC.

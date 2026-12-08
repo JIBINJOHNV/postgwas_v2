@@ -111,7 +111,7 @@ def test_out_of_range_info_keep_preserves_original_finite_value():
 
     from postgwas.modules.harmonisation.imputation_quality import harmonise_imputation_quality
 
-    config = cli.resolve_harmonisation_configuration(["--info-out-of-range-action", "keep"])
+    config = cli.resolve_harmonisation_configuration([])
     policies = load_policies(config.modules.harmonisation.policies)
     frame = pl.DataFrame({
         "CHR": ["1", "1", "1"], "POS": [1, 2, 3],
@@ -204,3 +204,41 @@ def test_default_unmatched_fasta_retention_records_each_outcome(tmp_path):
     assert qc["reference_unmatched_detected"] == 4
     assert qc["reference_unmatched_retained"] == 2
     assert qc["reference_unmatched"] == 2
+
+
+@pytest.mark.parametrize("action", [None, "reject", "fail"])
+def test_ambiguous_indels_require_one_supported_fasta_orientation(tmp_path, action):
+    import polars as pl
+    import pysam
+
+    from postgwas.modules.harmonisation.strand import StrandOrientationError, harmonise_strand_orientation
+
+    reference = tmp_path / "orientation.tsv"
+    reference.write_text("CHR\tPOS\tREF\tALT\tEUR\n" + "".join(
+        f"1\t{pos}\tTA\tTAA\t0.30\n1\t{pos}\tTAA\tTA\t0.70\n" for pos in (1, 5, 9)
+    ))
+    fasta = tmp_path / "genome.fa"
+    fasta.write_text(">1\nTACTTAATCCCT\n")
+    pysam.faidx(str(fasta))
+    frame = pl.DataFrame({
+        "CHR": ["1"] * 3, "POS": [1, 5, 9], "EA": ["TA"] * 3, "OA": ["TAA"] * 3,
+        "BETA": [0.2] * 3, "Z": [2.0] * 3,
+    })
+    columns = {"chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+               "beta_or_col": "BETA", "imp_z_col": "Z"}
+    panel = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    config = cli.resolve_harmonisation_configuration(["--strand-ambiguous-action", action] if action else [])
+    kwargs = {
+        "genome_fasta_file": str(fasta),
+        "study_decision": {"strand": "forward", "eaf_is_maf": False, "effect_type": "beta"},
+        "policies": load_policies(config.modules.harmonisation.policies),
+    }
+    if action == "fail":
+        with pytest.raises(StrandOrientationError, match="ambiguously oriented"):
+            harmonise_strand_orientation("1", frame, columns, str(reference), "EUR", panel, **kwargs)
+        return
+    result, qc, _ = harmonise_strand_orientation("1", frame, columns, str(reference), "EUR", panel, **kwargs)
+    expected = [] if action == "reject" else [(1, "TA", "TAA", -0.2, -2.0, 0.3)]
+    assert result.select("POS", "OA", "EA", "BETA", "Z", "strand_reference_af").rows() == expected
+    assert qc["reference_ambiguous_retained"] == len(expected)
+    assert qc["reference_ambiguous"] == 3 - len(expected)

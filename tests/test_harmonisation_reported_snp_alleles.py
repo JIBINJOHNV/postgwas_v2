@@ -215,7 +215,9 @@ def test_multiallelic_effect_orientation_guard_is_independent_of_frequency_sourc
         decision.update(eaf_is_maf=True, eaf_selected_source="replacement_reference", eaf_reference_validation={"status": "replacement_selected"})
     elif source == "undeclared":
         decision.pop("eaf_selected_source")
-    pol = default_policies().with_overrides({"strand.native_frequency_swap": native_policy})
+    pol = default_policies().with_overrides({
+        "strand.native_frequency_swap": native_policy, "strand.multiallelic_action": "reject",
+    })
     result, qc, _ = strand.harmonise_strand_orientation("1", frame, columns, reference, "AF", MAPPING,
         study_decision=decision, policies=pol)
     assert result[SOURCE_INPUT_ROW_COLUMN].to_list() == ([1, 2, 3] if four_alleles else [1, 2])
@@ -230,7 +232,10 @@ def test_missing_study_af_does_not_hide_third_allele_removed_at_read_gate(tmp_pa
     source = tmp_path / "no_af.tsv"
     source.write_text("CHR\tPOS\tEA\tOA\tBETA\tP\n1\t10\tA\tG\t.2\t1e-8\n1\t10\tC\tA\tNA\tNA\n")
     columns = dict(COLUMNS, eaf_col=None, imp_z_col=None, pval_col="P", gwas_outputname="study")
-    pol = default_policies().with_overrides({"columns.mandatory": ["chr", "pos", "ea", "oa", "beta", "pval"]})
+    pol = default_policies().with_overrides({
+        "columns.mandatory": ["chr", "pos", "ea", "oa", "beta", "pval"],
+        "strand.multiallelic_action": "reject",
+    })
     prepared = read_summary_statistics(str(source), str(tmp_path / "out"), columns,
         dict(load_configuration().modules.harmonisation.output_layout.root), "\t", policies=pol)
     assert prepared[0].height == 1
@@ -241,12 +246,18 @@ def test_missing_study_af_does_not_hide_third_allele_removed_at_read_gate(tmp_pa
 
 
 def test_multiallelic_unmatched_retention_cannot_delegate_an_unknown_effect_swap_to_vcf(tmp_path):
+    import pysam
+
     reference = tmp_path / "unmatched.tsv"
     reference.write_text("CHROM\tPOS\tREF\tALT\tAF\n1\t20\tA\tG\t.2\n")
+    fasta = tmp_path / "reference.fa"
+    fasta.write_text(">1\n" + "A" * 20 + "\n")
+    pysam.faidx(str(fasta))
     frame = study(("A", "G", "C"), ("G", "A", "A"), (.6, .25, .15)).drop("AF")
     pol = default_policies().with_overrides({"strand.unmatched_action": "retain"})
     result, qc, _ = strand.harmonise_strand_orientation("1", frame, dict(COLUMNS, eaf_col=None), str(reference), "AF", MAPPING,
-        study_decision=dict(DECISION, eaf_is_maf=None, eaf_selected_source="external_eaf"), policies=pol)
+        study_decision=dict(DECISION, eaf_is_maf=None, eaf_selected_source="external_eaf"), policies=pol,
+        genome_fasta_file=str(fasta))
     assert result.is_empty()
     assert qc["multiallelic_effect_orientation_unsupported"] == 3
 
@@ -265,7 +276,8 @@ def test_orientation_summary_counts_unsupported_multiallelic_rows(tmp_path):
 
 
 @pytest.mark.parametrize("same_source", [False, True])
-def test_prepared_external_af_preserves_site_evidence_and_rejects_only_unsafe_effect(tmp_path, same_source):
+@pytest.mark.parametrize("strict", [False, True])
+def test_prepared_external_af_preserves_site_evidence_and_applies_swap_policy(tmp_path, same_source, strict):
     from test_harmonisation_external_af_preflight import fixture, validate, adopt
     def add_study_allele(source, default, external):
         for path in dict.fromkeys((default, external)):
@@ -275,16 +287,21 @@ def test_prepared_external_af_preserves_site_evidence_and_rejects_only_unsafe_ef
             pl.lit("G").alias("EA"), pl.lit("A").alias("OA"))
         return pl.concat([source, extra])
     parts = fixture(tmp_path, study_swap=True, same=same_source,
-        values=[.1, .2, .3, .7, .8, .9] * 200, modify=add_study_allele)
+        values=[.1, .2, .3, .7, .8, .9] * 200, modify=add_study_allele,
+        policies={"strand.multiallelic_action": "reject"} if strict else None)
     decisions = validate(parts)
     assert decisions["eaf_external_validation"]["status"] == "passed"
     result, qc, columns = adopt(parts, decisions, "1")
-    assert result.height == 600
-    assert 0 not in result[SOURCE_INPUT_ROW_COLUMN].to_list()
+    assert result.height == (600 if strict else 601)
+    swapped = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN) == 0)
+    assert swapped["BETA"].to_list() == ([] if strict else [-.2])
+    if not strict:
+        assert swapped[columns["eaf_col"]].to_list() == pytest.approx([.1])
     extra = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN) == 1200)
     assert extra["BETA"].to_list() == [.2]
     assert extra[columns["eaf_col"]].to_list() == pytest.approx([.1])
-    assert qc["strand_orientation"]["multiallelic_effect_orientation_unsupported"] == 1
+    assert qc["strand_orientation"]["multiallelic_effect_orientation_unsupported"] == int(strict)
+    assert qc["strand_orientation"]["multiallelic_pairwise_effect_swaps"] == int(not strict)
     assert qc["strand_orientation"]["reference_matches_reused"] is True
 
 
@@ -342,7 +359,7 @@ def test_multiallelic_fail_policy_preserves_original_rejection_values(tmp_path, 
     rejects = RejectCollector(frame, None, str(tmp_path / "rejected.tsv"), "\t", compress=False)
     with pytest.raises(strand.StrandOrientationError, match="unsupported multiallelic effect"):
         strand.harmonise_strand_orientation("1", frame, columns, panel(tmp_path), "AF", MAPPING,
-            study_decision=decision, policies=default_policies().with_overrides({"strand.ambiguous_action": "fail"}), rejects=rejects)
+            study_decision=decision, policies=default_policies().with_overrides({"strand.multiallelic_action": "fail"}), rejects=rejects)
     assert rejects.counts() == {"multiallelic_effect_orientation_unsupported": 1}
     assert rejects.frame()["BETA"].cast(pl.Float64).to_list() == [.2]
     assert rejects.frame()["Z"].cast(pl.Float64).to_list() == [2.]

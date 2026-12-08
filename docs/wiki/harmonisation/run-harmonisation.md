@@ -100,8 +100,8 @@ postgwas harmonisation \
   --eaf-replacement-column EUR \
   --strand-mode auto \
   --strand-unmatched-action retain \
-  --strand-ambiguous-action reject \
-  --strand-multiallelic-action reject \
+  --strand-ambiguous-action retain \
+  --strand-multiallelic-action assume-pairwise \
   --strand-af-tolerance 0.20 \
   --strand-af-discordance-action warn \
   --strand-palindromic-af-discordance-action warn \
@@ -125,8 +125,7 @@ postgwas harmonisation \
 
 Omit `--dataset-id height` to apply these settings to every study. If you
 have no replacement table, omit both replacement-table options.
-The example uses `--info-out-of-range-action keep` to preserve and log
-out-of-range INFO scores. The packaged default is `reject`.
+The default INFO policy preserves finite out-of-range scores and logs them.
 
 See the other examples for when to add [`--exclude-chr-x`](#exclude-chromosome-x-from-a-run),
 [`--fixed-info`](#assign-a-fixed-info-value-when-none-is-available), or
@@ -418,13 +417,17 @@ for what the file can hold.
 | --- | --- |
 | `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
 | `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `retain`, `reject`, and `fail`. Default `retain` tries genome FASTA matching and keeps a unique allele assignment. |
-| `--strand-ambiguous-action ACTION` | Effect-allele orientation remains uncertain. Choices `reject` and `fail`. Default `reject`. |
-| `--strand-multiallelic-action ACTION` | Effect swaps at uniquely oriented multiallelic study SNP sites. Choices `reject`, `assume-pairwise`, and `fail`. Default `reject`. Use `assume-pairwise` only with an explicitly assumed pairwise contrast and an approved external ALT-frequency source. |
+| `--strand-ambiguous-action ACTION` | Choices `retain`, `reject`, and `fail`. Default `retain` checks competing non-palindromic REF assignments against the genome FASTA and keeps the row when exactly one orientation is supported. |
+| `--strand-multiallelic-action ACTION` | Choices `assume-pairwise`, `reject`, and `fail`. Default `assume-pairwise` permits a uniquely oriented effect swap with an approved external ALT-frequency source. |
 
-The pairwise action is an explicit study-model assumption. It permits a
+The pairwise action assumes the reported effect compares the two listed
+alleles and can be reversed. It permits a
 uniquely oriented swap when EAF comes from an approved external source.
 The effect and frequency must refer to the same ALT allele. A native
 frequency at a multiallelic site still follows the strand safeguard.
+Set `--strand-multiallelic-action reject` when the study model does not
+support that assumption. Rows still unresolved after FASTA matching are
+recorded with their original alleles and statistics in the rejection audit.
 
 ### Allele-frequency settings and cutoffs
 
@@ -459,19 +462,19 @@ for the frequency rules applied to the annotated VCF.
 
 | Option | What it does |
 | --- | --- |
-| `--info-out-of-range-action ACTION` | Finite INFO outside the accepted range. Choices `keep`, `null`, `reject`, and `fail`. Default `reject`. |
+| `--info-out-of-range-action ACTION` | Finite INFO outside the accepted range. Choices `keep`, `null`, `reject`, and `fail`. Default `keep` preserves the value and logs a warning. |
 | `--info-missing-action ACTION` | Missing INFO after range checks. Choices `keep`, `reject`, and `fail`. Default `keep`. |
 | `--fixed-info VALUE` | Assigns one INFO value from 0 to 1 to variants in datasets with neither study nor external INFO. The run records it as user-assigned. No default — omit it unless the dataset needs it. See [When INFO is unavailable](sample-sheet.md#when-info-is-unavailable) for when to use it. |
 
-To preserve finite out-of-range INFO and explicitly permit pairwise effect
-swaps, supply a reviewed sample sheet with an external ALT-frequency
-source and run:
+To record these settings explicitly in a run with a reviewed sample sheet
+and an approved external ALT-frequency source, use:
 
 ```bash
 postgwas harmonisation \
   --sample-sheet studies.csv \
   --resource-directory reference/harmonisation \
   --output-directory results/harmonisation \
+  --strand-ambiguous-action retain \
   --strand-multiallelic-action assume-pairwise \
   --info-out-of-range-action keep
 ```

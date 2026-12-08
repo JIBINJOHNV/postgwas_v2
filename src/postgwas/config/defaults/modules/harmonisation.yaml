@@ -2892,9 +2892,11 @@ policies:
         kind: enum
         members: [reject, retain, fail]
     ambiguous_action:
-      default: reject
+      default: retain
       cli_help: |-
         Handle variants whose effect-allele orientation remains uncertain.
+        • retain checks competing non-palindromic REF assignments against the genome FASTA.
+          Only a unique supported orientation continues.
         • reject excludes the variant.
         • fail stops the chromosome.
       help: |-
@@ -2904,7 +2906,11 @@ policies:
           study-wide consensus or decisive internal study EAF. In reference_aligned mode, they
           require one direct/swapped REF/ALT match. Non-palindromic variants are ambiguous when a
           multiallelic or conflicting reference leaves more than one exact orientation.
-        Values: reject records the explicit palindromic orientation/frequency reason or
+        Values: retain checks competing non-palindromic candidate REF alleles against the
+          build-matched FASTA. Exactly one candidate must match for the row to continue.
+          Unresolved rows retain their original values in the rejection audit. FASTA alone
+          cannot establish the effect direction of a palindromic SNP.
+          Reject records the explicit palindromic orientation/frequency reason or
           reference_ambiguous and continues; fail stops that chromosome.
         Example: an A/T variant is retained under a strong forward consensus even when EAF is near
           0.5, then checked against reference AF as QC. Under mixed or unresolved consensus it is
@@ -2916,12 +2922,13 @@ policies:
       validator:
         allow_none: false
         kind: enum
-        members: [reject, fail]
+        members: [retain, reject, fail]
     multiallelic_action:
-      default: reject
+      default: assume-pairwise
       cli_help: |-
         Handle effect swaps at reported multiallelic SNP sites.
-        • assume-pairwise swaps resolved effects when separately sourced ALT frequencies are used.
+        • assume-pairwise treats the reported contrast as reversible for uniquely oriented
+          swaps with an approved external ALT-frequency source.
         • reject excludes unsupported swaps.
         • fail stops the chromosome.
       help: |-
@@ -5654,7 +5661,7 @@ policies:
         - standard_info
         - mach_rsq
     out_of_range:
-      default: reject
+      default: keep
       cli_help: |-
         Handle a finite INFO score outside the accepted range.
         • keep preserves the score and logs the discrepancy.
@@ -5674,8 +5681,8 @@ policies:
             recorded in reject_detail.
           reject - the variant is removed with the reject reason 'info_out_of_range'.
           fail - the chromosome stops with an error giving the count and the window.
-        Example: under standard_info, 1.02 is rounding tolerance and becomes 1.0, while 1.5 is rejected.
-          Under mach_rsq, 1.5 is retained and a value above info.mach_rsq_max is rejected. A value such
+        Example: under standard_info, 1.02 is rounding tolerance and becomes 1.0, while 1.5 is kept
+          with a warning. Under mach_rsq, a value above info.mach_rsq_max is kept with a warning. A value such
           as 87 is never converted into a perfect score.
       origin: new
       recommendation: null
@@ -5811,7 +5818,7 @@ policies:
           every finite numeric value in the complete selected source. The run stops only when the
           observed fraction is strictly greater than this setting.
         Values: A fraction from 0 to 1. Values at or below the configured fraction continue to the
-          chromosome range action; the shipped info.out_of_range=reject removes those rows.
+          chromosome range action; the shipped info.out_of_range=keep preserves finite values and logs a warning.
         Example: with 0.001, exactly 0.1% above 2 does not stop the dataset, but 0.1001% does.
       origin: imputation_quality.py:resolve_dataset_info_score_type
       recommendation: null
