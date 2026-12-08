@@ -122,6 +122,41 @@ def test_harmonisation_guide_shows_standalone_cli_and_separate_run_configuration
     assert "postgwas config validate --config /project/config/harmonisation.yaml" in configuration
 
 
+def test_imputation_guide_follows_harmonisation_structure_and_links_to_each_section():
+    harmonisation = (REPOSITORY_ROOT / "docs/wiki/harmonisation/run-harmonisation.md").read_text(
+        encoding="utf-8",
+    )
+    imputation = (MODULE_DIRECTORY / "imputation.md").read_text(encoding="utf-8")
+    headings = re.findall(r"^## (.+)$", imputation, re.MULTILINE)
+    expected = re.findall(r"^## (.+)$", harmonisation, re.MULTILINE)
+    assert [heading for heading in headings if heading != "Processing steps"] == expected
+
+    contents, body = imputation.split("## On this page\n", 1)[1].split(
+        "\n## Input requirements", 1,
+    )
+    section_headings = re.findall(r"^(#{2,3}) (.+)$", "## Input requirements" + body, re.MULTILINE)
+    expected_links = [
+        (
+            "  " * (len(level) - 2), label,
+            re.sub(r"[^\w -]", "", label.lower()).replace(" ", "-"),
+        )
+        for level, label in section_headings
+    ]
+    assert re.findall(r"^( *)- \[([^\]]+)\]\(#([\w-]+)\)$", contents, re.MULTILINE) == expected_links
+    assert set(re.findall(r"\]\(#([\w-]+)\)", body)) <= {
+        anchor for _, _, anchor in expected_links
+    }
+    examples = imputation.split("## Command examples", 1)[1].split(
+        "## Allele-frequency references", 1,
+    )[0]
+    recipes = re.findall(r"^postgwas [^\n]*(?:\n +--[^\n]*)*", examples, re.MULTILINE)
+    pipeline_recipes = [recipe for recipe in recipes if recipe.startswith("postgwas pipeline")]
+    assert pipeline_recipes
+    assert len(recipes) == len(pipeline_recipes) + 1
+    assert all("--modules imputation" in recipe and "--vcf " in recipe for recipe in pipeline_recipes)
+    assert any(recipe.startswith("postgwas config export") for recipe in recipes)
+
+
 def test_wiki_sources_validate_without_writing(tmp_path):
     output = tmp_path / "wiki"
     completed = subprocess.run(
