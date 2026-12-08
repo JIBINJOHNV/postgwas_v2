@@ -23,6 +23,7 @@ MARKDOWN_LINK_PATTERN = re.compile(r"(!?)\[([^\]]+)\]\(([^)]+)\)")
 MANAGED_FILE_INVENTORY = ".postgwas-wiki-files"
 PACKAGED_DEFAULTS_DIRECTORY = REPOSITORY_ROOT / "src" / "postgwas" / "config" / "defaults"
 CONFIGURATION_DEFAULTS_TOKEN = "<!-- GENERATED: PACKAGED CONFIGURATION DEFAULTS -->"
+REHARMONISATION_OPTIONS_TOKEN = "<!-- GENERATED: RE-HARMONISATION CLI OPTIONS -->"
 WIKI_IMAGE_SUFFIXES = frozenset(
     {".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"}
 )
@@ -205,6 +206,24 @@ def render_packaged_configuration_defaults() -> str:
     )
 
 
+def render_reharmonisation_options() -> str:
+    from postgwas.modules.harmonisation.cli import (
+        get_reharmonisation_parser,
+        reharmonisation_override_paths,
+    )
+
+    paths = reharmonisation_override_paths()
+    rows = ["| Group | Option | YAML key |", "| --- | --- | --- |"]
+    parser = get_reharmonisation_parser()
+    for group in parser._action_groups:
+        for action in group._group_actions:
+            invocation = ", ".join(action.option_strings)
+            if action.metavar:
+                invocation += " " + action.metavar
+            rows.append(f"| {group.title} | `{invocation}` | `{paths[action.dest]}` |")
+    return "\n".join(rows)
+
+
 def render_page(
     page: WikiPage,
     source_to_slug: dict[Path, str],
@@ -224,6 +243,8 @@ def render_page(
             CONFIGURATION_DEFAULTS_TOKEN,
             render_packaged_configuration_defaults(),
         )
+    if REHARMONISATION_OPTIONS_TOKEN in text:
+        text = text.replace(REHARMONISATION_OPTIONS_TOKEN, render_reharmonisation_options())
 
     def replace_link(match: re.Match[str]) -> str:
         image_marker, label, target = match.groups()

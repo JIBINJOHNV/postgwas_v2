@@ -601,6 +601,19 @@ def main():
                 parent_parsers.append(parent)
                 seen.add(reference)
 
+    if "imputation" in parser_modules:
+        from postgwas.modules.harmonisation.cli import get_reharmonisation_parser
+
+        reserved_options = {
+            option
+            for parent in parent_parsers
+            for action in parent._actions
+            for option in action.option_strings
+        }
+        parent_parsers.append(get_reharmonisation_parser(
+            configuration=configuration, reserved_options=reserved_options,
+        ))
+
     custom_usage = "postgwas pipeline [options] --modules " + " ".join(
         plan.requested_modules
     )

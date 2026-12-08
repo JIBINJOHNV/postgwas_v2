@@ -30,6 +30,7 @@ from postgwas.core.vcf import declared_vcf_metadata_values, read_vcf_header
 from postgwas.modules.formatting.reference_identifiers import configure_required_variant_identifier_type
 from postgwas.modules.harmonisation.cli import (
     harmonisation_executable_requirements,
+    reharmonisation_override_paths,
     run_harmonisation,
 )
 from postgwas.modules.harmonisation.vcf_processing import require_binaries
@@ -87,6 +88,7 @@ def resolve_imputation_configuration(args):
         "imputation_palindromic_maf_cutoff": "palindromic_maf_cutoff",
         "ref": "engines.pred_ld.mode",
         "corr_method": "engines.pred_ld.correlation_method",
+        **reharmonisation_override_paths(),
     })
     global_overrides = explicit_overrides(args, {
         "dataset_id": "run.dataset_id",

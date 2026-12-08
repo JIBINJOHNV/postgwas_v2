@@ -29,6 +29,7 @@ from postgwas.cli.common import (
 )
 # NOTE: These modules must exist in your postgwas project
 from postgwas.core.execution.runtime import validate_path
+from postgwas.modules.harmonisation.cli import get_reharmonisation_parser
 from postgwas.modules.imputation.service import run_sumstat_imputation_direct
 
 
@@ -124,6 +125,17 @@ def _imputation_examples(command, entry_arguments):
                 "--output-directory results/imputation_custom_reference",
             ),
         ),
+        (
+            "Exclude indels and palindromic SNPs with MAF of at least 0.42 during re-harmonisation:",
+            command,
+            (
+                *shared,
+                "--remove-indels",
+                "--remove-palindromic",
+                "--palindromic-maf-min 0.42",
+                "--output-directory results/imputation_variant_scope",
+            ),
+        ),
     )
 
 
@@ -158,6 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
             get_common_imputation_parser(),
             get_imputation_genome_build_parser(),
             get_imputation_direct_inputs_parser(),
+            get_reharmonisation_parser(),
         ],
     )
     mark_cli_required_help(

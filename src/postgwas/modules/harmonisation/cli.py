@@ -534,15 +534,35 @@ def _unit_interval_float(value: str) -> float:
     return number
 
 
+_REHARMONISATION_DEST_PREFIX = "reharmonisation_"
+_STANDALONE_HARMONISATION_OVERRIDES = {
+    "fixed_info", "eaf_replacement_file", "eaf_replacement_column",
+}
+
+
+def reharmonisation_override_paths():
+    """Map the shared CLI destinations through the standalone YAML bindings."""
+    return {
+        _REHARMONISATION_DEST_PREFIX + destination: path
+        for destination, path in CLI_OVERRIDE_PATHS.items()
+        if path.startswith("modules.harmonisation.")
+        and destination not in _STANDALONE_HARMONISATION_OVERRIDES
+    }
+
+
+def get_reharmonisation_parser(*, configuration=None, reserved_options=()):
+    """Expose harmonisation options that apply to imputation's generated input."""
+    parser = argparse.ArgumentParser(add_help=False)
+    _add_harmonisation_options(
+        parser, configuration or load_configuration(),
+        reharmonisation=True, reserved_options=reserved_options,
+    )
+    return parser
+
+
 def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
     """Build a parser whose defaults are displayed but never owned by argparse."""
     defaults = load_configuration()
-    harmonisation = defaults.modules.harmonisation
-    policy_defaults = load_policies(defaults.modules.harmonisation.policies)
-    zero_p_policy = POLICIES["pvalue.zero_action"]
-    minimum_zero_p_agreement = policy_defaults.get(
-        "validation.study_z_p_recovery_agreement_fraction"
-    )
     parser = argparse.ArgumentParser(
         add_help=add_help,
         formatter_class=AlignedRichHelpFormatter,
@@ -593,9 +613,42 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             defaults.run.output_directory,
         ),
     )
+    _add_harmonisation_options(parser, defaults)
+    return parser
+
+
+def _add_harmonisation_options(
+    parser, configuration, *, reharmonisation=False, reserved_options=(),
+):
+    harmonisation = configuration.modules.harmonisation
+    policy_defaults = load_policies(harmonisation.policies)
+    zero_p_policy = POLICIES["pvalue.zero_action"]
+    minimum_zero_p_agreement = policy_defaults.get(
+        "validation.study_z_p_recovery_agreement_fraction"
+    )
+
+    def spelling(option):
+        return "--harmonisation-" + option[2:] if option in reserved_options else option
+
+    def add(group, option, **settings):
+        if reharmonisation:
+            destination = option[2:].replace("-", "_")
+            if destination in _STANDALONE_HARMONISATION_OVERRIDES:
+                return
+            settings["dest"] = _REHARMONISATION_DEST_PREFIX + destination
+            settings["help"] = re.sub(
+                r"--[\w-]+", lambda match: spelling(match[0]), settings["help"],
+            )
+            option = spelling(option)
+        group.add_argument(option, **settings)
+
     scope = parser.add_argument_group("Variant scope")
-    scope.add_argument(
-        "--exclude-chr-x",
+    if reharmonisation:
+        scope.description = (
+            "Apply these policies when re-harmonising the combined observed and imputed statistics."
+        )
+    add(
+        scope, "--exclude-chr-x",
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
@@ -605,8 +658,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("chromosome.exclude_x"),
         ),
     )
-    scope.add_argument(
-        "--remove-indels",
+    add(
+        scope, "--remove-indels",
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
@@ -615,8 +668,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("allele.remove_indels"),
         ),
     )
-    scope.add_argument(
-        "--remove-palindromic",
+    add(
+        scope, "--remove-palindromic",
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
@@ -624,8 +677,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("allele.remove_palindromic"),
         ),
     )
-    scope.add_argument(
-        "--palindromic-maf-min",
+    add(
+        scope, "--palindromic-maf-min",
         type=float,
         metavar="FLOAT",
         default=argparse.SUPPRESS,
@@ -636,8 +689,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("allele.palindromic_maf_min"),
         ),
     )
-    scope.add_argument(
-        "--remove-mhc",
+    add(
+        scope, "--remove-mhc",
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
@@ -651,11 +704,12 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
         ("--mhc-start", "mhc_start", int, "POSITION", "Set the one-based inclusive start for --remove-mhc"),
         ("--mhc-end", "mhc_end", int, "POSITION", "Set the one-based inclusive end for --remove-mhc"),
     ):
-        scope.add_argument(
-            option, type=kind, metavar=metavar, default=argparse.SUPPRESS,
+        add(
+            scope, option, type=kind, metavar=metavar, default=argparse.SUPPRESS,
             help=help_with_default(description, policy_defaults.get(f"chromosome.{key}")),
         )
-    add_compute_arguments(parser, group_title="Run controls")
+    if not reharmonisation:
+        add_compute_arguments(parser, group_title="Run controls")
     frequency = parser.add_argument_group("Allele-frequency reference panels")
     for role, reference, file_type, description in (
         ("orientation", harmonisation.default_eaf, "TSV table",
@@ -665,8 +719,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
          "Reference VCF used for population-frequency annotation and comparison. "
          "Selected independently of the orientation reference; it does not fill missing study frequencies."),
     ):
-        frequency.add_argument(
-            "--%s-af-source" % role,
+        add(
+            frequency, "--%s-af-source" % role,
             default=argparse.SUPPRESS,
             metavar="SOURCE",
             choices=tuple(reference.available_sources),
@@ -681,8 +735,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
                 )
             ),
         )
-        frequency.add_argument(
-            "--%s-af-column" % role,
+        add(
+            frequency, "--%s-af-column" % role,
             default=argparse.SUPPRESS,
             metavar="COLUMN",
             help=help_with_default(
@@ -698,14 +752,14 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             {"choices": policy.validator.members, "metavar": "VALUE"}
             if policy.type == "enum" else {"type": float, "metavar": "FLOAT"}
         )
-        policy_groups[policy.group].add_argument(
-            "--" + name,
+        add(
+            policy_groups[policy.group], "--" + name,
             default=argparse.SUPPRESS,
             help=f"{policy.cli_help}\n{format_cli_default(policy_defaults.get(policy.key))}",
             **kwargs,
         )
-    policy_groups["eaf"].add_argument(
-        "--eaf-replacement-file",
+    add(
+        policy_groups["eaf"], "--eaf-replacement-file",
         default=argparse.SUPPRESS,
         metavar="PATH",
         help=help_with_default(
@@ -713,23 +767,22 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "a MAF interpretation for the selected study or external frequency. Accepts "
             "{build} and {chromosome}; supply --eaf-replacement-column together. "
             "The replacement must pass its own frequency checks",
-            defaults.modules.harmonisation.eaf_replacement_file,
+            harmonisation.eaf_replacement_file,
         ),
     )
-    policy_groups["eaf"].add_argument(
-        "--eaf-replacement-column",
+    add(
+        policy_groups["eaf"], "--eaf-replacement-column",
         default=argparse.SUPPRESS,
         metavar="COLUMN",
         help=help_with_default(
             "ALT-frequency column in --eaf-replacement-file. Both replacement "
             "options must be supplied together; the replacement is never used "
             "as comparison evidence",
-            defaults.modules.harmonisation.eaf_replacement_column,
+            harmonisation.eaf_replacement_column,
         ),
     )
-    quality = policy_groups["info"]
-    quality.add_argument(
-        "--fixed-info",
+    add(
+        policy_groups["info"], "--fixed-info",
         type=_unit_interval_float,
         default=argparse.SUPPRESS,
         metavar="VALUE",
@@ -742,8 +795,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
         ),
     )
     statistics = parser.add_argument_group("P-value recovery and output")
-    statistics.add_argument(
-        "--zero-p-action",
+    add(
+        statistics, "--zero-p-action",
         choices=zero_p_policy.validator.members,
         default=argparse.SUPPRESS,
         metavar="ACTION",
@@ -755,8 +808,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("pvalue.zero_action"),
         ),
     )
-    statistics.add_argument(
-        "--z-p-tolerance-log10",
+    add(
+        statistics, "--z-p-tolerance-log10",
         type=float,
         default=argparse.SUPPRESS,
         metavar="LP",
@@ -767,8 +820,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("validation.z_pval_tolerance_log10"),
         ),
     )
-    statistics.add_argument(
-        "--zero-p-min-agreement-percent",
+    add(
+        statistics, "--zero-p-min-agreement-percent",
         type=_percentage_as_fraction,
         default=argparse.SUPPRESS,
         metavar="PERCENT",
@@ -780,8 +833,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             f"{minimum_zero_p_agreement * 100:g}%%",
         ),
     )
-    statistics.add_argument(
-        "--raw-p-output-action",
+    add(
+        statistics, "--raw-p-output-action",
         choices=POLICIES["pvalue.raw_p_output_action"].validator.members,
         metavar="ACTION",
         default=argparse.SUPPRESS,
@@ -792,8 +845,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("pvalue.raw_p_output_action"),
         ),
     )
-    statistics.add_argument(
-        "--raw-p-floor",
+    add(
+        statistics, "--raw-p-floor",
         type=float,
         metavar="P",
         default=argparse.SUPPRESS,
@@ -804,8 +857,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
         ),
     )
     validation = parser.add_argument_group("Outputs and validation")
-    validation.add_argument(
-        "--validate",
+    add(
+        validation, "--validate",
         action="store_true",
         default=argparse.SUPPRESS,
         help=(
@@ -815,8 +868,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             f"{format_cli_default(harmonisation.concordance_validation.enabled)}"
         ),
     )
-    validation.add_argument(
-        "--keep_gwas2vcf_intermediate",
+    add(
+        validation, "--keep_gwas2vcf_intermediate",
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
@@ -827,6 +880,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
         ),
     )
     return parser
+
+
 
 
 def _eaf_replacement_input_files(config) -> dict[str, Path]:

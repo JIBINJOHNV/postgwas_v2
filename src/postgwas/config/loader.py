@@ -257,14 +257,15 @@ def load_run_configuration_for_module(
         overrides.update(local)
         return load_configuration(path, cli_overrides=overrides)
 
+    local_prefix = f"modules.{name}."
     root_overrides = {
         key: value for key, value in local.items()
-        if not key.startswith("modules.")
+        if not key.startswith(local_prefix)
     }
     root_overrides.update(global_values)
     module_values = {
         key: value for key, value in local.items()
-        if key.startswith("modules.")
+        if key.startswith(local_prefix)
     }
     root = load_configuration(cli_overrides=root_overrides)
     setattr(

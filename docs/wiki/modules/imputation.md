@@ -154,6 +154,27 @@ postgwas pipeline \
   --output-directory results/imputation_custom_reference
 ```
 
+### Set variant scope for re-harmonisation
+
+This example removes indels and palindromic SNPs with a minor allele frequency
+of at least `0.42` during re-harmonisation. These policies apply to the combined
+observed and imputed variants.
+
+```bash
+postgwas pipeline \
+  --modules imputation \
+  --vcf study_GRCh38.vcf.gz \
+  --imputation-ld-reference reference/pred_ld \
+  --resource-directory reference/gwas2vcf \
+  --genome-build GRCh38 \
+  --population EUR \
+  --dataset-id Study \
+  --remove-indels \
+  --remove-palindromic \
+  --palindromic-maf-min 0.42 \
+  --output-directory results/imputation_variant_scope
+```
+
 ### Harmonise raw summary statistics, then impute
 
 Use the same harmonisation resource root for both commands. Start with a
@@ -237,6 +258,32 @@ selected workflow to inspect those requirements.
 | `--apply-manhattan` | Add a Manhattan plot to the workflow. |
 | `--heritability` | Add LDSC SNP heritability estimation. Supply the required LDSC references shown in that workflow's help. |
 | `-h`, `--help` | Show the resolved workflow, its CLI options, and command examples. |
+
+### Re-harmonisation CLI options
+
+Both imputation commands display the shared harmonisation options. Run
+`postgwas pipeline --modules imputation --help` for the descriptions, choices
+and defaults. The groups cover variant scope, allele-frequency references,
+strand alignment, effect allele frequency, INFO, P-values, and validation.
+The generated sample sheet, fixed INFO override, and replacement frequency
+file and column are outside this CLI group.
+
+`--exclude-chr-x`, `--remove-indels`, `--remove-palindromic` and
+`--remove-mhc` apply during re-harmonisation of the combined results.
+`--palindromic-maf-min` is inclusive. For region exclusion, use
+`--mhc-chrom`, `--mhc-start` and `--mhc-end` with one-based inclusive coordinates
+in the input build. The separate `--imputation-palindromic-*` controls apply to
+imputed candidates before the re-harmonisation handoff. When no custom
+imputation AF VCF is supplied, imputation also uses the configured comparison
+panel for its earlier AF check.
+
+When a pipeline includes another analysis with a flag of the same name, the
+existing flag controls that analysis. Use the `--harmonisation-` spelling
+shown in that workflow's help for re-harmonisation. For example, with
+`--apply-filter`, `--remove-mhc` controls the filtering steps and
+`--harmonisation-remove-mhc` controls re-harmonisation.
+
+<!-- GENERATED: RE-HARMONISATION CLI OPTIONS -->
 
 ### YAML settings and defaults
 

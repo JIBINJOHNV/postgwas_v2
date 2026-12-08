@@ -640,6 +640,15 @@ def test_wiki_build_creates_navigation_and_rewrites_source_links(tmp_path):
     assert "  harmonisation:\n    enabled: false" in defaults_page
     assert "scientific_policy:" not in defaults_page
 
+    imputation = (output / "Imputation.md").read_text(encoding="utf-8")
+    options = imputation.split("### Re-harmonisation CLI options", 1)[1].split(
+        "### YAML settings and defaults", 1,
+    )[0]
+    assert "<!-- GENERATED: RE-HARMONISATION CLI OPTIONS -->" not in options
+    assert "| Variant scope | `--remove-mhc` | `modules.harmonisation.policies.chromosome.remove_mhc` |" in options
+    assert "| Variant scope | `--palindromic-maf-min FLOAT` | `modules.harmonisation.policies.allele.palindromic_maf_min` |" in options
+    assert "`--eaf-replacement-file PATH`" not in options
+
 
 def test_wiki_build_is_deterministic(tmp_path):
     output = tmp_path / "wiki"
