@@ -12,7 +12,7 @@ from postgwas.modules.harmonisation.policies import load_policies
 def test_strand_cli_options_use_packaged_choices_and_no_argparse_defaults():
     parser = cli.get_harmonisation_parser()
     args = parser.parse_args([])
-    assert len(cli.STRAND_CLI_POLICIES) == 7
+    assert len(cli.STRAND_CLI_POLICIES) == 8
     for policy in cli.STRAND_CLI_POLICIES:
         option = "--" + policy.key.replace(".", "-").replace("_", "-")
         action = next(action for action in parser._actions if option in action.option_strings)
@@ -60,7 +60,8 @@ def test_strand_help_preserves_separate_actions(monkeypatch, width):
     option = next(i for i, line in enumerate(lines)
                   if line.lstrip().startswith("--strand-palindromic-af-discordance-action "))
     block = lines[option + 1:next(
-        i for i in range(option + 1, len(lines)) if lines[i].lstrip().startswith("--")
+        i for i in range(option + 1, len(lines))
+        if lines[i].lstrip().startswith("--") or (lines[i] and not lines[i].startswith(" "))
     )]
     assert [line.lstrip().split()[1] for line in block if line.lstrip().startswith("•")] == [
         "warn", "reject", "fail",
@@ -238,23 +239,26 @@ def test_ambiguous_indels_are_forwarded_with_study_allele_order(tmp_path, action
     assert qc["reference_ambiguous"] == 3 - len(expected)
 
 
-def test_forwarded_ambiguous_rows_balance_the_strand_summary():
+def test_forwarded_rows_balance_the_strand_summary():
     from postgwas.modules.harmonisation.qc_reporting import summarise_strand_orientation
 
     qc = {
         "status": "success",
-        "initial_variants": 3,
-        "final_variants": 3,
+        "initial_variants": 4,
+        "final_variants": 4,
         "reference_population_column": "EUR",
         "study_strand_consensus": "forward",
         "reference_file": "panel.tsv",
         "reference_unmatched": 0,
         "palindromic_ambiguous": 0,
         "reference_ambiguous": 0,
+        "palindromic_conflicts_detected": 1,
+        "palindromic_conflicts_forwarded": 1,
         "actions": {
             "forward": 1,
             "reference_unmatched_retained": 1,
             "reference_ambiguous_retained": 1,
+            "palindromic_conflict_forwarded": 1,
         },
     }
     summary = summarise_strand_orientation({
@@ -264,4 +268,133 @@ def test_forwarded_ambiguous_rows_balance_the_strand_summary():
     assert summary["status"] == "success"
     assert summary["variants_matched"] == 1
     assert summary["reference_ambiguous_forwarded"] == 1
+    assert summary["palindromic_conflicts_forwarded"] == 1
     assert summary["accounting_balanced"] is True
+
+
+@pytest.mark.parametrize(
+    ("args", "expected_action", "expected_beta", "expected_eaf"),
+    [
+        ([], "palindromic_conflict_forwarded", -0.00170145, 0.380),
+        (["--strand-palindromic-conflict-action", "retain-consensus"], "forward_swapped", 0.00170145, 0.620),
+        (["--strand-palindromic-conflict-action", "reject"], None, None, None),
+        (["--strand-ambiguous-action", "fail"], "fail", None, None),
+    ],
+)
+def test_palindromic_conflict_actions(tmp_path, args, expected_action, expected_beta, expected_eaf):
+    from unittest.mock import Mock
+
+    import polars as pl
+
+    from postgwas.modules.harmonisation.strand import StrandOrientationError, harmonise_strand_orientation
+
+    # Real ADHD rs319948 at GRCh37 1:49093135 and its ALFA EUR allele pair.
+    panel = tmp_path / "orientation.tsv"
+    panel.write_text("CHR\tPOS\tREF\tALT\tEUR\n1\t49093135\tC\tG\t0.390707\n")
+    frame = pl.DataFrame({
+        "CHR": ["1"], "POS": [49093135], "EA": ["C"], "OA": ["G"],
+        "BETA": [-0.00170145], "Z": [-0.181], "EAF": [0.380],
+    })
+    columns = {
+        "chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+        "beta_or_col": "BETA", "imp_z_col": "Z", "eaf_col": "EAF",
+    }
+    mapping = {"chr": "CHR", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    cfg = cli.resolve_harmonisation_configuration(args)
+    logger = Mock()
+    kwargs = {
+        "study_decision": {
+            "strand": "forward", "effect_type": "beta", "eaf_is_maf": False,
+            "eaf_alignment": {"decision": "effect_allele_frequency"},
+        },
+        "policies": load_policies(cfg.modules.harmonisation.policies),
+        "defer_reference_to_converter": True,
+        "logger": logger,
+    }
+    if expected_action == "fail":
+        with pytest.raises(StrandOrientationError, match="ambiguously oriented"):
+            harmonise_strand_orientation("1", frame, columns, str(panel), "EUR", mapping, **kwargs)
+        return
+
+    result, qc, _ = harmonise_strand_orientation("1", frame, columns, str(panel), "EUR", mapping, **kwargs)
+    assert qc["palindromic_conflicts_detected"] == 1
+    [audit] = [
+        record for record in logger.log.call_args_list
+        if "Palindromic orientation conflict:" in record.args[1]
+    ]
+    assert "consensus_candidate_eaf" in audit.args[1]
+    assert "palindromic_frequency_candidate" in audit.args[1]
+    assert audit.kwargs["screen"] is False
+    if expected_action is None:
+        assert result.is_empty()
+        assert qc["palindromic_frequency_conflict"] == 1
+        return
+    row = result.row(0, named=True)
+    assert row["strand_action"] == expected_action
+    assert row["BETA"] == pytest.approx(expected_beta)
+    assert row["EAF"] == pytest.approx(expected_eaf)
+    assert row["Z"] == pytest.approx(-0.181 if expected_beta < 0 else 0.181)
+    if expected_action == "palindromic_conflict_forwarded":
+        assert (row["EA"], row["OA"], row["strand_reference_af"]) == ("C", "G", None)
+        assert qc["palindromic_conflicts_forwarded"] == 1
+    else:
+        assert (row["EA"], row["OA"]) == ("G", "C")
+        assert qc["palindromic_conflicts_retained_consensus"] == 1
+    assert qc["palindromic_frequency_conflict"] == 0
+
+
+def test_harmonisation_help_groups_strand_options_in_workflow_order():
+    parser = cli.get_harmonisation_parser(add_help=True)
+    groups = {group.title: [action.option_strings[0] for action in group._group_actions]
+              for group in parser._action_groups}
+    assert list(groups)[2:] == [
+        "Inputs and dataset selection", "Chromosome scope", "Run controls",
+        "Allele-frequency reference panels", "Strand alignment and allele-frequency checks",
+        "Effect-allele frequency handling", "Imputation quality", "P-value recovery and output",
+        "Outputs and validation",
+    ]
+    strand = groups["Strand alignment and allele-frequency checks"]
+    assert strand == [
+        "--strand-mode", "--strand-unmatched-action", "--strand-ambiguous-action",
+        "--strand-multiallelic-action", "--strand-palindromic-conflict-action",
+        "--strand-af-tolerance", "--strand-af-discordance-action",
+        "--strand-palindromic-af-discordance-action",
+    ]
+    assert set(groups["Run controls"]) == {
+        "--threads", "--memory-gb", "--seed", "--hide-screen", "--resume", "--overwrite",
+    }
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--resume", "--overwrite"])
+
+
+def test_concordance_keeps_forwarded_conflict_out_of_oriented_value_comparison():
+    from types import SimpleNamespace
+    import polars as pl
+
+    from postgwas.modules.harmonisation.concordance.analysis import compare_input_to_vcf
+
+    input_frame = pl.DataFrame({
+        "CHR": [1], "BP": [101], "EA": ["A"], "OA": ["T"],
+        "EAF": [0.2], "BETA": [0.2], "SE": [0.1], "Z": [2.0], "P": [0.01],
+    })
+    vcf_frame = pl.DataFrame({
+        "CHROM": [1], "POS": [101], "ID": ["v1"], "REF": ["T"], "ALT": ["A"],
+        "ES": [0.2], "AF": [0.2], "SE": [0.1], "EZ": [2.0], "LP": [2.0],
+    })
+    actions = vcf_frame.select("CHROM", "POS", "REF", "ALT").with_columns(
+        pl.lit("palindromic_conflict_forwarded").alias("strand_action"),
+    )
+    mapping = SimpleNamespace(
+        chromosome_column="CHR", position_column="BP", chromosome_position_column=None,
+        effect_allele_column="EA", other_allele_column="OA", effect_allele_frequency_column="EAF",
+        effect_column="BETA", standard_error_column="SE", z_score_column="Z", p_value_column="P",
+    )
+    defaults = cli.resolve_harmonisation_configuration([]).modules.harmonisation
+    result = compare_input_to_vcf(
+        input_frame, vcf_frame, mapping, effect_type="beta", p_value_type="raw",
+        eaf_is_maf=False, strand_consensus="forward", settings=defaults.concordance_validation,
+        policies=load_policies(defaults.policies), strand_action_frame=actions,
+    )
+    assert result.matched["match_type"].to_list() == ["palindromic_conflict_forwarded"]
+    assert result.matched["orientation_comparable"].to_list() == [False]
+    assert result.summary["palindromic_variants_excluded_from_orientation"] == 1

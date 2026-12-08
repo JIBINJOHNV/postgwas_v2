@@ -28,13 +28,21 @@ def positive_float(value: str) -> float:
 
 def get_compute_parser() -> argparse.ArgumentParser:
     """Return reusable runtime flags without assigning argparse defaults."""
-    configuration = load_configuration()
-    defaults = configuration.execution
     parser = argparse.ArgumentParser(
         add_help=False,
         formatter_class=RichHelpFormatter,
     )
-    group = parser.add_argument_group("Performance")
+    add_compute_arguments(parser)
+    return parser
+
+
+def add_compute_arguments(
+    parser: argparse.ArgumentParser, *, group_title: str | None = None,
+) -> None:
+    """Register shared runtime flags, optionally in one help section."""
+    configuration = load_configuration()
+    defaults = configuration.execution
+    group = parser.add_argument_group(group_title or "Performance")
     group.add_argument(
         "--threads",
         type=_positive_int,
@@ -69,7 +77,7 @@ def get_compute_parser() -> argparse.ArgumentParser:
             defaults.random_seed,
         ),
     )
-    screen = parser.add_argument_group("Screen output")
+    screen = group if group_title else parser.add_argument_group("Screen output")
     screen.add_argument(
         "--hide-screen",
         dest="show_screen",
@@ -81,7 +89,7 @@ def get_compute_parser() -> argparse.ArgumentParser:
             not configuration.logging.show_screen,
         ),
     )
-    continuation = parser.add_argument_group("Run continuation")
+    continuation = group if group_title else parser.add_argument_group("Run continuation")
     run_mode = continuation.add_mutually_exclusive_group()
     run_mode.add_argument(
         "--resume",
@@ -103,7 +111,6 @@ def get_compute_parser() -> argparse.ArgumentParser:
             configuration.run.overwrite,
         ),
     )
-    return parser
 
 
 def resolve_compute_args(namespace: argparse.Namespace) -> argparse.Namespace:

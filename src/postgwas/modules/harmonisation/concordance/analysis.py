@@ -35,6 +35,7 @@ from ..shared.variant_columns import (
 from ..strand import (
     EXPORTABLE_STRAND_ACTIONS,
     FASTA_UNMATCHED_ACTIONS,
+    PALINDROMIC_CONFLICT_FORWARDED_ACTION,
     RESOLVED_STRAND_ACTIONS,
     STRAND_ACTION_COLUMN,
 )
@@ -55,6 +56,7 @@ MATCH_TYPE_FIELDS = {
     "strand_complement": "complement_matches",
     "strand_complement_swapped": "complement_swapped_matches",
     "palindromic_as_listed": "palindromic_as_listed_matches",
+    PALINDROMIC_CONFLICT_FORWARDED_ACTION: "palindromic_conflict_forwarded_matches",
     "palindromic_swapped": "palindromic_swapped_matches",
     "palindromic_forward": "palindromic_forward_matches",
     "palindromic_forward_swapped": "palindromic_forward_swapped_matches",
@@ -1704,6 +1706,10 @@ def compare_input_partition(
         has_row_actions
         and settings.palindromic_action == "compare_resolved"
     )
+    conflict_forwarded = (
+        (pl.col(STRAND_ACTION_COLUMN) == PALINDROMIC_CONFLICT_FORWARDED_ACTION).fill_null(False)
+        if has_row_actions else pl.lit(False)
+    )
     row_action_resolved = (
         pl.col(STRAND_ACTION_COLUMN).is_in(list(RESOLVED_STRAND_ACTIONS + FASTA_UNMATCHED_ACTIONS))
         if use_row_actions else pl.lit(False)
@@ -1768,7 +1774,9 @@ def compare_input_partition(
     matched = matched.with_columns(
         pl.when(pl.col("input_is_palindromic"))
         .then(
-            pl.when(row_action_resolved)
+            pl.when(conflict_forwarded)
+            .then(pl.lit(PALINDROMIC_CONFLICT_FORWARDED_ACTION))
+            .when(row_action_resolved)
             .then(per_row_palindromic_type)
             .when(pl.col("_effect_is_alt"))
             .then(pl.lit(palindromic_aligned))
@@ -1794,7 +1802,7 @@ def compare_input_partition(
     include_palindromic = (
         pl.lit(settings.palindromic_action == "compare_as_listed")
         | row_action_resolved
-        | pl.lit(global_palindromic_resolved)
+        | (pl.lit(global_palindromic_resolved) & ~conflict_forwarded)
     )
     orientation = pl.when(pl.col("input_is_palindromic")).then(
         include_palindromic

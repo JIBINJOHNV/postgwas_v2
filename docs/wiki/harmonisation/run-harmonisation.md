@@ -118,6 +118,7 @@ postgwas harmonisation \
   --strand-unmatched-action retain \
   --strand-ambiguous-action retain \
   --strand-multiallelic-action assume-pairwise \
+  --strand-palindromic-conflict-action retain \
   --strand-af-tolerance 0.20 \
   --strand-af-discordance-action warn \
   --strand-palindromic-af-discordance-action warn \
@@ -384,7 +385,9 @@ Run `postgwas harmonisation --help` to see the options in your installed
 version. Explicit CLI settings take precedence over the corresponding YAML
 values.
 
-### Inputs, outputs, and run control
+<a id="inputs-outputs-and-run-control"></a>
+
+### Inputs and dataset selection
 
 | Option | What it does |
 | --- | --- |
@@ -393,12 +396,6 @@ values.
 | `--resource-directory PATH` | Sets the reference root. Required unless `resources.root` is set in the run YAML. |
 | `--output-directory PATH` | Sets the destination for results, logs, and the resolved configuration. The packaged default is `results`. |
 | `--run-config PATH` | Loads a YAML file for this run. See [Create a run configuration](../../modules/harmonisation/configuration.md#create-a-run-configuration). |
-| `--resume` | Reuses completed work after validating its checkpoint. Enabled by default. Mutually exclusive with `--overwrite` as command-line flags — pass at most one. |
-| `--overwrite` | Starts again and replaces previous run outputs covered by the overwrite policy. Mutually exclusive with `--resume` as command-line flags — pass at most one. In the run YAML, set `run.overwrite` to `true` to restart and replace the covered outputs, even when `run.resume` is `true`. |
-| `--hide-screen` | Hides PostGWAS progress in the terminal and keeps the saved screen log. See [Two output audiences](../core/logging-and-reproducibility.md#two-output-audiences). |
-| `--keep_gwas2vcf_intermediate` | Keeps the merged raw converter VCF and its index after successful validation. The final build-specific VCFs are retained either way. |
-| `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
-| `--validate` | Compares each original study with its same-build final VCF and reports the findings. The concordance verdict is separate from the harmonisation outcome. Off by default. See [concordance validation](outputs-and-qc.md#optional-concordance-validation). |
 | `-h`, `--help` | Prints command help. |
 
 Save shared settings in a YAML file and load them with `--run-config`; a
@@ -417,35 +414,26 @@ postgwas harmonisation \
 See [Create a run configuration](../../modules/harmonisation/configuration.md#create-a-run-configuration)
 for what the file can hold.
 
-### Computing resources
+### Chromosome scope
+
+| Option | What it does |
+| --- | --- |
+| `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
+
+<a id="computing-resources"></a>
+
+### Run controls
 
 | Option | What it does |
 | --- | --- |
 | `--threads N` | Sets the total CPU-thread budget across concurrent tasks. The default is resolved from the host. |
 | `--memory-gb GB` | Sets the run's memory budget in GB. The automatic default uses up to 90% of available physical memory. |
 | `--seed N` | Sets the seed used by randomized steps. Reuse it when reproducing a run. |
+| `--resume` | Reuses completed work after validating its checkpoint. Enabled by default. Mutually exclusive with `--overwrite` as command-line flags — pass at most one. |
+| `--overwrite` | Starts again and replaces previous run outputs covered by the overwrite policy. Mutually exclusive with `--resume` as command-line flags — pass at most one. In the run YAML, set `run.overwrite` to `true` to restart and replace the covered outputs, even when `run.resume` is `true`. |
+| `--hide-screen` | Hides PostGWAS progress in the terminal and keeps the saved screen log. See [Two output audiences](../core/logging-and-reproducibility.md#two-output-audiences). |
 
-<a id="frequency-and-info-options"></a>
-
-### Strand alignment and allele matching
-
-| Option | What it does |
-| --- | --- |
-| `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
-| `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible rows to GWAS-to-VCF for REF matching. |
-| `--strand-ambiguous-action ACTION` | Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible non-palindromic rows to GWAS-to-VCF in their reported allele order. |
-| `--strand-multiallelic-action ACTION` | Choices `assume-pairwise`, `reject`, and `fail`. Default `assume-pairwise` permits a uniquely oriented effect swap with an approved external ALT-frequency source. |
-
-The pairwise action assumes the reported effect compares the two listed
-alleles and can be reversed. It permits a
-uniquely oriented swap when EAF comes from an approved external source.
-The effect and frequency must refer to the same ALT allele. A native
-frequency at a multiallelic site still follows the strand safeguard.
-Set `--strand-multiallelic-action reject` when the study model does not
-support that assumption. Rows still unresolved after FASTA matching are
-recorded with their original alleles and statistics in the rejection audit.
-
-### Allele-frequency settings and cutoffs
+### Allele-frequency reference panels
 
 | Option | What it does |
 | --- | --- |
@@ -453,12 +441,43 @@ recorded with their original alleles and statistics in the rejection audit.
 | `--orientation-af-column COLUMN` | Selects its ALT-frequency column, such as `EUR`, `AFR`, or `EAS` — whichever columns the chosen source's files provide. Default `EUR`. |
 | `--comparison-af-source SOURCE` | Selects the named comparison VCF panel. Choices: `ALFA` (default), `1000G`. |
 | `--comparison-af-column COLUMN` | Selects its ALT-frequency INFO field, such as `EUR`, `AFR`, or `EAS`. Default `EUR`. |
-| `--eaf-missing-action ACTION` | Export policy for missing EAF. Choices `retain`, `reject`, and `fail`. Default `retain`. |
-| `--eaf-missing-fallback SOURCE` | Backup for missing EAF. Choices `none` and `orientation-panel`. Default `none`. |
-| `--eaf-degenerate-action ACTION` | EAF exactly zero or one. Choices `keep`, `null`, `reject`, and `fail`. Default `keep`. Effect recovery from Z still requires usable EAF. |
+
+<a id="frequency-and-info-options"></a>
+
+<a id="strand-alignment-and-allele-matching"></a>
+
+### Strand alignment and allele-frequency checks
+
+| Option | What it does |
+| --- | --- |
+| `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
+| `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible rows to GWAS-to-VCF for REF matching. |
+| `--strand-ambiguous-action ACTION` | Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible non-palindromic rows to GWAS-to-VCF in their reported allele order. |
+| `--strand-multiallelic-action ACTION` | Choices `assume-pairwise`, `reject`, and `fail`. Default `assume-pairwise` permits a uniquely oriented effect swap with an approved external ALT-frequency source. |
+| `--strand-palindromic-conflict-action ACTION` | When study-wide strand consensus and decisive internal EAF disagree, `retain` (default) forwards the reported allele order and effects to GWAS-to-VCF, `reject` excludes the SNP, and `retain-consensus` applies the consensus orientation. |
 | `--strand-af-tolerance FLOAT` | Maximum absolute difference between the aligned study and reference frequencies for the same allele. Range 0 to 1. Default 0.20. |
 | `--strand-af-discordance-action ACTION` | Final frequency discrepancy for an aligned non-palindromic variant. Choices `warn`, `reject`, and `fail`. Default `warn`. |
 | `--strand-palindromic-af-discordance-action ACTION` | Final frequency discrepancy for an aligned palindromic SNP. Choices `warn`, `reject`, and `fail`. Default `warn`. |
+
+The pairwise action assumes the reported effect compares the two listed
+alleles and can be reversed. It permits a
+uniquely oriented swap when EAF comes from an approved external source.
+The effect and frequency must refer to the same ALT allele. A native
+frequency at a multiallelic site still follows the strand safeguard.
+Set `--strand-multiallelic-action reject` when the study model does not
+support that assumption. For palindromic conflicts, the log records the
+competing orientations and the selected policy. The converter checks REF
+compatibility for forwarded rows, and final QC still applies.
+
+<a id="allele-frequency-settings-and-cutoffs"></a>
+
+### Effect-allele frequency handling
+
+| Option | What it does |
+| --- | --- |
+| `--eaf-missing-action ACTION` | Export policy for missing EAF. Choices `retain`, `reject`, and `fail`. Default `retain`. |
+| `--eaf-missing-fallback SOURCE` | Backup for missing EAF. Choices `none` and `orientation-panel`. Default `none`. |
+| `--eaf-degenerate-action ACTION` | EAF exactly zero or one. Choices `keep`, `null`, `reject`, and `fail`. Default `keep`. Effect recovery from Z still requires usable EAF. |
 | `--eaf-replacement-file PATH` | Supplies the replacement frequency table or path template for an input supported as MAF by the reference comparison. No default — omit it to leave replacement off. |
 | `--eaf-replacement-column COLUMN` | Names the frequency column in that replacement table. Supply it with the file option. No default. |
 
@@ -474,7 +493,9 @@ of `0.20` means 20 percentage points. See the
 [post-merge QC assessment](processing-order.md#post-merge-step-4--qc-assessment)
 for the frequency rules applied to the annotated VCF.
 
-### Imputation quality (INFO)
+<a id="imputation-quality-info"></a>
+
+### Imputation quality
 
 | Option | What it does |
 | --- | --- |
@@ -492,10 +513,13 @@ postgwas harmonisation \
   --output-directory results/harmonisation \
   --strand-ambiguous-action retain \
   --strand-multiallelic-action assume-pairwise \
+  --strand-palindromic-conflict-action retain \
   --info-out-of-range-action keep
 ```
 
-### Reported zero P values and raw P-value output
+<a id="reported-zero-p-values-and-raw-p-value-output"></a>
+
+### P-value recovery and output
 
 | Option | What it does |
 | --- | --- |
@@ -504,6 +528,13 @@ postgwas harmonisation \
 | `--zero-p-min-agreement-percent PERCENT` | Sets the required agreement percentage for recovery. Default `95`. Enter a number greater than 0 and at most 100. The denominator includes valid positive P rows even when they lack usable Z. The study and the relevant strong-signal band are checked. |
 | `--raw-p-output-action ACTION` | Controls the raw-P compatibility table. Choices: `floor` (default) raises very small positive P values up to `--raw-p-floor`. `preserve` writes the canonical decimal values through unchanged. The internal harmonised values and GWAS-VCF conversion are unaffected either way. |
 | `--raw-p-floor P` | Sets the cutoff for `floor` mode. Default `1e-307`. Must be below 1 and at least twice the smallest normal Float64 value (about `4.45e-308`). See [raw P-value compatibility output](../../modules/harmonisation/configuration.md#raw-p-value-compatibility-output). |
+
+### Outputs and validation
+
+| Option | What it does |
+| --- | --- |
+| `--keep_gwas2vcf_intermediate` | Keeps the merged raw converter VCF and its index after successful validation. The final build-specific VCFs are retained either way. |
+| `--validate` | Compares each original study with its same-build final VCF and reports the findings. The concordance verdict is separate from the harmonisation outcome. Off by default. See [concordance validation](outputs-and-qc.md#optional-concordance-validation). |
 
 ## Outputs
 

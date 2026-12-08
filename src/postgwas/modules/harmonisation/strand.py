@@ -95,6 +95,8 @@ REFERENCE_UNMATCHED_RETAINED_ACTIONS = (
     "reference_unmatched_retained_reverse_complement",
 )
 REFERENCE_AMBIGUOUS_RETAINED_ACTION = "reference_ambiguous_retained"
+PALINDROMIC_CONFLICT_FORWARDED_ACTION = "palindromic_conflict_forwarded"
+PALINDROMIC_CONFLICT_CONSENSUS_BASIS = "palindromic_conflict_consensus"
 FASTA_UNMATCHED_ACTIONS = (
     "reference_unmatched_fasta_direct",
     "reference_unmatched_fasta_swapped",
@@ -104,7 +106,7 @@ FASTA_UNMATCHED_ACTIONS = (
 REFERENCE_UNMATCHED_RETAINED_ACTIONS += FASTA_UNMATCHED_ACTIONS
 EXPORTABLE_STRAND_ACTIONS = (
     RESOLVED_STRAND_ACTIONS + REFERENCE_UNMATCHED_RETAINED_ACTIONS
-    + (REFERENCE_AMBIGUOUS_RETAINED_ACTION,)
+    + (REFERENCE_AMBIGUOUS_RETAINED_ACTION, PALINDROMIC_CONFLICT_FORWARDED_ACTION)
 )
 POLICY_KEYS = (
     "strand.mode",
@@ -119,6 +121,7 @@ POLICY_KEYS = (
     "strand.unmatched_action",
     "strand.ambiguous_action",
     "strand.multiallelic_action",
+    "strand.palindromic_conflict_action",
     "strand.af_tolerance",
     "strand.af_discordance_action",
     "strand.palindromic_af_discordance_action",
@@ -1268,6 +1271,10 @@ def harmonise_strand_orientation(
         ])
 
     consensus_known = consensus in ("forward", "reverse")
+    ambiguous_action = str(pol.get("strand.ambiguous_action"))
+    conflict_action = str(pol.get("strand.palindromic_conflict_action"))
+    if conflict_action == "retain" and not defer_reference_to_converter:
+        conflict_action = "reject"
     if mode == "reference_aligned":
         declared_counts = pal_candidates.group_by(row_col).len().rename({
             "len": "__strand_declared_candidates"
@@ -1287,12 +1294,9 @@ def harmonise_strand_orientation(
         )
     else:
         consensus_pool = (
-            candidates.filter(
-                pl.col("__strand_palindromic")
-                & (pl.col("__strand_basis") == pl.lit(consensus))
-            )
+            pal_candidates.filter(pl.col("__strand_basis") == pl.lit(consensus))
             if consensus_known
-            else candidates.head(0)
+            else pal_candidates.head(0)
         )
         consensus_counts = consensus_pool.group_by(row_col).len().rename({
             "len": "__strand_consensus_candidates"
@@ -1302,21 +1306,39 @@ def harmonise_strand_orientation(
         ).filter(pl.col("__strand_consensus_candidates") == 1).join(
             pal_frequency, on=row_col, how="left", coalesce=True
         )
-        frequency_conflicts = consensus_selected.filter(
+        conflicts = consensus_selected.filter(
             (pl.col("palindromic_frequency_state") == "resolved")
             & (
                 pl.col("palindromic_frequency_candidate")
                 != pl.col(STRAND_ACTION_COLUMN)
             )
-        ).select(row_col).unique().with_columns(
+        )
+        frequency_conflicts = conflicts.select(row_col).unique().with_columns(
             pl.lit(True).alias("__strand_frequency_conflict")
         )
+        if logger is not None and conflicts.height:
+            observed = conflicts.select(
+                *([SOURCE_INPUT_ROW_COLUMN] if SOURCE_INPUT_ROW_COLUMN in conflicts.columns else []),
+                pos_col, ea_col, oa_col, STRAND_ACTION_COLUMN,
+                eaf_col,
+                pl.col("__strand_candidate_eaf").alias("consensus_candidate_eaf"),
+                pl.col("__strand_af").alias("consensus_candidate_panel_af"),
+                "palindromic_frequency_candidate", "palindromic_frequency_value",
+                "palindromic_frequency_error",
+            )
+            disposition = "fail" if ambiguous_action == "fail" else conflict_action
+            for row in observed.iter_rows(named=True):
+                logger.log("", f"Palindromic orientation conflict: policy={disposition}, {row}",
+                           level="INFO", screen=False)
         consensus_selected = consensus_selected.join(
             frequency_conflicts, on=row_col, how="left", coalesce=True
         ).filter(
-            ~pl.col("__strand_frequency_conflict").fill_null(False)
+            pl.lit(conflict_action == "retain-consensus")
+            | ~pl.col("__strand_frequency_conflict").fill_null(False)
         ).with_columns(
-            pl.when(pl.col("palindromic_frequency_state") == "resolved")
+            pl.when(pl.col("__strand_frequency_conflict").fill_null(False))
+            .then(pl.lit(PALINDROMIC_CONFLICT_CONSENSUS_BASIS))
+            .when(pl.col("palindromic_frequency_state") == "resolved")
             .then(pl.lit("consensus_and_internal_eaf"))
             .otherwise(pl.lit("study_wide_consensus"))
             .alias("__strand_resolution_basis")
@@ -1345,7 +1367,6 @@ def harmonise_strand_orientation(
         subset=[row_col, STRAND_ACTION_COLUMN, "__strand_ref", "__strand_alt"],
         maintain_order=True,
     )
-    ambiguous_action = str(pol.get("strand.ambiguous_action"))
     multiple_candidates = pl.col(row_col).is_duplicated()
     selected = eligible.filter(~multiple_candidates)
     # Former ambiguous FASTA check. Retained rows use GWAS-to-VCF at Step 15.
@@ -1635,7 +1656,7 @@ def harmonise_strand_orientation(
         )
     tagged, n_frequency_conflicts = reject_rows(
         tagged,
-        pl.col("__strand_frequency_conflict"),
+        pl.col("__strand_frequency_conflict") & pl.lit(conflict_action == "reject"),
         step_label=STEP_LABEL,
         reason="palindromic_frequency_conflict",
         context=ctx,
@@ -1694,6 +1715,21 @@ def harmonise_strand_orientation(
         tagged, n_ambiguous = reject_rows(
             tagged, ambiguous_reference, step_label=STEP_LABEL, reason="reference_ambiguous",
             context=ctx, collector=rejects, detail="more than one reference orientation remained valid",
+        )
+
+    if conflict_action == "retain":
+        # Preserve the as-listed effect and EAF for the converter. The panel
+        # cannot supply an aligned frequency while the effect strand is unresolved.
+        forwarded = pl.col("__strand_frequency_conflict")
+        tagged = tagged.with_columns(
+            pl.when(forwarded).then(pl.col(ea_col))
+            .otherwise(pl.col("__strand_output_ea")).alias("__strand_output_ea"),
+            pl.when(forwarded).then(pl.col(oa_col))
+            .otherwise(pl.col("__strand_output_oa")).alias("__strand_output_oa"),
+            pl.when(forwarded).then(pl.lit(PALINDROMIC_CONFLICT_FORWARDED_ACTION))
+            .otherwise(pl.col(STRAND_ACTION_COLUMN)).alias(STRAND_ACTION_COLUMN),
+            pl.when(forwarded).then(pl.lit(PALINDROMIC_CONFLICT_FORWARDED_ACTION))
+            .otherwise(pl.col("__strand_resolution_basis")).alias("__strand_resolution_basis"),
         )
 
     n_reported_biallelic_swaps = int(tagged.select(pl.col(rescued_swap_column).sum()).item() or 0)
@@ -1768,6 +1804,9 @@ def harmonise_strand_orientation(
         "reference_unmatched": n_unmatched,
         "reference_unmatched_retained": n_unmatched_retained,
         "palindromic_frequency_conflict": n_frequency_conflicts,
+        "palindromic_conflicts_detected": frequency_conflicts.height,
+        "palindromic_conflicts_forwarded": action_counts.get(PALINDROMIC_CONFLICT_FORWARDED_ACTION, 0),
+        "palindromic_conflicts_retained_consensus": resolution_counts.get(PALINDROMIC_CONFLICT_CONSENSUS_BASIS, 0),
         "palindromic_orientation_unavailable": n_orientation_unavailable,
         "palindromic_frequency_discordant": n_frequency_discordant,
         "palindromic_ambiguous": n_palindromic,
@@ -1787,6 +1826,13 @@ def harmonise_strand_orientation(
             "Reference orientation retained %s of %s variants; actions: %s."
             % ("{:,}".format(output.height), "{:,}".format(initial), action_counts)
         )
+        if frequency_conflicts.height and conflict_action != "reject":
+            ctx.warn(
+                "Palindromic strand conflicts: %d detected, %d forwarded as listed, "
+                "%d retained using study-wide consensus."
+                % (frequency_conflicts.height, qc["palindromic_conflicts_forwarded"],
+                   qc["palindromic_conflicts_retained_consensus"])
+            )
         if n_ambiguous_forwarded:
             ctx.info("Forwarded %d ambiguous reference orientations to GWAS-to-VCF." % n_ambiguous_forwarded)
         if n_reported_biallelic_swaps:

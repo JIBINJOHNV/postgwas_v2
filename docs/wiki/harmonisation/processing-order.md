@@ -704,10 +704,20 @@ allele may resolve the row only when both frequencies are outside the
 configured ambiguity interval (0.40–0.60 inclusive by default). The best
 orientation must differ from the reference by at most 0.10 and have an
 absolute frequency error at least 0.20 smaller than each competing
-orientation by default. Strong consensus and
-decisive internal-EAF evidence must agree; a conflict is rejected. PostGWAS
-then updates allele-specific statistics and records the result in
-`strand_action`.
+orientation by default. When decisive internal EAF and strong strand consensus
+select different orientations, `--strand-palindromic-conflict-action` chooses
+what happens next.
+
+| Conflict action | Step 04 result |
+| --- | --- |
+| `retain` (default) | Forward the original allele order, effect and EAF to GWAS-to-VCF. The audit records `palindromic_conflict_forwarded`. |
+| `reject` | Exclude the SNP and record `palindromic_frequency_conflict`. |
+| `retain-consensus` | Apply the consensus orientation, including any effect and EAF swap, and record the decision. |
+
+An explicit `--strand-ambiguous-action fail` still stops the chromosome. The
+converter's FASTA check tests REF compatibility for forwarded rows. It cannot
+establish the original effect strand of a palindromic SNP. The final QC
+assessment still applies.
 
 For the following two outcomes, Step 04 applies the configured policy.
 Both policies default to `retain` for eligible rows.
@@ -783,7 +793,7 @@ stop chromosome processing.
 | `04 strand_orientation` | `palindromic_orientation_unavailable` | The evidence needed to orient the palindromic SNP is unavailable. |
 | `04 strand_orientation` | `palindromic_ambiguous` | The frequency evidence does not clearly favour one strand. |
 | `04 strand_orientation` | `palindromic_frequency_discordant` | Both candidate orientations exceed the allowed frequency difference for resolving the strand. |
-| `04 strand_orientation` | `palindromic_frequency_conflict` | Study-wide consensus and decisive internal EAF support different orientations. |
+| `04 strand_orientation` | `palindromic_frequency_conflict` | Study-wide consensus and decisive internal EAF support different orientations and the conflict policy is `reject`. |
 | `04 strand_orientation` | `multiallelic_effect_orientation_unsupported`, `native_multiallelic_eaf_swap_unsupported` | The evidence does not support an effect-allele orientation or a native EAF swap at a multiallelic site, respectively. |
 | `04 eaf_harmonisation` | `af_discordant` | The final aligned frequency difference exceeds the tolerance and the applicable `strand.af_discordance_action` or `strand.palindromic_af_discordance_action` is `reject`. |
 | `04 eaf_harmonisation` | `eaf_out_of_range` | The EAF is non-finite or outside 0–1 and `eaf.out_of_range` is `reject`. |
@@ -1004,9 +1014,9 @@ association did not change.
 | Forward swapped | Swap alleles; negate BETA/Z; use `1 − EAF` when the native two-allele contrast is supported, or obtain EAF for the aligned allele from the approved external source. |
 | Reverse complement | Complement alleles; keep the effect direction. |
 | Reverse complement swapped | Complement and swap; negate BETA/Z; use `1 − EAF` when the native two-allele contrast is supported, or obtain EAF for the aligned allele from the approved external source. |
-| Palindromic resolved by consensus | Use strong full-study non-palindromic strand consensus; decisive internal EAF must agree when available. |
+| Palindromic resolved by consensus | Use strong full-study non-palindromic strand consensus when the available evidence agrees or the conflict policy explicitly selects consensus. |
 | Palindromic resolved by internal EAF | With no strong consensus, require study and reference AF outside the configured ambiguity interval plus one candidate passing the configured maximum-difference and error-margin rules. |
-| Palindromic consensus/frequency conflict | Reject or fail because strong consensus and decisive internal EAF select different study effect directions. |
+| Palindromic consensus/frequency conflict | Forward as reported by default, reject, or apply the study-wide consensus using `--strand-palindromic-conflict-action`. |
 | Palindromic orientation unavailable | Reject or fail because automatic mode has neither strong consensus nor usable internal study EAF. |
 | Palindromic frequency discordant | Reject or fail because both study-EAF candidates exceed the configured reference-AF difference. |
 | Palindromic ambiguous | Reject or fail because near-half or non-unique internal study-EAF evidence leaves no safe orientation. |
@@ -1263,6 +1273,7 @@ matched variants = forward + forward-swapped
 retained variants = matched variants
                    + unmatched variants retained by policy
                    + ambiguous variants forwarded by policy
+                   + palindromic conflicts forwarded as listed
 ```
 
 The terminal summary, dataset log, and HTML reports distinguish variants

@@ -23,7 +23,7 @@ from postgwas.config import (
     write_resolved_configuration,
 )
 from postgwas.config.cli_overrides import explicit_overrides
-from postgwas.cli.compute import get_compute_parser
+from postgwas.cli.compute import add_compute_arguments
 from postgwas.core.direct_execution import establish_checkpoint_input_baseline
 from postgwas.core.errors import ConfigurationError, StartupFailure
 from postgwas.core.input_validation import record_file_validation
@@ -37,7 +37,7 @@ from postgwas.modules.harmonisation.sample_sheet import (
 )
 from postgwas.modules.harmonisation.resource_paths import validate_external_resource_spec, matching_external_resource_files
 from postgwas.modules.harmonisation.resource_preflight import ResourcePreflightError, resource_preflight_file_paths
-from postgwas.modules.harmonisation.policies import POLICIES, load_policies
+from postgwas.modules.harmonisation.policies import KEY_ORDER, POLICIES, load_policies
 from postgwas.modules.harmonisation.allele_frequency import StudyAlleleFrequencyError
 from postgwas.modules.harmonisation.errors import SummaryStatisticsReadError
 from postgwas.modules.harmonisation.qc_reporting import (
@@ -141,6 +141,9 @@ _RUN_SUMMARY_FIELDS = (
     "strand_reference_unmatched_retained",
     "strand_reference_unmatched",
     "strand_palindromic_frequency_conflict",
+    "strand_palindromic_conflicts_retained_consensus",
+    "strand_palindromic_conflicts_forwarded",
+    "strand_palindromic_conflicts_detected",
     "strand_palindromic_orientation_unavailable",
     "strand_palindromic_frequency_discordant",
     "strand_palindromic_ambiguous",
@@ -198,7 +201,7 @@ _RUN_SUMMARY_FIELDS = (
 
 POLICY_CLI_GROUPS = {
     "strand": "Strand alignment and allele-frequency checks",
-    "eaf": "Effect-allele frequency retention",
+    "eaf": "Effect-allele frequency handling",
     "info": "Imputation quality",
 }
 POLICY_CLI_NAMES = {
@@ -207,8 +210,13 @@ POLICY_CLI_NAMES = {
     "info.out_of_range": "info-out-of-range-action",
 }
 CLI_POLICIES = {
-    POLICY_CLI_NAMES.get(key, key.replace(".", "-").replace("_", "-")): policy
-    for key, policy in POLICIES.items() if policy.cli_help
+    POLICY_CLI_NAMES.get(policy.key, policy.key.replace(".", "-").replace("_", "-")): policy
+    for policy in (
+        POLICIES[f"{group}.{key}"]
+        for group in POLICY_CLI_GROUPS
+        for key in KEY_ORDER[group]
+    )
+    if policy.cli_help
 }
 STRAND_CLI_POLICIES = tuple(
     policy for policy in CLI_POLICIES.values() if policy.group == "strand"
@@ -528,9 +536,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         add_help=add_help,
         formatter_class=AlignedRichHelpFormatter,
-        parents=[get_compute_parser()],
     )
-    files = parser.add_argument_group("Files and folders")
+    files = parser.add_argument_group("Inputs and dataset selection")
     files.add_argument(
         "--sample-sheet",
         default=argparse.SUPPRESS,
@@ -588,30 +595,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("chromosome.exclude_x"),
         ),
     )
+    add_compute_arguments(parser, group_title="Run controls")
     frequency = parser.add_argument_group("Allele-frequency reference panels")
-    frequency.add_argument(
-        "--eaf-replacement-file",
-        default=argparse.SUPPRESS,
-        metavar="PATH",
-        help=help_with_default(
-            "Optional ALT-frequency table used when the orientation reference supports "
-            "a MAF interpretation for the selected study or external frequency. Accepts "
-            "{build} and {chromosome}; supply --eaf-replacement-column together. "
-            "The replacement must pass its own frequency checks",
-            defaults.modules.harmonisation.eaf_replacement_file,
-        ),
-    )
-    frequency.add_argument(
-        "--eaf-replacement-column",
-        default=argparse.SUPPRESS,
-        metavar="COLUMN",
-        help=help_with_default(
-            "ALT-frequency column in --eaf-replacement-file. Both replacement "
-            "options must be supplied together; the replacement is never used "
-            "as comparison evidence",
-            defaults.modules.harmonisation.eaf_replacement_column,
-        ),
-    )
     for role, reference, file_type, description in (
         ("orientation", harmonisation.default_eaf, "TSV table",
          "Reference frequency table used for allele orientation and study EAF/MAF validation. "
@@ -659,27 +644,27 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             help=f"{policy.cli_help}\n{format_cli_default(policy_defaults.get(policy.key))}",
             **kwargs,
         )
-    validation = parser.add_argument_group("Optional accuracy validation")
-    validation.add_argument(
-        "--validate",
-        action="store_true",
+    policy_groups["eaf"].add_argument(
+        "--eaf-replacement-file",
         default=argparse.SUPPRESS,
-        help=(
-            "After harmonisation, compare each input dataset with its automatically "
-            "selected same-build merged VCF. Report concordance findings without "
-            "changing the harmonisation outcome.\n"
-            f"{format_cli_default(harmonisation.concordance_validation.enabled)}"
+        metavar="PATH",
+        help=help_with_default(
+            "Optional ALT-frequency table used when the orientation reference supports "
+            "a MAF interpretation for the selected study or external frequency. Accepts "
+            "{build} and {chromosome}; supply --eaf-replacement-column together. "
+            "The replacement must pass its own frequency checks",
+            defaults.modules.harmonisation.eaf_replacement_file,
         ),
     )
-    files.add_argument(
-        "--keep_gwas2vcf_intermediate",
-        action="store_true",
+    policy_groups["eaf"].add_argument(
+        "--eaf-replacement-column",
         default=argparse.SUPPRESS,
+        metavar="COLUMN",
         help=help_with_default(
-            "Keep the merged raw GWAS-to-VCF adapter VCF and its index after "
-            "successful final validation. Without this option, that intermediate "
-            "is deleted; the final GRCh37 and GRCh38 VCFs are always retained",
-            policy_defaults.get("vcf.keep_gwas2vcf_intermediate"),
+            "ALT-frequency column in --eaf-replacement-file. Both replacement "
+            "options must be supplied together; the replacement is never used "
+            "as comparison evidence",
+            defaults.modules.harmonisation.eaf_replacement_column,
         ),
     )
     quality = policy_groups["info"]
@@ -696,7 +681,7 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "user-provided, not measured per variant."
         ),
     )
-    statistics = parser.add_argument_group("Reported zero p-values")
+    statistics = parser.add_argument_group("P-value recovery and output")
     statistics.add_argument(
         "--zero-p-action",
         choices=zero_p_policy.validator.members,
@@ -735,8 +720,7 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             f"{minimum_zero_p_agreement * 100:g}%%",
         ),
     )
-    raw_output = parser.add_argument_group("Raw P-value output")
-    raw_output.add_argument(
+    statistics.add_argument(
         "--raw-p-output-action",
         choices=POLICIES["pvalue.raw_p_output_action"].validator.members,
         metavar="ACTION",
@@ -748,7 +732,7 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             policy_defaults.get("pvalue.raw_p_output_action"),
         ),
     )
-    raw_output.add_argument(
+    statistics.add_argument(
         "--raw-p-floor",
         type=float,
         metavar="P",
@@ -757,6 +741,29 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "Minimum raw P written in floor mode. Use a positive probability below one "
             "whose half stays in the normal Float64 range",
             policy_defaults.get("pvalue.raw_p_floor"),
+        ),
+    )
+    validation = parser.add_argument_group("Outputs and validation")
+    validation.add_argument(
+        "--validate",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=(
+            "After harmonisation, compare each input dataset with its automatically "
+            "selected same-build merged VCF. Report concordance findings without "
+            "changing the harmonisation outcome.\n"
+            f"{format_cli_default(harmonisation.concordance_validation.enabled)}"
+        ),
+    )
+    validation.add_argument(
+        "--keep_gwas2vcf_intermediate",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Keep the merged raw GWAS-to-VCF adapter VCF and its index after "
+            "successful final validation. Without this option, that intermediate "
+            "is deleted; the final GRCh37 and GRCh38 VCFs are always retained",
+            policy_defaults.get("vcf.keep_gwas2vcf_intermediate"),
         ),
     )
     return parser
@@ -1269,6 +1276,9 @@ def _run_summary_record(
         "strand_palindromic_frequency_conflict": strand.get(
             "palindromic_frequency_conflict"
         ),
+        "strand_palindromic_conflicts_detected": strand.get("palindromic_conflicts_detected"),
+        "strand_palindromic_conflicts_forwarded": strand.get("palindromic_conflicts_forwarded"),
+        "strand_palindromic_conflicts_retained_consensus": strand.get("palindromic_conflicts_retained_consensus"),
         "strand_palindromic_orientation_unavailable": strand.get(
             "palindromic_orientation_unavailable"
         ),

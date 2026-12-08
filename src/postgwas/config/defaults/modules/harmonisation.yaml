@@ -929,6 +929,7 @@ common:
   - strand.unmatched_action
   - strand.ambiguous_action
   - strand.multiallelic_action
+  - strand.palindromic_conflict_action
   - strand.af_tolerance
   - strand.af_discordance_action
   - strand.palindromic_af_discordance_action
@@ -1237,6 +1238,7 @@ group_order:
       - unmatched_action
       - ambiguous_action
       - multiallelic_action
+      - palindromic_conflict_action
       - af_tolerance
       - af_discordance_action
       - palindromic_af_discordance_action
@@ -2941,6 +2943,29 @@ policies:
       validator:
         kind: enum
         members: [assume-pairwise, reject, fail]
+    palindromic_conflict_action:
+      default: retain
+      cli_help: |-
+        Handle palindromic SNPs when strand consensus and decisive internal EAF disagree.
+        • retain forwards the reported allele order and effects to GWAS-to-VCF.
+        • reject excludes the SNP.
+        • retain-consensus aligns the SNP using study-wide strand consensus.
+      help: |-
+        What it does: Chooses how to handle a palindromic SNP when strong study-wide
+          strand consensus and decisive internal study EAF support different orientations.
+        When it applies: Chromosome step 04 in automatic strand mode.
+        Values: retain forwards the reported allele order, effect and EAF for REF checking
+          at chromosome step 15; reject records a per-row rejection; retain-consensus applies
+          the consensus alignment in chromosome step 04. A FASTA match confirms REF
+          compatibility. The reported effect strand remains uncertain when forwarded.
+          The strand.ambiguous_action fail setting still stops the chromosome.
+      origin: strand.py:harmonise_strand_orientation
+      recommendation: null
+      type: enum
+      validator:
+        allow_none: false
+        kind: enum
+        members: [retain, reject, retain-consensus]
     af_tolerance:
       default: 0.20
       cli_help: |-

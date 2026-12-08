@@ -260,7 +260,7 @@ The row-level strand outcome is always one of the following:
 | `forward_swapped` | Swap effect/other alleles, negate signed BETA/Z, and use `1-EAF`. |
 | `reverse_complement` | Complement SNV alleles; preserve effect-allele order and signed statistics. |
 | `reverse_complement_swapped` | Complement and swap; negate signed BETA/Z and use `1-EAF`. |
-| `palindromic_resolved` | Retain only when whole-study consensus and/or decisive internal study EAF supports one orientation without conflict. |
+| `palindromic_resolved` | Use whole-study consensus or decisive internal study EAF to orient the SNP. When they disagree, apply `strand.palindromic_conflict_action`. |
 | `palindromic_ambiguous` | Apply `strand.ambiguous_action`; the default records palindromic rows whose effect direction remains unresolved in the rejection audit. |
 | `reference_unmatched` | No compatible orientation-panel pair. Exclude the row when `reject` is selected. |
 | `reference_unmatched_retained*` | Forward the row to GWAS-to-VCF. An optional suffix records study-wide reverse complementation. |
@@ -592,7 +592,7 @@ documentation rather than generated policy descriptions.
 </details>
 
 <details>
-<summary><code>strand</code> — dataset 06 / chromosome 04 strand consensus and allele orientation (15 settings)</summary>
+<summary><code>strand</code> — dataset 06 / chromosome 04 strand consensus and allele orientation (16 settings)</summary>
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
@@ -608,6 +608,7 @@ documentation rather than generated policy descriptions.
 | `strand.unmatched_action` | `retain` | `reject`, `retain`, `fail` | Controls variants without a compatible allele pair in the orientation panel. Applies: Chromosome step 04, before EAF assignment and GWAS-to-VCF conversion. |
 | `strand.ambiguous_action` | `retain` | `retain`, `reject`, `fail` | Controls variants for which the configured mode and reference evidence do not leave exactly one scientifically supported orientation. Applies: chromosome step 04. In auto mode, palindromic variants require strong study-wide consensus or decisive internal study EAF. In reference_aligned mode, they require one direct/swapped REF/ALT match. Non-palindromic variants are ambiguous when a multiallelic or conflicting reference leaves more than one exact orientation. |
 | `strand.multiallelic_action` | `assume-pairwise` | `assume-pairwise`, `reject`, `fail` | Controls effect swaps at a reported multiallelic study SNP site. Applies: Chromosome step 04 after reference orientation. |
+| `strand.palindromic_conflict_action` | `retain` | `retain`, `reject`, `retain-consensus` | Chooses how to handle a palindromic SNP when strong study-wide strand consensus and decisive internal study EAF support different orientations. Applies: Chromosome step 04 in automatic strand mode. |
 | `strand.af_tolerance` | `0.2` | Number ≥ `0.0` and ≤ `1.0` | Sets the largest absolute difference allowed between the final study EAF and the aligned population-reference ALT frequency before the row is called AF-discordant. Applies: chromosome step 04 after the internal or external EAF source has been selected and allele swaps have already been applied. Missing study or reference values are not called discordant. |
 | `strand.af_discordance_action` | `warn` | `warn`, `reject`, `fail` | Controls final non-palindromic EAF values farther from the aligned population reference than strand.af_tolerance. Applies: chromosome step 04 after allele orientation and frequency harmonisation. |
 | `strand.palindromic_af_discordance_action` | `warn` | `warn`, `reject`, `fail` | Controls a palindromic variant whose final effect-aligned study frequency differs from the already-oriented population-reference ALT frequency by more than strand.af_tolerance. Applies: chromosome step 04 after consensus and/or decisive internal study-EAF evidence has selected the palindromic orientation. The later comparison remains QC; orientation evidence has already been evaluated by the stricter configured palindromic maximum-difference and error-margin rules. |

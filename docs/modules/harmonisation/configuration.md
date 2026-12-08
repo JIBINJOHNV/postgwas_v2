@@ -635,9 +635,12 @@ When that consensus is mixed, unresolved, or insufficient, a true internal EAF
 tied to the study effect allele may resolve the row only if both study and
 reference AF are outside the YAML-configured ambiguity interval, one candidate
 is within `strand.palindromic_af_max_difference`, and it beats every competitor
-by `strand.palindromic_af_min_error_margin`. A decisive frequency call that
-conflicts with strong consensus is rejected as
-`palindromic_frequency_conflict`; absent/unusable evidence is
+by `strand.palindromic_af_min_error_margin`. When a decisive frequency call
+conflicts with strong consensus, `strand.palindromic_conflict_action` controls
+the outcome. The default `retain` forwards the reported allele order and
+effects to GWAS-to-VCF. Use `reject` to record `palindromic_frequency_conflict`
+or `retain-consensus` to align using study-wide consensus in Step 04.
+Absent or unusable evidence is
 `palindromic_orientation_unavailable`, excessive reference difference is
 `palindromic_frequency_discordant`, and near-half or non-unique evidence is
 `palindromic_ambiguous`. With `strand.mode: reference_aligned`, the operator
@@ -647,11 +650,11 @@ compatible pair. These frequency rules follow the principle
 used by [TwoSampleMR](https://mrcieu.github.io/TwoSampleMR/articles/harmonise.html),
 while the study-wide consensus follows the [GWAS Catalog orientation
 method](https://ebispot.github.io/gwas-sumstats-harmoniser-documentation/Introduction/Orientation-of-palindromic-variants/).
-By default, `strand.unmatched_action: retain` tests both possible REF assignments
-for eligible rows missing an orientation-panel match. For a non-palindromic row
-with competing panel orientations, `strand.ambiguous_action: retain` checks their
-candidate REF sequences. A unique supported orientation proceeds. The rejection
-audit preserves the original values when the effect orientation remains unresolved.
+By default, `strand.unmatched_action: retain` forwards eligible rows missing an
+orientation-panel match to GWAS-to-VCF. The default `strand.ambiguous_action: retain`
+also forwards eligible non-palindromic rows with competing panel orientations.
+The bundled converter checks the supplied allele order against the genome FASTA
+in Step 15.
 `strand.multiallelic_action: assume-pairwise` allows a uniquely oriented effect
 swap at a reported multiallelic SNP site when an approved external ALT-frequency
 source is available. Use `reject` if the study model does not support the pairwise

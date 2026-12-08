@@ -21,6 +21,8 @@ from postgwas.modules.qc_summary.reporting import (
     qc_summary_lines,
 )
 from .strand import (
+    PALINDROMIC_CONFLICT_CONSENSUS_BASIS,
+    PALINDROMIC_CONFLICT_FORWARDED_ACTION,
     REFERENCE_AMBIGUOUS_RETAINED_ACTION,
     REFERENCE_UNMATCHED_RETAINED_ACTIONS,
     RESOLVED_STRAND_ACTIONS,
@@ -85,6 +87,7 @@ def summarise_strand_orientation(
     retained = 0
     retained_unmatched = 0
     retained_ambiguous = 0
+    conflict_totals = Counter()
     detected_unmatched = 0
     summarized = 0
     palindrome_counts = Counter()
@@ -205,6 +208,17 @@ def summarise_strand_orientation(
             counts_complete = False
         else:
             retained_ambiguous += ambiguous_forwarded
+        for field, fallback in (
+            ("palindromic_conflicts_detected", orientation.get("palindromic_frequency_conflict", 0)),
+            ("palindromic_conflicts_forwarded",
+             (orientation.get("actions") or {}).get(PALINDROMIC_CONFLICT_FORWARDED_ACTION, 0)),
+            ("palindromic_conflicts_retained_consensus", 0),
+        ):
+            value = _nonnegative_integer(orientation.get(field, fallback))
+            if value is None:
+                counts_complete = False
+            else:
+                conflict_totals[field] += value
         initial = _nonnegative_integer(orientation.get("initial_variants"))
         final = _nonnegative_integer(orientation.get("final_variants"))
         if initial is None or final is None:
@@ -225,7 +239,8 @@ def summarise_strand_orientation(
     accounting_balanced = (
         counts_complete
         and evaluated == retained + removed_total
-        and retained == oriented_matched + retained_unmatched + retained_ambiguous
+        and retained == (oriented_matched + retained_unmatched + retained_ambiguous
+                         + conflict_totals["palindromic_conflicts_forwarded"])
     )
     if summarized == 0:
         status = "unavailable"
@@ -289,6 +304,7 @@ def summarise_strand_orientation(
         "reference_ambiguous": removed["reference_ambiguous"],
         "multiallelic_effect_orientation_unsupported": removed["multiallelic_effect_orientation_unsupported"],
         "native_multiallelic_eaf_swap_unsupported": removed["native_multiallelic_eaf_swap_unsupported"],
+        **conflict_totals,
         "removed_total": removed_total if counts_complete and summarized else None,
         "accounting_balanced": accounting_balanced,
         **({"palindromic_resolution_counts": dict(sorted(palindrome_counts.items()))}
@@ -608,12 +624,24 @@ def harmonisation_qc_takeaway_lines(
                 "internal_eaf": "study EAF", "study_wide_consensus": "strand consensus",
                 "consensus_and_internal_eaf": "strand and study EAF",
                 "reference_aligned_declaration": "reference-aligned declaration",
+                PALINDROMIC_CONFLICT_CONSENSUS_BASIS: "consensus override",
             }
             details = " · ".join(
                 f"{labels.get(basis, basis)} {format_metric_count(count)}"
                 for basis, count in palindrome_counts.items()
+                if basis != PALINDROMIC_CONFLICT_FORWARDED_ACTION
             )
             alignment_details.append(("count", "Palindromic SNPs oriented", details or "0"))
+        conflict_detected = orientation.get("palindromic_conflicts_detected", 0)
+        if conflict_detected:
+            alignment_details.append((
+                "warning", "Palindromic orientation conflicts",
+                "%s detected · %s forwarded as listed · %s aligned by consensus"
+                % tuple(format_metric_count(value) for value in (
+                    conflict_detected, orientation.get("palindromic_conflicts_forwarded", 0),
+                    orientation.get("palindromic_conflicts_retained_consensus", 0),
+                )),
+            ))
         frequency_conflicts = orientation[
             "palindromic_frequency_conflict"
         ]
