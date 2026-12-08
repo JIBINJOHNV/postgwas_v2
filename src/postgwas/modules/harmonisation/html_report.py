@@ -269,6 +269,7 @@ def _input_section(record: Mapping[str, Any], manifest: Mapping[str, Any]) -> st
         ("Invalid coordinates", values.get("total_variant_removed_null_coords")),
         ("Unsupported chromosomes", values.get("total_variant_removed_unsupported_chromosomes")),
         ("Non-standard alleles", values.get("total_variant_removed_non_standard_alleles")),
+        ("User-excluded indels", values.get("total_variant_removed_excluded_indels", record.get("excluded_indel_variants"))),
         ("Duplicate variants", values.get("total_variant_removed_duplicates")),
         ("Ready for harmonisation", values.get("total_variant_remaining_for_harmonisation", record.get("input_ready_variants"))),
         ("Ready SNPs", values.get("total_variant_ready_snps", record.get("input_ready_snps"))),
@@ -885,6 +886,7 @@ def _overview_inputs(record: Mapping, manifest: Mapping) -> list[tuple[str, str,
         ("Invalid coordinates — removed", "total_variant_removed_null_coords"),
         ("Unsupported chromosomes — removed", "total_variant_removed_unsupported_chromosomes"),
         ("Non-standard alleles — removed", "total_variant_removed_non_standard_alleles"),
+        ("User-excluded indels", "total_variant_removed_excluded_indels"),
         ("Duplicate variants — removed", "total_variant_removed_duplicates"),
     ))
     rows.extend([
@@ -1547,6 +1549,7 @@ def _run_primary_sections(records, manifests, *, supplements=None):
         ("Removed · unsupported chromosomes", "total_variant_removed_unsupported_chromosomes"),
         ("Removed · excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
         ("Removed · non-standard alleles", "total_variant_removed_non_standard_alleles"),
+        ("Removed · user-excluded indels", "total_variant_removed_excluded_indels"),
     ))
     setup.extend((label, manifest_value("config", key)) for label, key in (
         ("Chromosome column", "chr_col"), ("Position column", "pos_col"),

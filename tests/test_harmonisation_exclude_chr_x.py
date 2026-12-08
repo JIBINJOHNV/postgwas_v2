@@ -254,3 +254,40 @@ def test_reference_scope_records_original_and_retained_counts_in_shared_audit(tm
     assert scoped[0].metrics["reference_rows_before_chromosome_exclusion"] == 2
     assert scoped[0].metrics["reference_chromosome_excluded_rows"] == 1
     assert scoped[0].metrics["reference_rows_after_chromosome_exclusion"] == 1
+
+
+@pytest.mark.parametrize("remove_indels", [False, True])
+def test_indel_filter_compares_allele_lengths_after_validation(tmp_path, remove_indels):
+    text = (
+        "CHR\tPOS\tEA\tOA\tSNP\tBETA\tP\n"
+        "1\t100\tA\tG\tsnp\t0.1\t0.01\n"
+        "1\t101\tA\tAT\tinsertion\t0.2\t0.02\n"
+        "1\t102\tAT\tA\tdeletion\t0.3\t0.03\n"
+        "1\t103\tAC\tGT\tmnv\t0.4\t0.04\n"
+        "1\t104\tN\tAC\tinvalid\t0.5\t0.05\n"
+        "1\t105\tNA\tAC\tmissing\t0.6\t0.06\n"
+    )
+    overrides = {"allele.remove_indels": True} if remove_indels else {}
+    result = _read(tmp_path, text, exclude=False, overrides=overrides)
+    retained, source = result[:2]
+    expected = ["snp", "mnv"] if remove_indels else ["snp", "insertion", "deletion", "mnv"]
+    assert retained["SNP"].to_list() == expected
+    assert source.height == 6
+    assert result[-1]["excluded_indel_rows"] == (2 if remove_indels else 0)
+    rejected = pl.read_csv(tmp_path / "rejected/study_input.tsv.gz", separator="\t")
+    reasons = dict(rejected.select("SNP", "reject_reason").iter_rows())
+    assert reasons == {
+        "invalid": "non_standard_allele",
+        "missing": "missing_read_mandatory_value",
+        **({"insertion": "indel_excluded_by_user", "deletion": "indel_excluded_by_user"}
+           if remove_indels else {}),
+    }
+    assert source.height == retained.height + rejected.height
+
+
+def test_indels_only_failure_preserves_rejection_provenance(tmp_path):
+    text = "CHR\tPOS\tEA\tOA\tSNP\tBETA\tP\n1\t100\tA\tAT\tindel\t0.1\t0.01\n"
+    with pytest.raises(ValueError, match="No variants remain after --remove-indels"):
+        _read(tmp_path, text, overrides={"allele.remove_indels": True})
+    rejected = pl.read_csv(tmp_path / "rejected/study_input.tsv.gz", separator="\t")
+    assert rejected["reject_reason"].to_list() == ["indel_excluded_by_user"]

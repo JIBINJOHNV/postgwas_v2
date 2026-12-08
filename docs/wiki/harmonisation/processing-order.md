@@ -344,6 +344,9 @@ raw values for rejection provenance. It then, in order:
   complete column to remain text;
 - rejects missing or non-standard alleles after their canonical uppercase
   representation has been established;
+- when `--remove-indels` is enabled, excludes rows whose validated effect
+  and other alleles differ in length. Exclusions are recorded as
+  `indel_excluded_by_user` before duplicate checks and apply to both VCF builds;
 - when a selected internal INFO column contains values separated by
   `info.multi_value_delimiter`, applies the schema-validated unweighted
   `median` or `mean` aggregation—or stops under `fail`—and records

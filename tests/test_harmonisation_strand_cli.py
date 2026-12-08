@@ -348,7 +348,7 @@ def test_harmonisation_help_groups_strand_options_in_workflow_order():
     groups = {group.title: [action.option_strings[0] for action in group._group_actions]
               for group in parser._action_groups}
     assert list(groups)[2:] == [
-        "Inputs and dataset selection", "Chromosome scope", "Run controls",
+        "Inputs and dataset selection", "Variant scope", "Run controls",
         "Allele-frequency reference panels", "Strand alignment and allele-frequency checks",
         "Effect-allele frequency handling", "Imputation quality", "P-value recovery and output",
         "Outputs and validation",
@@ -398,3 +398,58 @@ def test_concordance_keeps_forwarded_conflict_out_of_oriented_value_comparison()
     assert result.matched["match_type"].to_list() == ["palindromic_conflict_forwarded"]
     assert result.matched["orientation_comparable"].to_list() == [False]
     assert result.summary["palindromic_variants_excluded_from_orientation"] == 1
+
+
+def test_remove_indels_resolves_yaml_default_and_explicit_cli_override(tmp_path):
+    parser = cli.get_harmonisation_parser(add_help=True)
+    group = next(group for group in parser._action_groups if group.title == "Variant scope")
+    action = next(action for action in group._group_actions if "--remove-indels" in action.option_strings)
+    assert action.default == argparse.SUPPRESS
+    assert cli.format_cli_default(False) in action.help
+
+    def remove_indels(args):
+        config = cli.resolve_harmonisation_configuration(args)
+        return load_policies(config.modules.harmonisation.policies).get("allele.remove_indels")
+
+    assert remove_indels([]) is False
+    assert remove_indels(["--remove-indels"]) is True
+    config_file = tmp_path / "run.yaml"
+    config_file.write_text("policies:\n  allele:\n    remove_indels: true\n")
+    assert remove_indels(["--run-config", str(config_file)]) is True
+    config_file.write_text("policies:\n  allele:\n    remove_indels: false\n")
+    assert remove_indels(["--run-config", str(config_file), "--remove-indels"]) is True
+
+
+def test_indel_exclusion_is_reported_separately_from_unmatched_variants():
+    import math
+    from types import SimpleNamespace
+
+    import polars as pl
+
+    from postgwas.modules.harmonisation.concordance.analysis import compare_input_to_vcf
+
+    config = cli.resolve_harmonisation_configuration(["--remove-indels"])
+    harmonisation = config.modules.harmonisation
+    row = SimpleNamespace(
+        chromosome_column="CHR", position_column="BP", chromosome_position_column=None,
+        effect_allele_column="EA", other_allele_column="OA", effect_allele_frequency_column="EAF",
+        effect_column="BETA", standard_error_column="SE", z_score_column=None, p_value_column="P",
+        external_eaf_file=None, external_eaf_column=None,
+    )
+    input_frame = pl.DataFrame({
+        "CHR": [1, 1], "BP": [101, 102], "EA": ["AC", "AT"], "OA": ["GT", "A"],
+        "EAF": [0.2, 0.3], "BETA": [0.2, 0.1], "SE": [0.1, 0.1], "P": [0.05, 0.3],
+    })
+    vcf_frame = pl.DataFrame({
+        "CHROM": [1], "POS": [101], "ID": ["mnv"], "REF": ["GT"], "ALT": ["AC"],
+        "ES": [0.2], "SE": [0.1], "EZ": [2.0], "AF": [0.2], "LP": [-math.log10(0.05)],
+    })
+    result = compare_input_to_vcf(
+        input_frame, vcf_frame, row, effect_type="beta", p_value_type="raw",
+        eaf_is_maf=False, settings=harmonisation.concordance_validation,
+        policies=load_policies(harmonisation.policies),
+    )
+    assert result.summary["input_excluded_indel_rows"] == 1
+    assert result.summary["input_only_variants"] == 0
+    assert result.summary["matched_variants"] == 1
+    assert result.input_only["not_retained_reason"].to_list() == ["indel_excluded_by_user"]

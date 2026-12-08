@@ -391,6 +391,14 @@ INFO](https://rgcgithub.github.io/regenie/options/). The QC assessment uses its 
 A QC maximum can flag a retained MaCH Rsq value in the report. Flagged records
 remain in the delivered raw merged VCF.
 
+### Indel exclusion
+
+Set `modules.harmonisation.policies.allele.remove_indels: true` or pass
+`--remove-indels` to exclude rows with unequal effect- and other-allele
+lengths in Dataset Step 03. The default is `false`. The dataset report and
+rejection table record the exclusions. Both output builds use the filtered
+input.
+
 ### Chromosome scope and PLINK aliases
 
 The packaged harmonisation policy retains autosomes 1–22 and chromosome X

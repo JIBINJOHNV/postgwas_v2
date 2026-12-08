@@ -2000,6 +2000,23 @@ def read_summary_statistics(
 
         _emit(logger, "Removed %d invalid allele rows" % non_standard_allele_count)
 
+        removed_indels = 0
+        if policies.get("allele.remove_indels"):
+            df, removed_indels = reject_rows(
+                df,
+                (pl.col(ea_col).str.len_chars() != pl.col(oa_col).str.len_chars()).fill_null(False),
+                step_label="02 fix_chr_pos_allele",
+                reason="indel_excluded_by_user",
+                collector=rejects,
+            )
+            _emit(logger, "Excluded %d indel rows (--remove-indels)" % removed_indels)
+            if removed_indels and df.is_empty():
+                raise ValueError(
+                    "No variants remain after --remove-indels (allele.remove_indels: true). "
+                    "Disable indel removal or provide input with equal-length allele pairs."
+                )
+        field_completeness["excluded_indel_rows"] = removed_indels
+
         # This private contract is set only after both coordinate and allele
         # filtering have completed. Content validation can then reuse the
         # result without repeating a full-frame scientific validity scan.
@@ -2065,6 +2082,7 @@ def read_summary_statistics(
             "invalid_coordinates": int(removed_coords),
             "unsupported_chromosomes": int(removed_unsupported_chromosomes),
             "non_standard_alleles": int(non_standard_allele_count),
+            "excluded_indel_rows": removed_indels,
             "duplicate_variants": int(removed_duplicates_count),
         }
         if rejects is not None:
@@ -2092,6 +2110,7 @@ def read_summary_statistics(
                     stage_reject_counts.get("null_allele", 0)
                     + stage_reject_counts.get("non_standard_allele", 0)
                 ),
+                "excluded_indel_rows": int(stage_reject_counts.get("indel_excluded_by_user", 0)),
                 "duplicate_variants": int(
                     stage_reject_counts.get("duplicate_variant", 0)
                     + stage_reject_counts.get("conflicting_duplicate", 0)

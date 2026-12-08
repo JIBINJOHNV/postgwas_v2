@@ -83,6 +83,9 @@ _REASONS = {
     "chromosome_excluded_by_user":
         "The chromosome was explicitly excluded from analysis by the resolved "
         "chromosome.exclude_x policy (--exclude-chr-x).",
+    "indel_excluded_by_user":
+        "The effect and other alleles have different lengths and the resolved "
+        "allele.remove_indels policy (--remove-indels) excludes indels.",
     "non_standard_allele":
         "An allele is not written as plain A, C, G or T letters - insertions and "
         "deletions coded as I, D or - land here.",

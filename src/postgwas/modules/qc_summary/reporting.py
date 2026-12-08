@@ -323,6 +323,7 @@ def _render_qc_summary_lines(
         ("Input rows", "total_variant_infile", "count"),
         ("Rows read", "total_variant_read", "count"),
         ("User-excluded chromosomes", "total_variant_removed_excluded_chromosomes", "loss"),
+        ("User-excluded indels", "total_variant_removed_excluded_indels", "loss"),
         (
             "Missing read-stage mandatory values",
             "total_variant_removed_missing_values",
@@ -362,6 +363,7 @@ def _render_qc_summary_lines(
                 "total_variant_infile",
                 "total_variant_read",
                 "total_variant_removed_excluded_chromosomes",
+                "total_variant_removed_excluded_indels",
                 "total_variant_with_invalid_beta_se",
                 "total_variant_in_vcf_input",
             }

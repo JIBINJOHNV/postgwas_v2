@@ -1648,7 +1648,12 @@ def compare_input_partition(
     input_invalid = input_table.filter(~pl.col("valid_input_variant")).with_columns(
         pl.lit("invalid_coordinate_or_allele").alias("not_retained_reason")
     )
-    input_eligible = input_table.filter(pl.col("valid_input_variant")).with_columns(
+    input_valid = input_table.filter(pl.col("valid_input_variant"))
+    excluded_indels = input_valid.clear()
+    if policies.get("allele.remove_indels"):
+        excluded_indels = input_valid.filter(pl.col("input_is_indel"))
+        input_valid = input_valid.filter(~pl.col("input_is_indel"))
+    input_eligible = input_valid.with_columns(
         pl.len().over("direct_key").alias("input_duplicate_count")
     )
     if duplicate_report_frame is not None:
@@ -1893,7 +1898,15 @@ def compare_input_partition(
         pl.lit("no_coordinate_and_allele_match").alias("not_retained_reason")
     )
     input_only = pl.concat(
-        [input_invalid, duplicate_input, unmatched_unique], how="diagonal_relaxed"
+        [
+            input_invalid,
+            excluded_indels.with_columns(
+                pl.lit("indel_excluded_by_user").alias("not_retained_reason")
+            ),
+            duplicate_input,
+            unmatched_unique,
+        ],
+        how="diagonal_relaxed",
     ).sort("input_row")
     vcf_only = valid_vcf_only
     if vcf_invalid.height:
@@ -1960,6 +1973,7 @@ def compare_input_partition(
         "input_unique_variants": input_unique.height,
         "input_duplicate_rows": duplicate_input.height,
         "input_invalid_rows": input_invalid.height,
+        "input_excluded_indel_rows": excluded_indels.height,
         "vcf_records": vcf_table.height,
         "vcf_unique_variants": vcf_unique.height,
         "vcf_duplicate_records": vcf_duplicates.height,
@@ -2088,6 +2102,7 @@ def combine_concordance_partitions(
         "input_unique_variants",
         "input_duplicate_rows",
         "input_invalid_rows",
+        "input_excluded_indel_rows",
         "vcf_records",
         "vcf_unique_variants",
         "vcf_duplicate_records",

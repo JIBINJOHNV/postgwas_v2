@@ -1474,6 +1474,12 @@ def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dic
                 values["input_unique_variants"], summary["input_unique_variants"],
             ), indent=10, label_width=width,
         ))
+    if excluded_indels := summary.get("input_excluded_indel_rows"):
+        lines.append(screen_field(
+            "loss", "User-excluded indels",
+            fraction_text(excluded_indels, summary["input_rows"]),
+            indent=8, label_width=width,
+        ))
     lines.extend([
         screen_field(
             "warning" if summary["input_invalid_rows"] else "info",

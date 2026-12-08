@@ -103,6 +103,7 @@ _RUN_SUMMARY_FIELDS = (
     "input_ready_snps",
     "input_ready_indels_or_other_variants",
     "excluded_chromosome_variants",
+    "excluded_indel_variants",
     "parsed_variants",
     # Dataset step 5: genome-build inference.
     "genome_build",
@@ -242,6 +243,7 @@ CLI_OVERRIDE_PATHS = {
     "validate": "modules.harmonisation.concordance_validation.enabled",
     "fixed_info": "modules.harmonisation.fixed_info.value",
     "exclude_chr_x": "modules.harmonisation.policies.chromosome.exclude_x",
+    "remove_indels": "modules.harmonisation.policies.allele.remove_indels",
     "zero_p_action": "modules.harmonisation.policies.pvalue.zero_action",
     "raw_p_output_action": "modules.harmonisation.policies.pvalue.raw_p_output_action",
     "raw_p_floor": "modules.harmonisation.policies.pvalue.raw_p_floor",
@@ -583,7 +585,7 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             defaults.run.output_directory,
         ),
     )
-    scope = parser.add_argument_group("Chromosome scope")
+    scope = parser.add_argument_group("Variant scope")
     scope.add_argument(
         "--exclude-chr-x",
         action="store_true",
@@ -593,6 +595,16 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
             "quality checks and study-wide decisions. Excluded rows are counted "
             "with their original provenance; X-specific references are not required",
             policy_defaults.get("chromosome.exclude_x"),
+        ),
+    )
+    scope.add_argument(
+        "--remove-indels",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Exclude rows with different effect- and other-allele lengths after allele "
+            "validation, before chromosome processing. Applies to both output builds",
+            policy_defaults.get("allele.remove_indels"),
         ),
     )
     add_compute_arguments(parser, group_title="Run controls")
@@ -1313,6 +1325,7 @@ def _run_summary_record(
         "excluded_chromosome_variants": pre_vcf.get(
             "total_variant_removed_excluded_chromosomes"
         ),
+        "excluded_indel_variants": pre_vcf.get("total_variant_removed_excluded_indels"),
         "parsed_variants": reconciliation.get("rows_read"),
         "rejected_variants": reconciliation.get("rejected"),
         "unprocessed_failed_chromosome_variants": reconciliation.get(
@@ -2665,6 +2678,16 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                     "--resource-directory resources",
                     "--output-directory results",
                     "--exclude-chr-x",
+                ),
+            ),
+            (
+                "Exclude indels before chromosome processing:",
+                "postgwas harmonisation",
+                (
+                    "--sample-sheet studies.csv",
+                    "--resource-directory resources",
+                    "--output-directory results",
+                    "--remove-indels",
                 ),
             ),
             (

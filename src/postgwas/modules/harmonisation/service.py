@@ -436,6 +436,7 @@ class _DatasetPreparation:
     ready_indels_or_other: int
     partition_rows: Dict[str, int]
     removed_excluded_chromosomes: int = 0
+    removed_excluded_indels: int = 0
 
 
 @dataclass(frozen=True)
@@ -962,6 +963,7 @@ def _input_validation_summary_block(
     ready_snps,
     ready_indels_or_other,
     excluded_chromosomes=0,
+    excluded_indels=0,
     include_heading=True,
 ):
     """Render input-QC accounting and its ready-row variant-type breakdown."""
@@ -993,6 +995,10 @@ def _input_validation_summary_block(
         ),
         screen_field(
             "loss", "Non-standard alleles", _count(non_standard_alleles),
+            indent=8, label_width=30,
+        ),
+        screen_field(
+            "loss", "User-excluded indels", _count(excluded_indels),
             indent=8, label_width=30,
         ),
         screen_field(
@@ -2943,6 +2949,7 @@ def _prepare_dataset_for_chromosome_processing(
             "input.delimiter", "input.null_values", "input.strip_double_hash_lines",
             "columns.mandatory",
             "chromosome.allowed", "chromosome.exclude_x", "allele.pattern",
+            "allele.remove_indels",
             "info.multi_value_delimiter",
             "info.multi_value_aggregation",
             "info.multi_value_output_column",
@@ -2978,6 +2985,8 @@ def _prepare_dataset_for_chromosome_processing(
         )
         ctx.set_rows(df.height)
         ctx.rows_in = polars_rows
+        removed_excluded_indels = field_completeness["excluded_indel_rows"]
+        ctx.extra["excluded_indel_rows"] = removed_excluded_indels
         input_snvs = _ready_variant_type_counts(source_snapshot, sample_column_dict)["snps"]
         field_completeness["original_input_snv_rows"] = input_snvs
         ctx.extra["original_input_snv_rows"] = input_snvs
@@ -3010,6 +3019,7 @@ def _prepare_dataset_for_chromosome_processing(
                 input_variants=file_cvariant_count,
                 variants_read=polars_rows,
                 excluded_chromosomes=removed_excluded_chromosomes,
+                excluded_indels=removed_excluded_indels,
                 missing_required=removed_missing_count,
                 invalid_coordinates=removed_coords,
                 unsupported_chromosomes=removed_unsupported_chromosomes,
@@ -3769,6 +3779,7 @@ def _prepare_dataset_for_chromosome_processing(
         ),
         partition_rows=dict(partition_rows),
         removed_excluded_chromosomes=removed_excluded_chromosomes,
+        removed_excluded_indels=removed_excluded_indels,
     )
 
     return prepared
@@ -4455,6 +4466,7 @@ def harmonise_chromosomes(
     per_chr_qc["total_variant_removed_excluded_chromosomes"] = (
         prepared.removed_excluded_chromosomes
     )
+    per_chr_qc["total_variant_removed_excluded_indels"] = prepared.removed_excluded_indels
     per_chr_qc["total_variant_removed_null_coords"] = (
         prepared.removed_invalid_coordinates
     )
@@ -4661,6 +4673,7 @@ def _fallback_qc_frame(qc_results):
         "total_variant_infile",
         "total_variant_read",
         "total_variant_removed_excluded_chromosomes",
+        "total_variant_removed_excluded_indels",
         "total_variant_removed_null_coords",
         "total_variant_removed_unsupported_chromosomes",
         "total_variant_removed_non_standard_alleles",
@@ -5066,6 +5079,7 @@ def _run_post_merge_stages(
         "total_variant_removed_excluded_chromosomes": qc_results.get(
             "total_variant_removed_excluded_chromosomes"
         ),
+        "total_variant_removed_excluded_indels": qc_results.get("total_variant_removed_excluded_indels"),
         "total_variant_in_vcf_input": total_variants_in_gwas2vcf_input,
         "total_variant_removed_missing_values": qc_results.get(
             "total_variant_removed_missing_values"

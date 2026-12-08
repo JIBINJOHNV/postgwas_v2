@@ -840,7 +840,7 @@ export_layout:
     columns: 'Validate mandatory input fields; missing requirements stop processing before analysis.'
     chromosome: 'Normalize labels and apply explicit X exclusion before scientific QC, then reject chromosomes outside the configured scope.'
     position: 'Validate coordinates and reject invalid positions before reference matching.'
-    allele: 'Validate allele representations; unsupported allele codes are rejected.'
+    allele: 'Validate allele representations and optionally exclude indels before duplicate checks.'
     duplicates: 'Select one consistent duplicate or apply the conflict action; record every removed row. Recheck after allele orientation.'
     sample_size: 'Validate available N, cases and controls; derive sample sizes using the declared study design.'
     build: 'Infer or declare the build. Insufficient automatic evidence stops the dataset.'
@@ -912,6 +912,7 @@ common:
   - sample_size.max_missing_fraction
   - chromosome.drop_mt
   - chromosome.exclude_x
+  - allele.remove_indels
   - position.min_value
   - build.mode
   - build.min_match_count
@@ -1193,9 +1194,10 @@ group_order:
       - extraction
   - group: allele
     order: 5
-    stage: dataset 03      allele validation
+    stage: dataset 03      allele validation and indel exclusion
     keys:
       - pattern
+      - remove_indels
   - group: duplicates
     order: 7
     stage: dataset 03 / chromosome 04 — input and reference-aligned duplicate checks
@@ -2115,6 +2117,19 @@ policies:
   # 05  dataset 03      allele validation
   # =================================================================
   allele:
+    remove_indels:
+      default: false
+      help: |-
+        What it does: Excludes rows with different effect-allele and other-allele lengths.
+        When it applies: Dataset step 03, after allele validation and before duplicate checks.
+        Values: false keeps indels in the normal workflow. true excludes them from both output builds.
+        Example: --remove-indels excludes A/AT and AT/A. Equal-length pairs continue.
+        Excluded rows are recorded with the reason indel_excluded_by_user.
+      origin: summary_statistics_io.py:read_summary_statistics
+      recommendation: null
+      type: bool
+      validator:
+        kind: flag
     pattern:
       default: ^[ACGT]+$
       help: |-

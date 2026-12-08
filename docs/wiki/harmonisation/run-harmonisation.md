@@ -19,12 +19,14 @@ harmonisation results.
   - [Select reference panels and validate the result](#select-reference-panels-and-validate-the-result)
   - [Tune zero-P recovery and raw-P output](#tune-zero-p-recovery-and-raw-p-output)
   - [Exclude chromosome X from a run](#exclude-chromosome-x-from-a-run)
+  - [Exclude indels from a run](#exclude-indels-from-a-run)
   - [Overwrite previous results and run unattended](#overwrite-previous-results-and-run-unattended)
   - [Assign a fixed INFO value when none is available](#assign-a-fixed-info-value-when-none-is-available)
   - [Use a replacement frequency table when the input may be MAF](#use-a-replacement-frequency-table-when-the-input-may-be-maf)
 - [Allele-frequency references](#allele-frequency-references)
 - [CLI options](#cli-options)
   - [Inputs, outputs, and run control](#inputs-outputs-and-run-control)
+  - [Variant scope](#variant-scope)
   - [Computing resources](#computing-resources)
   - [Strand alignment and allele matching](#strand-alignment-and-allele-matching)
   - [Allele-frequency settings and cutoffs](#allele-frequency-settings-and-cutoffs)
@@ -145,7 +147,7 @@ have no replacement table, omit both replacement-table options.
 The default INFO policy preserves finite out-of-range scores and logs them.
 
 See the other examples for when to add [`--exclude-chr-x`](#exclude-chromosome-x-from-a-run),
-[`--fixed-info`](#assign-a-fixed-info-value-when-none-is-available), or
+[`--remove-indels`](#exclude-indels-from-a-run), [`--fixed-info`](#assign-a-fixed-info-value-when-none-is-available), or
 [`--hide-screen`](#overwrite-previous-results-and-run-unattended), and when
 to use `--overwrite` in place of `--resume`. See [CLI options](#cli-options)
 for the available values and defaults, or run `postgwas harmonisation --help`.
@@ -242,6 +244,21 @@ postgwas harmonisation \
   --resource-directory /project/references/harmonisation \
   --output-directory /project/results/harmonisation \
   --exclude-chr-x
+```
+
+### Exclude indels from a run
+
+Indels go through normal harmonisation by default. Add `--remove-indels` to
+exclude rows with unequal effect- and other-allele lengths after allele
+validation. For example, A/AT is excluded and AC/GT continues. The setting
+applies to both output builds.
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation \
+  --remove-indels
 ```
 
 ### Overwrite previous results and run unattended
@@ -414,11 +431,14 @@ postgwas harmonisation \
 See [Create a run configuration](../../modules/harmonisation/configuration.md#create-a-run-configuration)
 for what the file can hold.
 
-### Chromosome scope
+<a id="chromosome-scope"></a>
+
+### Variant scope
 
 | Option | What it does |
 | --- | --- |
 | `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
+| `--remove-indels` | Excludes rows with unequal allele lengths in Dataset Step 03. Default is off. |
 
 <a id="computing-resources"></a>
 
