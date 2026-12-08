@@ -641,13 +641,21 @@ conflicts with strong consensus is rejected as
 `palindromic_orientation_unavailable`, excessive reference difference is
 `palindromic_frequency_discordant`, and near-half or non-unique evidence is
 `palindromic_ambiguous`. With `strand.mode: reference_aligned`, the operator
-explicitly declares the selected reference strand, but PostGWAS still requires
-each row to match direct or swapped reference REF/ALT; complement-only rows are
-rejected. These frequency rules follow the principle
+explicitly declares the selected reference strand. PostGWAS checks direct and
+swapped allele orders and applies the unmatched-row policy if the panel has no
+compatible pair. These frequency rules follow the principle
 used by [TwoSampleMR](https://mrcieu.github.io/TwoSampleMR/articles/harmonise.html),
 while the study-wide consensus follows the [GWAS Catalog orientation
 method](https://ebispot.github.io/gwas-sumstats-harmoniser-documentation/Introduction/Orientation-of-palindromic-variants/).
-By default, unmatched rows receive a genome FASTA check and ambiguous rows are rejected with explicit provenance.
+By default, `strand.unmatched_action: retain` tests both possible REF assignments
+for eligible rows missing an orientation-panel match. For a non-palindromic row
+with competing panel orientations, `strand.ambiguous_action: retain` checks their
+candidate REF sequences. A unique supported orientation proceeds. The rejection
+audit preserves the original values when the effect orientation remains unresolved.
+`strand.multiallelic_action: assume-pairwise` allows a uniquely oriented effect
+swap at a reported multiallelic SNP site when an approved external ALT-frequency
+source is available. Use `reject` if the study model does not support the pairwise
+assumption.
 After the final internal or external EAF is known,
 `strand_af_difference` compares it with the aligned population AF. A large
 difference is supporting QC evidence, not a reason to reorient the row.

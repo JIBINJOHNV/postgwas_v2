@@ -63,6 +63,21 @@ postgwas harmonisation \
   --output-directory /project/results/harmonisation
 ```
 
+This command uses ALFA EUR independently for orientation and comparison. It
+chooses threads and memory automatically and resumes from validated checkpoints.
+The replacement EAF table is unset and optional input-to-VCF concordance is off.
+
+| Setting | Behavior by default |
+| --- | --- |
+| Unmatched or ambiguous alleles | The genome FASTA can resolve eligible rows. A unique effect orientation is required for VCF export. |
+| Multiallelic SNP effect swaps | `assume-pairwise` permits a uniquely oriented swap with an approved external ALT-frequency source. |
+| EAF | Missing values stay missing. Values of 0 or 1 are kept when the required effect statistics are available. After alignment, an absolute study–reference AF difference above 0.20 is logged as a warning. |
+| INFO | Missing values stay missing. Finite out-of-range scores are preserved and logged under the resolved INFO policy. |
+
+See [strand alignment](#strand-alignment-and-allele-matching),
+[allele-frequency settings](#allele-frequency-settings-and-cutoffs), and
+[imputation quality](#imputation-quality-info) for the options and safeguards.
+
 ### Select reference panels and validate the result
 
 This example selects the `height` row and uses ALFA EUR for both
@@ -76,7 +91,8 @@ policies together. Supply both replacement-table options if you have a
 Adjust the [thread and memory budgets](#computing-resources) for your machine.
 The command keeps the raw merged GWAS-to-VCF intermediate after successful
 finalisation and uses `--validate` to compare the input study with its
-same-build final VCF. The output directory is separate from the default run.
+same-build final VCF. The comparison reports a mismatch count and the individual
+records. The output directory is separate from the default run.
 [Read the concordance results](outputs-and-qc.md#optional-concordance-validation).
 
 ```console

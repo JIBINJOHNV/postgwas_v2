@@ -210,7 +210,7 @@ Find the analysis you want below, then open its guide for the inputs you need, e
    [Harmonisation reference guide](docs/wiki/harmonisation/references.md)
    to organise the required reference files and indexes.
 
-3. **Run harmonisation.** Replace the paths in this example with your own, then run the command.
+3. **Run harmonisation.** This command processes every study in the reviewed sample sheet using the packaged defaults. Replace the paths with your own.
 
    ```bash
    postgwas harmonisation \
@@ -219,13 +219,15 @@ Find the analysis you want below, then open its guide for the inputs you need, e
      --output-directory results/harmonisation
    ```
 
-   See [harmonisation options](docs/wiki/harmonisation/run-harmonisation.md#cli-options) for dataset selection, concordance validation and run configuration. During chromosome Step 04, PostGWAS aligns variants to the reference alleles, then checks the aligned effect-allele frequencies. The default strand policies use the genome FASTA to check unmatched and ambiguous non-palindromic orientations. The default INFO policy preserves and logs finite out-of-range scores. See how the retention rules and effect-allele safeguards work in the [processing guide](docs/wiki/harmonisation/processing-order.md#chromosome-step-4--orient-alleles-and-obtain-eaf).
+   By default, both frequency panels use ALFA EUR. PostGWAS checks eligible variants against the genome FASTA when the orientation panel gives no match or leaves more than one possible orientation. The rejection audit records rows whose effect orientation remains unresolved. Variants that pass the other checks can be exported with missing EAF or INFO. Finite out-of-range INFO values are kept and logged. See the [default settings and example commands](docs/wiki/harmonisation/run-harmonisation.md#run-every-study-using-the-defaults).
 
 4. **Review the harmonisation outputs.** Start with
    `run_metadata/harmonisation_run_report.html`. It brings all selected datasets
    together in one report. Check each dataset’s status, genome-build and allele
    decisions, variant exclusions, liftover results, and final VCF quality checks.
    Open **Dataset audit details** in the same report for the full breakdown.
+   If you used `--validate`, also review the variants with mismatches from the
+   optional input-to-VCF comparison.
 
    - **Analysis files:** A successfully harmonised dataset has
      `<dataset>_GRCh37_merged.vcf.gz` and `<dataset>_GRCh38_merged.vcf.gz`,

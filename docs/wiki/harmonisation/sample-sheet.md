@@ -9,6 +9,37 @@ Fill in a template in Excel or use the command-line generator to draft the
 sheet. In either case, check the entries against the original GWAS files and
 study documentation before running harmonisation.
 
+## On this page
+
+- [Before you start](#before-you-start)
+- [Create the sheet](#create-the-sheet)
+  - [Option 1. Fill in a template manually in Excel](#option-1-fill-in-a-template-manually-in-excel)
+  - [Option 2. Generate a draft sample sheet from the command line](#option-2-generate-a-draft-sample-sheet-from-the-command-line)
+    - [Review the generated files](#review-the-generated-files)
+    - [Generator CLI options](#generator-cli-options)
+    - [Add external frequencies or INFO](#add-external-frequencies-or-info)
+      - [Use one file per chromosome](#use-one-file-per-chromosome)
+      - [Use one combined file per source](#use-one-combined-file-per-source)
+      - [Let PostGWAS select files for the detected build](#let-postgwas-select-files-for-the-detected-build)
+    - [Customise header matching with a YAML file](#customise-header-matching-with-a-yaml-file)
+- [Sample-sheet column requirements](#sample-sheet-column-requirements)
+  - [Study details and variant locations](#study-details-and-variant-locations)
+  - [Alleles, effects, and P values](#alleles-effects-and-p-values)
+  - [Sample size](#sample-size)
+  - [Imputation quality and external tables](#imputation-quality-and-external-tables)
+  - [GWAS file separator](#gwas-file-separator)
+  - [Optional columns and declarations](#optional-columns-and-declarations)
+  - [Which EAF and INFO fields to fill in](#which-eaf-and-info-fields-to-fill-in)
+  - [External frequency and INFO files](#external-frequency-and-info-files)
+  - [When INFO is unavailable](#when-info-is-unavailable)
+  - [A case-control file containing only precomputed Neff](#a-case-control-file-containing-only-precomputed-neff)
+- [Worked examples](#worked-examples)
+  - [Quantitative trait with per-variant N](#quantitative-trait-with-per-variant-n)
+  - [Case-control trait with per-variant case and control counts](#case-control-trait-with-per-variant-case-and-control-counts)
+- [Review and save](#review-and-save)
+  - [Authoritative input mappings](#authoritative-input-mappings)
+- [Run harmonisation](#run-harmonisation)
+
 ## Before you start
 
 Before you fill in the sheet, gather the information for each dataset.

@@ -733,15 +733,17 @@ frequency does not select it. This evidence survives prepared-file reuse and is
 removed before adapter export. Unswapped per-allele associations remain eligible
 for normal QC. Neither native nor external frequencies establish a missing
 multiallelic association-model transformation.
-The strand section also distinguishes the number of population-reference
-unmatched variants detected, retained by explicit opt-in, and removed under the
-default policy. Retained rows use the auditable actions
-`reference_unmatched_retained` or
-`reference_unmatched_retained_reverse_complement`; their population-reference
-AF is missing, so they are excluded from study-versus-panel AF comparison. They
-remain subject to every later EAF and completeness rule and to the GWAS-to-VCF
-genome-FASTA and exact record-count gates. The chromosome table in the HTML
-report shows retained and removed unmatched counts separately.
+The strand section counts variants with no compatible orientation-panel pair,
+those rescued by default FASTA matching, and those excluded. The
+`reference_unmatched_fasta_*` actions record the accepted strand and allele
+order. Those rows have no aligned orientation-panel AF for that comparison.
+The separate comparison panel can still annotate matching rows in the VCF.
+
+The chromosome report also counts ambiguous non-palindromic orientations
+resolved by FASTA, and multiallelic effect swaps aligned under the pairwise
+assumption. The rejection audit preserves the original alleles and values for
+rows with unresolved orientations. Accepted rows still pass the EAF,
+completeness, and GWAS-to-VCF checks.
 
 ## What to review before downstream use
 

@@ -983,7 +983,9 @@ are not included in either fraction.
 
 Use internal INFO first, otherwise
 external allele-matched INFO, otherwise the explicitly requested fixed INFO.
-Missing and out-of-range values follow the resolved policy. A fixed value is
+The default row policies keep missing INFO as missing and preserve finite
+out-of-range scores with a warning. Standard-INFO rounding overshoot within the
+configured tolerance is still rescaled. A fixed value is
 clearly logged as user-assigned rather than measured. External values receive
 an unused destination; QC records their source file and source column, the
 resolved study destination, and the actual matching counts.
@@ -1116,11 +1118,11 @@ association did not change.
 | Palindromic orientation unavailable | Reject or fail because automatic mode has neither strong consensus nor usable internal study EAF. |
 | Palindromic frequency discordant | Reject or fail because both study-EAF candidates exceed the configured reference-AF difference. |
 | Palindromic ambiguous | Reject or fail because near-half or non-unique internal study-EAF evidence leaves no safe orientation. |
-| Reference-aligned palindrome | Accept one direct/swapped REF/ALT match under the explicit declaration; still reject complement-only or unmatched rows. |
+| Reference-aligned palindrome | Check the direct and swapped allele orders on the declared strand. Apply the unmatched policy when the panel has no compatible pair. |
 | External palindromic EAF aligned | Use the external mapping's declared ALT AF after upstream orientation; do not change study beta, Z, or `strand_action`. |
 | Reference ambiguous | Try FASTA matching by default and retain a unique supported orientation. Report rows that remain unresolved. |
-| Reference unmatched, default | Reject because no population-reference allele pair matches; `fail` is the strict alternative. |
-| Reference unmatched, explicitly retained | Preserve the supplied effect-allele order with no panel AF, or complement an SNV under strong reverse consensus; then require all normal EAF, completeness, and genome-FASTA gates. |
+| Reference unmatched with a unique FASTA assignment | Retain by default and align the effect to the chosen ALT. Orientation-panel AF is unavailable for that row. |
+| Reference unmatched without a unique FASTA assignment | Record the row in the rejection audit. Use `reject` to exclude immediately on a panel mismatch, or `fail` to stop the chromosome. |
 | Unmatched palindrome without strong consensus | Reject or fail as orientation unavailable; `retain` never guesses its study effect direction from FASTA alone. |
 
 ### How missing effect statistics are completed
