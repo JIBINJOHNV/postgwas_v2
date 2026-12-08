@@ -264,7 +264,7 @@ def test_external_publication_never_approves_mutated_or_partly_written_shards(tm
 
 
 @pytest.mark.parametrize("mode", ["inconclusive", "passed", "coverage", "same_passed", "same_maf", "mutate_content", "mutate_alias", "mutate_default_alias", "mutate_staged", "mutate_staged_alias", "mutate_during_staging", "spearman_budget"])
-def test_real_service_missing_native_af_enters_global_preparation_and_fails_before_workers(tmp_path, monkeypatch, mode):
+def test_real_service_missing_native_af_enters_global_preparation_and_fails_before_workers(tmp_path, monkeypatch, capsys, mode):
     from postgwas.core.pipeline_logging import PipelineLogger
     from postgwas.modules.harmonisation import service
     parts = fixture(tmp_path / "inputs", count=2402 if mode == "coverage" else 1200,
@@ -356,6 +356,10 @@ def test_real_service_missing_native_af_enters_global_preparation_and_fails_befo
             arguments.pop("max_workers")
             arguments.pop("gwas2vcf_main_script_path")
             result = service._prepare_dataset_for_chromosome_processing(**arguments)
+            completion = "External EAF preparation: 2/2 chromosomes prepared"
+            captured = capsys.readouterr()
+            assert "chromosomes prepared" not in captured.out + captured.err + logger.screen_text()
+            assert completion in (tmp_path / "logs" / "study_dataset.log").read_text()
             assert result.study_decisions["eaf_external_validation"]["status"] == "passed"
             assert result.dataset_study_decisions["eaf_external_validation"] == result.study_decisions["eaf_external_validation"]
             assert result.study_decisions["eaf_external_source"]["resolved_files"] == {

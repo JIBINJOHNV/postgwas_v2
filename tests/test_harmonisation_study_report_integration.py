@@ -656,7 +656,7 @@ def test_real_late_af_failure_does_not_replay_pending_study_report(tmp_path, mon
             test_real_service_missing_native_af_enters_global_preparation_and_fails_before_workers,
         )
         test_real_service_missing_native_af_enters_global_preparation_and_fails_before_workers(
-            tmp_path, monkeypatch, "inconclusive")
+            tmp_path, monkeypatch, capsys, "inconclusive")
     else:
         from test_harmonisation_unified_frequency_policy import (
             test_service_activates_and_stages_external_maf_replacement_before_workers,

@@ -76,7 +76,7 @@ from postgwas.core.pipeline_logging import (
     print_chromosome_summary,
 )
 from postgwas.core.ui import MeasuredProgress, StageProgress
-from postgwas.core.ui.progress import elapsed_progress, print_screen_block, print_screen_message
+from postgwas.core.ui.progress import elapsed_progress, print_screen_message
 from postgwas.core.ui.screen import screen_field, screen_line
 from postgwas.core.paths import configured_output_path, validate_filename_component
 from postgwas.core.variant_qc import single_base_variant
@@ -3580,9 +3580,9 @@ def _prepare_dataset_for_chromosome_processing(
             raise error from exc
         resource_preflight["external_reference_staging"] = staging_summary
         replacement_staging = staging_summary
-        def show_external_frequency_progress(message):
-            logger.info(message)
-            print_screen_block(screen_line("info", message, indent=6))
+
+        def log_external_frequency_progress(message):
+            logger.log("", message, level="INFO", screen=False)
 
         try:
             study_decisions = validate_external_allele_frequency(
@@ -3591,7 +3591,7 @@ def _prepare_dataset_for_chromosome_processing(
                 original_resource_maps=resource_preflight["resources_by_chromosome"],
                 source_bindings=external_source_bindings, staging_summary=staging_summary,
                 policies=policies, logger=logger, progress=elapsed_progress,
-                notify_progress=show_external_frequency_progress,
+                notify_progress=log_external_frequency_progress,
             )
             if (study_decisions.get("eaf_selected_source") == "replacement_reference"
                     and (study_decisions.get("eaf_initial_frequency") or {}).get("source_kind") == "external_eaf"):
@@ -3614,7 +3614,7 @@ def _prepare_dataset_for_chromosome_processing(
                 chromosome_partitions, sample_column_dict, study_decisions,
                 resource_maps, external_eaf_colmap, policies=policies, logger=logger,
                 staging_summary=replacement_staging, progress=elapsed_progress,
-                notify_progress=show_external_frequency_progress,
+                notify_progress=log_external_frequency_progress,
             )
             if study_decisions.get("eaf_selected_source") == "external_eaf" or external_source_bindings is not None:
                 study_decisions["eaf_alignment"] = {
