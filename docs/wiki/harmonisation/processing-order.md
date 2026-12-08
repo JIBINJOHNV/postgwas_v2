@@ -205,7 +205,7 @@ The 29 numbered steps inside stages 2, 3 and 5 are the ones named in the logs:
 | 3 | [Chromosome step 1](#chromosome-step-1--load-the-partition) | Load the chromosome partition. |
 | 3 | [Chromosome step 2](#chromosome-step-2--find-the-reference-files) | Re-resolve this chromosome's reference files. |
 | 3 | [Chromosome step 3](#chromosome-step-3--put-effects-on-the-beta-scale) | Put effects on the BETA scale. |
-| 3 | [Chromosome step 4](#chromosome-step-4--orient-alleles-and-obtain-eaf) | Orient alleles against the reference and settle EAF. |
+| 3 | [Chromosome step 4](#chromosome-step-4--orient-alleles-and-obtain-eaf) | Match alleles to the orientation panel, obtain EAF, and carry eligible unresolved rows forward for the converter. |
 | 3 | [Chromosome step 5](#chromosome-step-5--calculate-sample-size) | Calculate sample size or effective sample size. |
 | 3 | [Chromosome step 6](#chromosome-step-6--recover-beta-or-se-from-z-when-needed) | Recover BETA or SE from Z where possible. |
 | 3 | [Chromosome step 7](#chromosome-step-7--harmonise-p-values) | Harmonise P values. |
@@ -216,7 +216,7 @@ The 29 numbered steps inside stages 2, 3 and 5 are the ones named in the logs:
 | 3 | [Chromosome step 12](#chromosome-step-12--complete-variant-identifiers) | Complete variant identifiers. |
 | 3 | [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | Check required output fields and reconcile row counts. |
 | 3 | [Chromosome step 14](#chromosome-step-14--export-adapter-input) | Export the adapter input table. |
-| 3 | [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | Create the first VCF with the GWAS-to-VCF adapter. |
+| 3 | [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | Check REF against the genome FASTA with the bundled GWAS-to-VCF adapter and write the first indexed VCF. |
 | 3 | [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | Normalize, annotate, and lift over with bcftools. |
 | 5 | [Post-merge step 1](#post-merge-step-1--merge-chromosome-vcfs) | Merge chromosome VCFs. |
 | 5 | [Post-merge step 2](#post-merge-step-2--compare-population-frequencies) | Compare population frequencies. |
@@ -235,9 +235,9 @@ row below is a real hand-off; the representation changes only where shown.
 | [Dataset step 3](#dataset-step-3--read-and-clean-the-study) | one cleaned in-memory table with a stable source-row number | Polars table + raw snapshot for rejections |
 | [Dataset step 7](#dataset-step-7--determine-statistic-types) | the same table, plus study-wide decisions recorded once | table + resolved metadata |
 | [Dataset step 8](#dataset-step-8--split-by-chromosome) | retained study rows plus projected shared user EAF/INFO fields | per-chromosome partitions |
-| [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | fully harmonised rows, allele-aligned and statistically complete | per-chromosome table |
+| [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | rows that meet the required-field rules, including eligible rows still awaiting the converter's REF check | per-chromosome table |
 | [Chromosome step 14](#chromosome-step-14--export-adapter-input) | a TSV plus a JSON column mapping the adapter understands | adapter input |
-| [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | a first, unnormalized VCF in the study's own build | per-chromosome VCF |
+| [Chromosome step 15](#chromosome-step-15--create-the-first-vcf) | a first VCF in the study's input build, with effects expressed relative to ALT | indexed per-chromosome VCF |
 | [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | a normalized, dbSNP- and AF-annotated VCF in both builds | per-chromosome VCF ×2 builds |
 | [Post-merge step 1](#post-merge-step-1--merge-chromosome-vcfs) | one whole-genome VCF per build | merged, bgzipped, indexed VCF |
 | [Post-merge step 5](#post-merge-step-5--finish-the-dataset) | a validated, QC-assessed deliverable | the file downstream modules consume |
@@ -760,13 +760,13 @@ after conversion, swapping negates BETA while leaving log-odds SE unchanged.
 
 #### Chromosome step 4 — Orient alleles and obtain EAF
 
-Every variant is
-matched to the supplied chromosome reference using chromosome, position,
-and alleles. A multiallelic position is not accepted by position alone.
+PostGWAS looks for a compatible allele pair in the chromosome's orientation
+panel using chromosome, position, and alleles. At a multiallelic position, the
+allele pair must also match.
 In automatic mode, SNVs test forward, forward-swapped, reverse-complement,
 and reverse-complement-swapped forms. Reference-aligned mode and all indels
-test direct/swapped allele order
-only; bcftools performs their normalization later. An ordinary
+test direct and swapped allele order. VCF normalization follows later in the
+chromosome workflow. An ordinary
 non-palindromic variant follows its unique row-level match. A palindromic
 variant can use the native AF as orientation evidence only when the prior
 study-wide alignment check supports the reported effect allele.
@@ -792,11 +792,10 @@ frequency restriction; it cannot disable the effect-model safeguard below.
 
 After supported strand alignment, study sites with more than two SNP alleles
 cannot undergo an unestablished effect swap for **any** native, external,
-replacement or library-declared frequency source. Reject them as
-`multiallelic_effect_orientation_unsupported`, preserving original values;
-`strand.ambiguous_action: fail` stops instead. Under unmatched retention,
-known multiallelic rows without reference orientation are also rejected so
-the adapter cannot later perform an unverified fallback effect swap.
+replacement or library-declared frequency source. The rejection
+`multiallelic_effect_orientation_unsupported` preserves the original values.
+An applicable `fail` policy also stops the chromosome. Known multiallelic SNPs without a verified orientation
+remain subject to this safeguard when the unmatched or ambiguous policy is `retain`.
 The default `strand.multiallelic_action: assume-pairwise` permits a uniquely
 oriented swap with an approved external EAF source. The external lookup uses
 the aligned allele pair, and the chromosome log counts the assumed swaps.
@@ -826,21 +825,22 @@ decisive internal-EAF evidence must agree; a conflict is rejected. PostGWAS
 then updates allele-specific statistics and records the result in
 `strand_action`.
 
-When the population-frequency panel has no compatible pair or supports multiple
-non-palindromic orientations, the default `retain` policies forward eligible
-rows to GWAS-to-VCF for REF matching in chromosome step 15. The retained rows
-carry their effect statistics in the exported allele order and lack an aligned
-orientation-panel frequency. Unmatched palindromic SNPs in automatic mode
-still require strong study-wide strand consensus. The multiallelic study-effect
-safeguards also still apply.
+For the following two outcomes, Step 04 applies the configured policy.
+Both policies default to `retain`.
 
-The converter tries the exported other allele as REF first and swaps the alleles
-and their signed statistics and frequency if only the second assignment matches.
-If both assignments match, the converter accepts the first. Exported row counts
-and indexed VCF record counts must agree.
+| Orientation-panel outcome | What `retain` does |
+| --- | --- |
+| No compatible allele pair | Carry the eligible row forward in study allele order. Strong reverse consensus can justify complementing eligible SNV alleles while preserving the effect direction. The audit records `reference_unmatched_retained` or `reference_unmatched_retained_reverse_complement`. |
+| Multiple non-palindromic orientations | Carry the eligible row forward in its reported allele order. The audit records `reference_ambiguous_retained`. |
 
-It then validates the selected internal EAF or, only when no internal EAF
-column was selected, allele-matches the configured external EAF. An external
+For either outcome, `reject` records a variant rejection and `fail` stops
+the chromosome. In automatic mode, an unmatched palindromic SNP still needs
+strong study-wide strand consensus to proceed. Forwarded rows lack an aligned
+orientation-panel AF. Their genome FASTA check happens at [chromosome step 15](#chromosome-step-15--create-the-first-vcf)
+because the bundled converter assigns the VCF REF and ALT alleles there.
+
+PostGWAS then validates the selected internal EAF. When no internal EAF
+column was selected, it matches the configured external EAF by allele. An external
 EAF file is a dataset-level alternative source; it does not row-wise fill
 null values in a selected study EAF column. Workers reuse the saved global
 source approval and prepared row/key assignments without repeating MAF-like
@@ -868,10 +868,12 @@ Direct matches use the listed ALT frequency and swapped matches use `1-AF`.
 The panel never changes `strand_action`, BETA, or Z; missing upstream
 orientation is rejected.
 
-After reference orientation and final effect-frequency alignment are
-complete, PostGWAS repeats duplicate validation on chromosome, position,
-REF and ALT. This catches input rows such as A/G and T/C that were distinct
-before strand resolution but now identify the same variant. Exact agreement
+After panel matching and EAF assignment, PostGWAS repeats duplicate
+validation using chromosome, position, and the working allele pair. This
+catches input rows such as A/G and T/C that were distinct before strand
+resolution but now identify the same variant. Forwarded rows still go through
+this check. Conflicting allele orders within the same duplicate group can
+remove the whole group before conversion. Exact agreement
 permits the configured deterministic survivor; a very small configured
 relative tolerance prevents transformation roundoff from creating a false
 numeric disagreement. Conflicting aligned statistics remove the complete
@@ -892,8 +894,8 @@ stop chromosome processing.
 
 | Rejection step | Reason in the rejection file | What triggers it |
 | --- | --- | --- |
-| `04 strand_orientation` | `reference_unmatched` | No allele ordering matches the reference at the coordinate. |
-| `04 strand_orientation` | `reference_ambiguous` | More than one reference orientation remains possible. |
+| `04 strand_orientation` | `reference_unmatched` | No compatible allele pair is found in the orientation panel and the unmatched policy is `reject`. |
+| `04 strand_orientation` | `reference_ambiguous` | Multiple non-palindromic orientations remain possible in the orientation panel and the ambiguous policy is `reject`. |
 | `04 strand_orientation` | `palindromic_orientation_unavailable` | The evidence needed to orient the palindromic SNP is unavailable. |
 | `04 strand_orientation` | `palindromic_ambiguous` | The frequency evidence does not clearly favour one strand. |
 | `04 strand_orientation` | `palindromic_frequency_discordant` | Both candidate orientations exceed the allowed frequency difference for resolving the strand. |
@@ -1015,25 +1017,35 @@ An imbalance stops the chromosome because a row was lost or counted twice.
 
 Write the harmonised table,
 JSON column mapping, counts, and summaries required by GWAS-to-VCF. The
-final TSV column, `strand_action`, records the reference-orientation action
-for each retained variant. It is intentionally omitted from the positional
-JSON mapping, so the same TSV is passed directly to GWAS-to-VCF while the
-adapter ignores this audit-only column.
+final TSV column, `strand_action`, records the Step 04 action for each
+exported row, including rows carried forward for REF matching. The positional
+JSON mapping omits this audit column, so GWAS-to-VCF reads the TSV without
+using `strand_action`.
 
 #### Chromosome step 15 — Create the first VCF
 
-Run the bundled GWAS-to-VCF
-adapter in the inferred input build. Validation failures return a non-zero
-status. A FASTA access failure stops the chromosome and is reported
-separately from a genuine REF-allele mismatch. PostGWAS then requires the
-raw VCF and index to exist and verifies that its indexed record count is
-exactly the number of harmonised rows exported in step 14. A missing,
-header-only, or partially written VCF therefore cannot be reported as a
-successful conversion. Exact commands, exit status, transcript, and record
-accounting are recorded. This handling follows Python's documented
-[non-zero failure status](https://docs.python.org/3/library/sys.html#sys.exit)
-and pysam's documented
-[FASTA coordinate errors](https://pysam.readthedocs.io/en/stable/api.html#pysam.FastaFile.fetch).
+Run the bundled GWAS-to-VCF adapter in the inferred input build.
+
+1. The adapter starts with the exported other allele as REF and the exported
+   effect allele as ALT. It reads as many reference bases as the length of the
+   proposed REF, starting at the variant position.
+2. If REF matches the FASTA, the adapter keeps the assignment. If REF
+   mismatches, it swaps the alleles and tries again. A successful swap negates
+   BETA and any supplied Z, changes EAF to `1 − EAF` when available, and keeps
+   SE and P. A first match ends the search.
+3. If neither assignment matches, the adapter skips the row. A FASTA access
+   failure stops conversion and is reported separately.
+4. The adapter normalizes records when both alleles contain more than one
+   base, then writes the chromosome VCF.
+5. PostGWAS requires the VCF and index and checks that the indexed record count
+   equals the number of rows exported in Step 14. Any difference stops
+   chromosome processing before Step 16. The adapter transcript and
+   chromosome log record the conversion and its counts.
+
+For example, if the FASTA starts with `CT` and the exported alleles are
+`EA=CT` and `OA=C`, the adapter accepts `REF=C, ALT=CT`. The proposed
+`REF=C` matches the first base. A proposed `REF=CT` would span that base and
+the next one, but the adapter has already accepted the first assignment.
 
 #### Chromosome step 16 — Normalize, annotate, and lift over
 
@@ -1362,12 +1374,15 @@ summarized chromosome counts and checks:
 evaluated variants = retained variants + strand-stage removals
 matched variants = forward + forward-swapped
                    + reverse-complement + reverse-complement-swapped
-retained variants = matched variants + unmatched variants retained by policy
+retained variants = matched variants
+                   + unmatched variants retained by policy
+                   + ambiguous variants forwarded by policy
 ```
 
-The final terminal summary, dataset log, and HTML reports describe matched
-variants as those whose study alleles align to the reference REF and ALT at the
-same position. The original study effect allele matches ALT in the two
+The terminal summary, dataset log, and HTML reports distinguish variants
+matched to the orientation panel in Step 04 from rows retained for conversion.
+A panel match requires the study alleles to align to the panel REF and ALT at
+the same position. The original study effect allele matches ALT in the two
 non-swapped outcomes and REF in the two swapped outcomes. These counts use the
 matched variants as their denominator. The study EAF check uses its own set of
 comparable non-palindromic SNPs.
