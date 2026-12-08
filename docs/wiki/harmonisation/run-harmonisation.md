@@ -383,7 +383,7 @@ values.
 | `--hide-screen` | Hides PostGWAS progress in the terminal and keeps the saved screen log. See [Two output audiences](../core/logging-and-reproducibility.md#two-output-audiences). |
 | `--keep_gwas2vcf_intermediate` | Keeps the merged raw converter VCF and its index after successful validation. The final build-specific VCFs are retained either way. |
 | `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
-| `--validate` | Compares each original study with its automatically selected same-build final VCF. Off by default. See [concordance validation](outputs-and-qc.md#optional-concordance-validation). |
+| `--validate` | Compares each original study with its same-build final VCF and reports the findings. The concordance verdict is separate from the harmonisation outcome. Off by default. See [concordance validation](outputs-and-qc.md#optional-concordance-validation). |
 | `-h`, `--help` | Prints command help. |
 
 Save shared settings in a YAML file and load them with `--run-config`; a

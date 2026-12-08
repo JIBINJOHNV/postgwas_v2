@@ -1453,6 +1453,10 @@ def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dic
             "Status", analysis.status, indent=6, label_width=24,
         ),
         screen_field(
+            "count", "Variants with mismatches",
+            f"{summary['value_mismatch_variants']:,}", indent=6, label_width=24,
+        ),
+        screen_field(
             "info", "Reason", "; ".join(summary["status_reasons"]),
             indent=6, label_width=24,
         ),
@@ -1824,6 +1828,16 @@ def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dic
     print("\n" + "\n".join(lines) + "\n")
 
 
+def _report_concordance_findings(analysis: ConcordanceAnalysis) -> None:
+    """Present threshold breaches as warnings in the harmonisation audit."""
+    if analysis.status == "FAIL":
+        analysis.status = "WARNING"
+        analysis.summary["status"] = analysis.status
+    for variant_summary in analysis.summary["variant_types"].values():
+        if variant_summary["status"] == "FAIL":
+            variant_summary["status"] = "WARNING"
+
+
 def run_concordance_validation(
     *,
     row,
@@ -1842,13 +1856,15 @@ def run_concordance_validation(
     external_eaf_mapping=None,
     show_screen: bool = True,
     provenance_headers: Mapping[str, str] | None = None,
+    report_only: bool = False,
 ) -> dict[str, Any]:
     """Run validation with a complete log and status summary.
 
     Standalone callers supply the resolved PostGWAS provenance contract for
     their primary study VCF. Internal harmonisation retains its existing
     producer-owned input path; external reference tables are not subject to
-    this study-origin check.
+    this study-origin check. Report-only callers record findings as warnings
+    after a comparison completes.
     """
     vcf = Path(vcf_path).expanduser().resolve()
     base = _dataset_harmonisation_directory(
@@ -2075,6 +2091,8 @@ def run_concordance_validation(
             zero_p_context=decisions,
             threads=threads, memory_gb=memory_gb,
         )
+        if report_only:
+            _report_concordance_findings(analysis)
         reports = {
             "summary": _write_summary(_summary_rows(analysis, {
                 "dataset_id": row.dataset_id,

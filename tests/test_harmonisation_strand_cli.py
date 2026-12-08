@@ -22,6 +22,14 @@ def test_strand_cli_options_use_packaged_choices_and_no_argparse_defaults():
             assert action.choices == policy.validator.members
 
 
+def test_validation_help_describes_separate_concordance_outcome():
+    parser = cli.get_harmonisation_parser()
+    action = next(action for action in parser._actions if "--validate" in action.option_strings)
+    assert "Report concordance findings without changing the harmonisation outcome" in action.help
+    assert cli.format_cli_default(False) in action.help
+    assert not hasattr(parser.parse_args([]), "validate")
+
+
 def test_strand_cli_precedence_and_default(tmp_path):
     run = tmp_path / "run.yaml"
     run.write_text("policies:\n  strand:\n    af_tolerance: 0.15\n")

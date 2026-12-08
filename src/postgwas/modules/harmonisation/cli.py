@@ -665,7 +665,9 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         help=(
             "After harmonisation, compare each input dataset with its automatically "
-            "selected same-build merged VCF. Disabled by default."
+            "selected same-build merged VCF. Report concordance findings without "
+            "changing the harmonisation outcome.\n"
+            f"{format_cli_default(harmonisation.concordance_validation.enabled)}"
         ),
     )
     files.add_argument(
@@ -2093,13 +2095,17 @@ def _run_validated_rows(
                         screen_log_level=config.logging.console_level,
                         run_manifest=validation_manifest,
                         external_eaf_mapping=config.modules.harmonisation.external_eaf_mapping,
+                        report_only=True,
                     )
                     result["concordance_validation"] = validation
-                    if validation["status"] == "FAIL":
-                        raise ConcordanceValidationError(
-                            "Concordance validation failed for dataset %s; see %s"
-                            % (row.dataset_id, validation["reports"]["summary"])
+                    mismatch_count = validation.get("summary", {}).get("value_mismatch_variants", 0)
+                    if mismatch_count:
+                        message = (
+                            f"Concordance identified {mismatch_count:,} variant(s) with mismatches "
+                            f"for {row.dataset_id}. Review {validation['reports']['summary']}."
                         )
+                        _append_run_log(dataset_log, "WARNING", message)
+                        _append_run_log(top_log, "WARNING", message)
                     manifest_document = _read_summary_manifest(
                         reported_manifest, required=True,
                     )

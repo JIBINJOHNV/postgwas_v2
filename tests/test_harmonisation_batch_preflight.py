@@ -7,6 +7,7 @@ import sys
 from argparse import Namespace
 from pathlib import Path
 from string import ascii_lowercase
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -18,6 +19,7 @@ from postgwas.core.errors import ConfigurationError, StartupFailure
 from postgwas.core.paths import configured_output_path
 from postgwas.core.input_validation import InputValidationSession, capture_preflight_file_identities
 from postgwas.modules.harmonisation import cli, service, resource_preflight as resources
+from postgwas.modules.harmonisation.concordance.service import _report_concordance_findings
 from postgwas.modules.harmonisation.policies import default_policies
 from postgwas.modules.harmonisation.sample_sheet import load_harmonisation_sample_sheet
 from postgwas.modules.harmonisation.shared.runtime import prepared_work_fingerprint
@@ -71,6 +73,61 @@ def write_sheet(path, records):
         writer.writeheader()
         writer.writerows(records)
     return path
+
+
+def test_concordance_findings_do_not_fail_completed_harmonisation(tmp_path, monkeypatch):
+    cfg = config(tmp_path)
+    cfg.modules.harmonisation.concordance_validation.enabled = True
+    source = write_sheet(tmp_path / 'studies.csv', sheet(tmp_path))
+    monkeypatch.setattr(cli, 'preflight_configured_reference_scope', lambda *a, **k: None)
+
+    def harmonise(**kwargs):
+        result = successful_engine_result(**kwargs)
+        path = Path(result['manifest'])
+        manifest = json.loads(path.read_text())
+        manifest['dataset'] = {'genome_build': {'inferred_build': 'GRCh37'}}
+        path.write_text(json.dumps(manifest))
+        result['GRCh37'] = str(path.with_suffix('.vcf.gz'))
+        return result
+
+    def validate(*, row, run_manifest, report_only, **kwargs):
+        assert report_only is True
+        path = Path(run_manifest)
+        summary = path.with_name('concordance_summary.tsv')
+        status = 'FAIL' if row.dataset_id == 'study-b' else 'PASS'
+        mismatch_count = 3 if status == 'FAIL' else 0
+        analysis = SimpleNamespace(status=status, summary={
+            'status': status,
+            'value_mismatch_variants': mismatch_count,
+            'variant_types': {'indels': {
+                'status': status, 'value_mismatch_variants': mismatch_count,
+            }},
+        })
+        _report_concordance_findings(analysis)
+        summary.write_text(f'run\tstatus\t{analysis.status}\n')
+        validation = {'status': analysis.status, 'summary': analysis.summary, 'reports': {'summary': str(summary)}}
+        manifest = json.loads(path.read_text())
+        manifest['concordance_validation'] = validation
+        path.write_text(json.dumps(manifest))
+        return validation
+
+    monkeypatch.setattr(cli, 'run_harmonisation_pipeline', harmonise)
+    monkeypatch.setattr(
+        'postgwas.modules.harmonisation.concordance.service.run_concordance_validation', validate,
+    )
+    results = cli.run_harmonisation(Namespace(sample_sheet=source), configuration=cfg, resolved_executables={})
+
+    assert list(results) == ['study-a', 'study-b', 'study-c']
+    assert all(result['status'] == 'OK' for result in results.values())
+    affected = results['study-b']
+    validation = affected['concordance_validation']
+    assert validation['status'] == 'WARNING'
+    assert validation['summary']['variant_types']['indels']['status'] == 'WARNING'
+    assert validation['summary']['value_mismatch_variants'] == 3
+    assert Path(validation['reports']['summary']).read_text() == 'run\tstatus\tWARNING\n'
+    assert 'Variants with mismatches: 3' in Path(affected['html_report']).read_text()
+    log = cli._top_run_log(cfg, cfg.run.output_directory)
+    assert 'Concordance identified 3 variant(s) with mismatches for study-b' in log.read_text()
 
 
 @pytest.mark.parametrize("has_legacy_column", [False, True])

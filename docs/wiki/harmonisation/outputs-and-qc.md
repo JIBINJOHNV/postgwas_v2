@@ -558,6 +558,14 @@ summaries where comparison is possible.
 
 ## Optional concordance validation
 
+The integrated `--validate` check reports how many variants have mismatched
+values and writes the individual records to the mismatch table. A completed
+comparison that exceeds a configured limit records a warning. The dataset
+keeps its harmonisation status and the batch continues. If an execution error
+prevents the comparison from completing, the dataset reports
+`CONCORDANCE_FAILED`. The standalone concordance command uses its configured
+limits to determine its exit status.
+
 ### What gets compared
 
 With `--validate`, `qc_summary/concordance/` receives the summary, value

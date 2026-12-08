@@ -758,7 +758,11 @@ def _concordance_section(manifest: Mapping[str, Any], *, compact: bool = False) 
         rows.append((name.replace("_", " "), values.get("input_unique_variants"), values.get("vcf_unique_variants"),
                      _ratio(values.get("exact_matched_variants"), values.get("variant_union"), "input/VCF variant union"),
                      values.get("input_only_variants"), values.get("vcf_only_variants")))
-    body = _status_badge(status) + _data_table(
+    mismatch_count = summary.get("value_mismatch_variants")
+    body = _status_badge(status)
+    if mismatch_count is not None:
+        body += '<p>Variants with mismatches: %s</p>' % _cell(mismatch_count)
+    body += _data_table(
         ("Variant type", "Input unique", "VCF unique", "Allele-aware common", "Input only", "VCF only"), rows,
     )
     groups = [("All allele-aware matches", validation.get("metrics") or {})]

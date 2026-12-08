@@ -319,8 +319,9 @@ Allele-aware keys ignore only shared VCF padding while preserving the reported
 input and VCF coordinates and alleles; this recognizes minimal-representation
 equivalence but does not perform FASTA-backed indel left-alignment.
 `palindromic_action` accepts `exclude`, `compare_resolved`, or
-`compare_as_listed`. Failure limits decide the validation verdict without
-deleting the harmonized VCFs.
+`compare_as_listed`. The integrated check reports the mismatch count and
+records a warning when a completed comparison exceeds a configured limit.
+The standalone command uses the limits to determine its exit status.
 
 ## Stage 7 — multi-dataset summary and final states
 
