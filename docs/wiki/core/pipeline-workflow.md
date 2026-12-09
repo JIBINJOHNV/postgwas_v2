@@ -187,6 +187,8 @@ sections and never hides problems; additional successful files are summarized
 on screen and retained in full in the saved record set. The audit is updated before
 successful completion is announced
 or when execution fails, with checks observed at later stages and the failure.
+Successful runs end with the total elapsed time, including planning, preflight,
+and execution or checkpoint reuse.
 
 Existing checks have different coverage: some inspect complete file contents,
 while others establish availability or header/index validity only. Files produced

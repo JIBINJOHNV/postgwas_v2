@@ -5,6 +5,7 @@ import gzip
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -465,8 +466,22 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     assert image.read_bytes().startswith(b"%PDF-")
     assert "File validation" not in first.stdout
     assert "Generated-input checks" not in first.stdout
+    results = first.stdout.split("Visualization results", 1)[1]
+    assert re.search(r"Manhattan plotted\s+: 2\b", results)
+    assert re.search(r"Manhattan excluded\s+: 1\b", results)
+    assert re.search(r"Input cutoff or missing LP\s+: 1\b", results)
+    assert "STUDY_manhattan.pdf" in results
+    assert "Output directory" in results and str(output).split("/")[-1] in results
+    assert (
+        results.index("STUDY_manhattan.pdf")
+        < results.index("All tasks completed successfully.")
+        < results.index("Total runtime")
+        < results.index("Pipeline complete.")
+    )
+    assert re.search(r"Total runtime\s+: (?:\d+ m \d{2}|\d+\.\d) s", results)
     screen_log = (output / "run_metadata" / "screen.log").read_text()
     assert "File validation" in screen_log and "Generated-input checks" in screen_log
+    assert "Total runtime" in screen_log
     points = output / "STUDY_manhattan_points.csv.gz"
     expected = {image.name, "STUDY_visualization.log", "STUDY_manhattan.png", "STUDY_manhattan.svg"}
     if save:
@@ -481,6 +496,9 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     second = subprocess.run(command, capture_output=True, text=True)
     assert second.returncode == 0, second.stdout + second.stderr
     assert "Resumed checksum-validated checkpoint" in second.stdout
+    assert "Total runtime" in second.stdout
+    assert re.search(r"Manhattan excluded\s+: 1\b", second.stdout)
+    assert "STUDY_manhattan.pdf" in second.stdout.split("Visualization results", 1)[1]
     (points if save else image).unlink()
     retry = subprocess.run(command, capture_output=True, text=True)
     assert retry.returncode == 0, retry.stdout + retry.stderr
@@ -567,6 +585,11 @@ def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type,
     run = subprocess.run(command, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     assert "Pipeline complete" in run.stdout
+    if plot_type in (None, "bOtH"):
+        assert re.search(r"Missing P-value\s+: 1\b", run.stdout)
+        assert re.search(r"Below minimum LP\s+: 1\b", run.stdout)
+        assert re.search(r"Manhattan excluded\s+: 2\b", run.stdout)
+        assert re.search(r"QQ ranked\s+: 4\b", run.stdout)
     qq = output / "STUDY_qq.pdf"
     for extension in ("pdf", "png", "svg"):
         assert (output / f"STUDY_manhattan.{extension}").is_file() == (plot_type != "qQ")
@@ -724,3 +747,35 @@ def test_highlight_cutoff_uses_original_lp_and_point_size_only_changes_style(nat
     log = Path(result["log"]).read_text()
     assert "--manhattan-point-size=0.08" in log
     assert float(log.split("--manhattan-coding-point-size=", 1)[1].split()[0]) == pytest.approx(0.224)
+
+
+def test_combined_input_filter_counts_are_labelled_without_guessing(monkeypatch, tmp_path):
+    blocks = []
+    monkeypatch.setattr(service, "print_screen_block", blocks.append)
+    image = tmp_path / "STUDY_manhattan.png"
+    service.print_visualization_results(
+        {"plot_png": str(image)},
+        {"input": 15, "manhattan": {
+            "plotted": 5, "min_lp": 2, "min_af": 0.1, "max_lp": 10,
+            "query_excluded": 7, "zero_total": 0, "lp_excluded": 0,
+            "outside_chromosomes": 2, "above_ceiling": 1,
+        }},
+        tmp_path,
+    )
+    result = blocks[0]
+    assert re.search(r"Manhattan excluded\s+: 10\b", result)
+    assert re.search(r"Input cutoff or missing LP\s+: 7\b", result)
+    assert re.search(r"Outside selected chromosomes\s+: 2\b", result)
+    assert re.search(r"Above maximum LP\s+: 1\b", result)
+    assert "AF > 0.1 and < 0.9" in result
+    assert "Manhattan PNG" in result and image.name in result
+    separators = {line.index(" : ") for line in result.splitlines() if " : " in line}
+    assert len(separators) == 1
+
+
+
+@pytest.mark.parametrize(("seconds", "expected"), [(12.34, "12.3 s"), (60, "1 m 00 s"), (64.6, "1 m 04 s")])
+def test_pipeline_elapsed_uses_shared_stage_format(seconds, expected):
+    from postgwas.core.ui.progress import format_elapsed_time
+
+    assert format_elapsed_time(seconds) == expected

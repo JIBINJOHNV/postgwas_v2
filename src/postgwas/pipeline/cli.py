@@ -10,6 +10,7 @@ Changes:
 import argparse
 from collections.abc import Collection
 import sys
+import time
 
 from rich.console import Console
 from rich.table import Table
@@ -51,7 +52,7 @@ from postgwas.core.ui import (
     print_screen_message,
     StageProgress,
 )
-from postgwas.core.ui.progress import write_screen_log_block
+from postgwas.core.ui.progress import format_elapsed_time, write_screen_log_block
 from postgwas.core.ui.screen import (
     SUMMARY_CARD_LABEL_WIDTH,
     screen_field,
@@ -456,6 +457,7 @@ def print_full_pipeline_help(modules, parser, *, error=False):
 # =====================================================================
 
 def main():
+    started = time.monotonic()
 
     # 1. Minimal Parse
     mini = argparse.ArgumentParser(
@@ -867,6 +869,10 @@ def main():
         _print_error("❌ Critical Unexpected Error:", e)
         sys.exit(1)
 
+    print_screen_block(screen_field(
+        "info", "Total runtime", format_elapsed_time(time.monotonic() - started),
+        indent=6, label_width=SUMMARY_CARD_LABEL_WIDTH,
+    ), console=console)
     print_screen_message("success", "Pipeline complete.", console=console)
 
 if __name__ == "__main__":

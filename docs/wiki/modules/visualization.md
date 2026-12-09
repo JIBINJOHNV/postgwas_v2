@@ -241,6 +241,11 @@ the original and displayed LP and genomic coordinates.
 omitted from the rendered figure. Image destinations and compressed table
 patterns are configurable in YAML.
 
+The final screen summary shows the saved files with their full paths,
+the plotted and excluded record counts, and the applied cutoffs. Where LP and
+allele-frequency filters run together, exclusions at that query step are
+reported as one count. QQ ranks exclude missing P-values only.
+
 ### QC and logs
 
 Check resolved settings, exact command, sample/build, R/package versions,

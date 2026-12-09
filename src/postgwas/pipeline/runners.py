@@ -1518,8 +1518,10 @@ def run_heritability_runner(args, ctx):
 def run_visualization_runner(args, ctx):
     from postgwas.modules.visualization.service import run_visualization
 
-    outputs = run_visualization(args)
+    summary = {}
+    outputs = run_visualization(args, summary=summary)
     ctx["visualization"] = outputs
+    ctx["visualization_summary"] = summary
     return outputs
 
 

@@ -18,7 +18,7 @@ from postgwas.config.cli_overrides import explicit_overrides
 from postgwas.core.paths import configured_output_path, require_nonempty_file, resolve_executable
 from postgwas.core.input_validation import validate_once
 from postgwas.core.vcf import declared_vcf_tag_definitions, validate_indexed_vcf
-from postgwas.core.ui import print_screen_block, screen_field, screen_line
+from postgwas.core.ui import SUMMARY_CARD_LABEL_WIDTH, print_screen_block, screen_field, screen_line
 
 _SHARED_PLOT_OPTIONS = {
     "plot_type": "plot_type", "width": "width", "height": "height", "fontsize": "font_size",
@@ -251,7 +251,78 @@ def _validate_qq_audit(path, input_records):
     return count
 
 
-def run_visualization(args):
+def _manhattan_exclusions(path, plotted_records, input_records):
+    keys = ("query_excluded", "zero_total", "lp_excluded", "outside_chromosomes", "above_ceiling")
+    with require_nonempty_file(path, "Manhattan exclusion audit").open(newline="") as handle:
+        reader = csv.DictReader(handle)
+        if reader.fieldnames != list(keys):
+            raise ValueError("Unexpected Manhattan exclusion audit columns")
+        row = next(reader, None)
+        if row is None or next(reader, None) is not None:
+            raise ValueError("Expected one Manhattan exclusion audit record")
+        counts = {key: int(row[key]) for key in keys}
+    if min(counts.values()) < 0 or sum(counts.values()) + plotted_records != input_records:
+        raise ValueError("Manhattan plotted and excluded counts do not reconcile with the input")
+    return counts
+
+
+def print_visualization_results(outputs, summary, output_directory):
+    """Print saved results after pipeline progress and before final success."""
+    field_style = {"indent": 6, "label_width": SUMMARY_CARD_LABEL_WIDTH}
+    lines = ["", screen_line("success", "Visualization results", indent=2)]
+
+    def field(kind, label, value, *, path_value=False):
+        lines.append(screen_field(kind, label, value, path_value=path_value, **field_style))
+
+    if summary:
+        field("count", "Input VCF records", f"{summary['input']:,}")
+    if manhattan := summary.get("manhattan"):
+        input_records = summary["input"]
+        minimum_lp = manhattan["min_lp"]
+        query_excluded = manhattan["query_excluded"]
+        field("count", "Manhattan plotted", f"{manhattan['plotted']:,}")
+        field("count", "Manhattan excluded", f"{input_records - manhattan['plotted']:,}")
+        minimum_af = manhattan["min_af"]
+        ceiling = manhattan["max_lp"]
+        criteria = f"−log₁₀(P) ≥ {minimum_lp:g}"
+        if minimum_af:
+            criteria += f"; AF > {minimum_af:g} and < {1 - minimum_af:g}"
+        if ceiling is not None:
+            criteria += f"; −log₁₀(P) ≤ {ceiling:g}"
+        field("info", "Manhattan cutoffs", criteria)
+        if query_excluded:
+            label = "Input cutoff or missing LP"
+            if not minimum_af and minimum_lp > 0 and "qq" in summary:
+                missing_lp = input_records - summary["qq"]["ranked"]
+                if missing_lp <= query_excluded and not manhattan["lp_excluded"]:
+                    field("count", "Missing P-value", f"{missing_lp:,}")
+                    query_excluded -= missing_lp
+                    label = "Below minimum LP"
+            field("count", label, f"{query_excluded:,}")
+        for key, label in (
+            ("zero_total", "Zero allele counts"),
+            ("lp_excluded", "Missing LP or below cut"),
+            ("outside_chromosomes", "Outside selected chromosomes"),
+            ("above_ceiling", "Above maximum LP"),
+        ):
+            if manhattan[key]:
+                field("count", label, f"{manhattan[key]:,}")
+    if qq := summary.get("qq"):
+        field("count", "QQ ranked", f"{qq['ranked']:,}")
+        field("count", "QQ missing P-value", f"{summary['input'] - qq['ranked']:,}")
+
+    field("info", "Output directory", str(output_directory), path_value=True)
+    file_labels = {"log": "Visualization log", "plot_data_csv": "Manhattan point data", "qq_points": "QQ point data"}
+    for key, path in outputs.items():
+        label = file_labels.get(key)
+        if label is None:
+            plot = "QQ" if key.startswith("qq_") else "Manhattan"
+            label = f"{plot} {Path(path).suffix[1:].upper()}"
+        field("info", label, path, path_value=True)
+    print_screen_block("\n".join(lines))
+
+
+def run_visualization(args, *, summary=None):
     """Render checked plots and publish compressed point data when requested."""
     configuration, indexed, rscript, runtime, observed_terms = resolve_plot_inputs(args)
     module = configuration.modules.visualization
@@ -338,14 +409,9 @@ def run_visualization(args):
     options.update({key.replace("_", "-"): getattr(module, value) for key, value in _PLOT_OPTIONS.items() if key not in {"allelic_shift", "point_size"}})
     for path in destinations:
         path.parent.mkdir(parents=True, exist_ok=True)
-    output = images[("qq" if module.plot_type == "qq" else "manhattan", file_format)]
     title = {"both": "Manhattan and QQ plots", "manhattan": "Manhattan plot", "qq": "QQ plot"}[module.plot_type]
-    print_screen_block("\n".join((
-        screen_line("analysis", f"Generating {title}"),
-        screen_field("info", "Plot", output, path_value=True),
-        screen_field("genetic", "Genome build", indexed.genome_build),
-        screen_field("info", "Sample", indexed.sample),
-    )))
+    print_screen_block(screen_line("analysis", f"Generating {title}", indent=6))
+    metrics = {"input": indexed.variant_count}
     with ExitStack() as stack:
         log = stack.enter_context(paths["log"].open("w", encoding="utf-8"))
         image_options = {
@@ -359,12 +425,18 @@ def run_visualization(args):
             for parent in dict.fromkeys(path.parent for path in artifacts.values())
         }
         staged = {key: staging[path.parent] / path.name for key, path in artifacts.items()}
-        if not module.save_plot_data:
-            temporary_points = Path(stack.enter_context(TemporaryDirectory(dir=Path(args.output_directory).expanduser())))
-            staged.update({
-                key.replace("_", "-"): temporary_points / f"{key}.csv.gz"
-                for key in point_patterns
-            })
+        if not module.save_plot_data or "plot_data_csv" in point_patterns:
+            temporary_audits = Path(stack.enter_context(
+                TemporaryDirectory(dir=Path(args.output_directory).expanduser())
+            ))
+            if not module.save_plot_data:
+                staged.update({
+                    key.replace("_", "-"): temporary_audits / f"{key}.csv.gz"
+                    for key in point_patterns
+                })
+            if "plot-data-csv" in staged:
+                counts_path = temporary_audits / "manhattan-counts.csv"
+                options["manhattan-counts"] = counts_path
         options.update(staged)
         command = [rscript, str(require_nonempty_file(script, "visualization R adapter"))]
         command.extend("--%s=%s" % (key, value) for key, value in options.items() if value is not None)
@@ -384,22 +456,27 @@ def run_visualization(args):
             subprocess.run(command, stdout=log, stderr=log, text=True, check=True)
             for key, option in image_options.items():
                 _validate_plot_image(staged[option], key[1])
-            fields = []
             if "plot-data-csv" in staged:
                 rows = _validate_manhattan_audit(staged["plot-data-csv"], indexed.variant_count)
+                exclusions = _manhattan_exclusions(counts_path, rows, indexed.variant_count)
+                metrics["manhattan"] = {
+                    **exclusions, "plotted": rows, "min_lp": module.minimum_neglog10_p,
+                    "min_af": module.minimum_af, "max_lp": module.maximum_height,
+                }
+                log.write("MANHATTAN EXCLUSIONS: " + json.dumps(exclusions, sort_keys=True) + "\n")
                 log.write("VALIDATED: %s plotted records; %s excluded by configured filters or missing LP.\n" % (
                     rows, indexed.variant_count - rows,
                 ))
-                fields.append(screen_field("count", "Manhattan records", f"{rows:,}"))
             if "qq-points" in staged:
                 rows = _validate_qq_audit(staged["qq-points"], indexed.variant_count)
-                fields.append(screen_field("count", "QQ ranked records", f"{rows:,}"))
+                metrics["qq"] = {"ranked": rows}
             for key, destination in artifacts.items():
                 staged[key].replace(destination)
         except Exception as exc:
             log.write("FAILED: %s\n" % exc)
             raise RuntimeError(f"{title} failed; see {paths['log']}: {exc}") from exc
-    print_screen_block("\n".join((screen_line("success", f"Validated {title}"), *fields)))
+    if summary is not None:
+        summary.update(metrics)
     return {
         ("qq_plot" if plot_type == "qq" else "plot") + (f"_{kind}" if kind != file_format else ""): str(path)
         for (plot_type, kind), path in images.items()

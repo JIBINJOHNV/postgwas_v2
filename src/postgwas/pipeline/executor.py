@@ -376,5 +376,9 @@ def execute_pipeline(
         if hasattr(args, "_pipeline_stage_completion"):
             delattr(args, "_pipeline_stage_completion")
 
+    if outputs := context.get("visualization"):
+        from postgwas.modules.visualization.service import print_visualization_results
+
+        print_visualization_results(outputs, context.get("visualization_summary", {}), output_root)
     print_screen_block("\n" + screen_line("success", "All tasks completed successfully.") + "\n", console=console)
     return context

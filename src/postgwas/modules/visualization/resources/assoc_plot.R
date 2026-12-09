@@ -55,6 +55,7 @@ parser <- add_option(parser, c('--fontsize'), type = 'integer', help = 'font siz
 
 parser <- add_option(parser, c('--bcftools'), type = 'character')
 parser <- add_option(parser, c('--plot-data-csv'), type = 'character')
+parser <- add_option(parser, c('--manhattan-counts'), type = 'character')
 parser <- add_option(parser, c('--plot-type'), type = 'character')
 parser <- add_option(parser, c('--qq-points'), type = 'character')
 parser <- add_option(parser, c('--qq-height'), type = 'double')
@@ -218,7 +219,7 @@ render_qq <- function() {
 
 if (args$plot_type != 'manhattan') render_qq()
 if (args$plot_type == 'qq') quit(status = 0)
-if (is.null(args$plot_data_csv)) stop('Missing Manhattan point audit destinations')
+if (is.null(args$plot_data_csv) || is.null(args$manhattan_counts)) stop('Missing Manhattan audit destinations')
 
 if (args$genome == 'GRCh37') {
   # Assembly invariants: https://hgdownload.soe.ucsc.edu/goldenPath/hg19/bigZips/hg19.chrom.sizes
@@ -276,12 +277,14 @@ if ( !is.null(args$vcf) ) {
 df <- read_plot_query(cmd, names, header = is.null(args$vcf))
 
 input_rows <- nrow(df)
+zero_total <- 0L
 if (!is.null(args$vcf) && any(grepl(',', df$alt, fixed = TRUE))) stop('Manhattan plots require biallelic associations; split multiallelic records before plotting')
 if (args$as) {
   counts <- c(df$as0, df$as1)
   if (any(!is.finite(counts) | counts < 0 | counts != floor(counts))) stop('Allelic-shift counts must be finite nonnegative integers')
   positive_totals <- (df$as0 + df$as1) > 0
-  write(paste('Zero-total allelic-shift records:', sum(!positive_totals)), stderr())
+  zero_total <- sum(!positive_totals)
+  write(paste('Zero-total allelic-shift records:', zero_total), stderr())
   df <- df[positive_totals, ]
   # A symmetric exact two-sided binomial probability cannot exceed one.
   df$lp = -pmin(0, log(2) + pbinom(pmin(df$as0, df$as1), df$as0 + df$as1, .5, log.p = TRUE)) / log(10)
@@ -294,6 +297,7 @@ if (nrow(df) == 0) {
   stop('Nothing to be plotted after the configured filters')
 }
 
+lp_excluded <- input_rows - zero_total - nrow(df)
 write(paste('Query rows:', input_rows, '; retained:', nrow(df), '; missing/filtered LP:', input_rows - nrow(df)), stderr())
 if (any(!is.finite(df$lp) | df$lp < 0)) stop('Association LP values must be finite and nonnegative')
 df$source_chrom <- as.character(df$chrom)
@@ -310,11 +314,14 @@ if (any(!is.finite(df$pos) | df$pos < 1 | df$pos != floor(df$pos) | df$pos > chr
 if (args$nauto > length(chrlen) - 1L) stop('--nauto exceeds the assembly autosome count')
 chrlen <- chrlen[c(seq_len(args$nauto), length(chrlen))]
 selected <- df$chrom %in% names(chrlen)
-write(paste('Records outside selected chromosomes:', sum(!selected)), stderr())
+outside_chromosomes <- sum(!selected)
+write(paste('Records outside selected chromosomes:', outside_chromosomes), stderr())
 df <- df[selected, ]
+above_ceiling <- 0L
 if (!is.null(args$max_height)) {
   selected <- df$lp <= args$max_height
-  write(paste('Points above configured plot ceiling:', sum(!selected)), stderr())
+  above_ceiling <- sum(!selected)
+  write(paste('Points above configured plot ceiling:', above_ceiling), stderr())
   df <- df[selected, ]
 }
 if (nrow(df) == 0) stop('Nothing to be plotted within the selected chromosomes and plot ceiling')
@@ -530,5 +537,8 @@ if (!is.null(args$max_height) && xlim) {
 }
 
 render_plot(p, manhattan_paths, args$height)
-# Preserve the exact plotted values and untransformed LP in both table formats.
+fwrite(data.table(query_excluded = args$input_records - input_rows, zero_total = zero_total,
+                  lp_excluded = lp_excluded, outside_chromosomes = outside_chromosomes,
+                  above_ceiling = above_ceiling), args$manhattan_counts)
+# Preserve the exact plotted values and untransformed LP in the point audit.
 fwrite(df, args$plot_data_csv, sep = ',', na = 'NA', compress = 'gzip')

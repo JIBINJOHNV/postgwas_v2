@@ -38,6 +38,13 @@ _ACTIVE_PROGRESS: ContextVar[tuple["StageProgress", ...]] = ContextVar(
 )
 
 
+def format_elapsed_time(seconds: float) -> str:
+    """Format elapsed seconds consistently for stage and pipeline summaries."""
+    if seconds < 60:
+        return "%.1f s" % seconds
+    return "%d m %02d s" % (int(seconds // 60), int(seconds % 60))
+
+
 class _NeutralProgressColumn(ProgressColumn):
     """Retain Rich's count/time algorithms without its independent palette."""
 
@@ -301,12 +308,6 @@ class StageProgress:
     def _description(status: str, number: int, total: int, title: str) -> str:
         return "%s %d/%d · %s" % (status, number, total, title)
 
-    @staticmethod
-    def _duration(seconds: float) -> str:
-        if seconds < 60:
-            return "%.1f s" % seconds
-        return "%d m %02d s" % (int(seconds // 60), int(seconds % 60))
-
     def start_step(self, number: int, total: int, title: str) -> None:
         if not self.enabled:
             return
@@ -386,7 +387,7 @@ class StageProgress:
             self._progress.refresh()
         self._pause()
         self._emit(screen_line("success", "Completed %d/%d · %s · %s", indent=6)
-            % (number, total, title, self._duration(elapsed)), soft_wrap=True)
+            % (number, total, title, format_elapsed_time(elapsed)), soft_wrap=True)
         if outcome_fields:
             self._emit(screen_line("count", "Outcome", indent=10))
             value_fields = [field for field in outcome_fields if len(field) == 3]
@@ -458,7 +459,7 @@ class StageProgress:
             self._progress.refresh()
         self._pause()
         self._emit(screen_line("error", "Failed %d/%d · %s · %s", indent=6)
-            % (number, total, title, self._duration(elapsed)), soft_wrap=True)
+            % (number, total, title, format_elapsed_time(elapsed)), soft_wrap=True)
         # A failed child stage propagates to its enclosing operation. Keep the
         # parent live region paused so the actionable error can be printed
         # without an obsolete outer bar redrawing over it.
@@ -689,7 +690,7 @@ class MeasuredProgress(StageProgress):
         self._last_summary_percentage = percentage
         elapsed = time.monotonic() - (self._step_started or time.monotonic())
         milestone = screen_line("analysis", "Progress %s/%s · %s · %d%% · %s", indent=6) % (
-            f"{displayed:,}", f"{total:,}", self._title, percentage, self._duration(elapsed),
+            f"{displayed:,}", f"{total:,}", self._title, percentage, format_elapsed_time(elapsed),
         )
         if self._live_milestones:
             self._emit(milestone)
@@ -754,7 +755,7 @@ class MeasuredProgress(StageProgress):
             self._progress.refresh()
         self._pause()
         self._emit(screen_line("success", "Completed %s/%s · %s · %s", indent=6)
-            % (f"{completed:,}", f"{total:,}", self._title, self._duration(elapsed)))
+            % (f"{completed:,}", f"{total:,}", self._title, format_elapsed_time(elapsed)))
         self.close()
 
     def fail(self, *, title: str | None = None) -> None:
@@ -783,7 +784,7 @@ class MeasuredProgress(StageProgress):
         self._emit(screen_line("error", "Failed %s · %s", indent=6)
             % (
                 self._count_description("", displayed, total, self._title).strip(),
-                self._duration(elapsed),
+                format_elapsed_time(elapsed),
             ))
         self.close(resume_parent=False)
 
@@ -872,12 +873,12 @@ def elapsed_progress(start: str, completed: str, *, console: Console | None = No
         yield
     except BaseException:
         progress._pause()
-        duration = progress._duration(time.monotonic() - started)
+        duration = format_elapsed_time(time.monotonic() - started)
         progress._emit(screen_line("error", f"{start} failed or interrupted · {duration} elapsed", indent=6))
         raise
     else:
         progress._pause()
-        duration = progress._duration(time.monotonic() - started)
+        duration = format_elapsed_time(time.monotonic() - started)
         progress._emit(screen_line("success", f"{completed} · {duration} total", indent=6))
     finally:
         progress.close()
