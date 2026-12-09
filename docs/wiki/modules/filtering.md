@@ -1,4 +1,6 @@
-# GWAS-VCF filtering
+# Run GWAS-VCF filtering
+
+<a id="gwas-vcf-filtering"></a>
 
 Use filtering to create an indexed GWAS-VCF containing variants that pass your
 rules. The pipeline uses that new VCF for later analyses. To see how many
@@ -8,19 +10,21 @@ variants would pass without creating a filtered VCF, use
 ## On this page
 
 - [Input requirements](#input-requirements)
-- [Pipeline mode](#pipeline-mode)
-- [Read the counts](#read-the-counts)
-- [Filtering options](#filtering-options)
-- [Pipeline options](#pipeline-options)
 - [Command examples](#command-examples)
+  - [Run filtering using the defaults](#run-filtering-using-the-defaults)
   - [Save and reuse a policy](#save-and-reuse-a-policy)
   - [Explicit filtering policy](#explicit-filtering-policy)
   - [Keep an audit copy of all variants](#keep-an-audit-copy-of-all-variants)
+- [CLI options](#cli-options)
+  - [Filtering options](#filtering-options)
+  - [Pipeline options](#pipeline-options)
 - [Outputs](#outputs)
   - [Scientific reports](#scientific-reports)
   - [Run records](#run-records)
-- [If the step fails](#if-the-step-fails)
-- [How filtering applies the rules](#how-filtering-applies-the-rules)
+  - [Read the counts](#read-the-counts)
+- [Next steps](#next-steps)
+  - [If the step fails](#if-the-step-fails)
+  - [How filtering applies the rules](#how-filtering-applies-the-rules)
 
 ## Input requirements
 
@@ -35,7 +39,11 @@ For the packaged frequency comparison, the VCF must contain `INFO/EUR`. Set
 tag. The step uses the configured `bcftools`, `tabix`, and `bash`
 executables. [bcftools filtering documentation](https://samtools.github.io/bcftools/bcftools.html)
 
-## Pipeline mode
+## Command examples
+
+<a id="pipeline-mode"></a>
+
+### Run filtering using the defaults
 
 Replace the input path and dataset ID in this command.
 
@@ -55,86 +63,6 @@ least 1%, an imputation quality score of at least 0.70, and a study–reference
 allele-frequency difference of no more than 20 percentage points. The SNP-only
 rule is active. P-value bounds, upper MAF and INFO bounds, the palindromic rule,
 and MHC exclusion are off by default.
-
-## Read the counts
-
-The main rule table shows **Reason**, **Variant count**, and **Action**.
-The count is the number of input variants that matched the reason. An
-`EXCLUDE` action removes those variants. A `KEEP` action lets them pass this
-check. They can still fail another rule.
-
-Expand **Removal accounting and FILTER IDs** for the first-failure audit.
-For example, if 20 variants fail MAF and 10 fail imputation quality, with five
-failing both, the result is 25 distinct removals. If MAF comes first, the
-audit assigns 20 removals to MAF and five to imputation quality.
-
-In the CSV and TSV, use `record_type=rule` for counts by reason and
-`record_type=primary_removal` for the first-failure counts. Both use the
-`variant_count` column. Sum only the primary-removal rows to reconcile
-the number of variants removed from the filtered VCF.
-
-## Filtering options
-
-| Option | What it changes and what filtering does | Packaged default |
-|---|---|---|
-| `--minimum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or above this minimum. Enter `−log10(P)`. A value of `7.30103` corresponds to approximately `P ≤ 5×10⁻⁸`. | Off |
-| `--maximum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or below this maximum. For example, `10` keeps `P ≥ 1e-10`. | Off |
-| `--missing-pvalue-action ACTION` | With a P-value bound active, use `remove` to fail variants with a missing P value or `keep` to let them pass. | `remove` |
-| `--minimum-maf VALUE` | Variants pass when study minor allele frequency (`MAF = min(AF, 1 − AF)`) is at or above this minimum. | 0.01 |
-| `--maximum-maf VALUE` | Variants pass when study MAF is at or below this maximum. For example, `0.2` accepts study ALT frequencies of `AF ≤ 0.2` or `AF ≥ 0.8`. | Off |
-| `--reference-af-column TAG` | Chooses the VCF INFO tag that supplies the reference allele frequency for study/reference concordance. | `EUR` |
-| `--maximum-af-difference VALUE` | Variants pass when the absolute study–reference allele-frequency difference is at or below this maximum. | 0.20, or 20 percentage points |
-| `--missing-study-af-action ACTION` | When study AF is missing for an enabled MAF or AF-difference filter, `remove` excludes the variant and `keep` lets it through that filter. | `remove` |
-| `--missing-reference-af-action ACTION` | When reference AF is missing for the enabled AF-difference filter, `remove` excludes the variant and `keep` lets it through that filter. | `remove` |
-| `--minimum-info VALUE` | Variants pass when imputation quality is at or above this minimum. | 0.70 |
-| `--maximum-info VALUE` | Variants pass when imputation quality is at or below this maximum. Accepts 0 through 2, inclusive. Use the score provenance to choose a cutoff. | Off |
-| `--missing-info-action ACTION` | Use `remove` to fail variants with a missing imputation quality score, or `keep` to let them pass. | `remove` |
-| `--include-indels` | Lets indels and other non-SNP records pass if they meet the other active rules. Off by default, so only SNPs pass. | Off |
-| `--remove-palindromic` | Fails A/T and C/G SNPs whose study allele frequency falls within the bounds below. | Off |
-| `--palindromic-af-lower VALUE` | Inclusive lower frequency bound used when the palindromic rule is active. | 0.40 |
-| `--palindromic-af-upper VALUE` | Inclusive upper frequency bound used when the palindromic rule is active. | 0.60 |
-| `--remove-mhc` | Fails variants inside the build-specific MHC interval. Both endpoints are included. | Off |
-| `--mhc-chrom CHROM` | Overrides the chromosome used by `--remove-mhc` for the build inferred from the input VCF. Requires `--remove-mhc` (or its YAML setting) to be active. | Build-specific `mhc_regions` entry |
-| `--mhc-start POSITION` | Overrides the one-based inclusive MHC start for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
-| `--mhc-end POSITION` | Overrides the one-based inclusive MHC end for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
-| `--write-soft-filter-vcf` | Also writes an indexed audit VCF that retains every input record, with FILTER IDs for each active rule it fails. The hard-filtered VCF remains the pipeline output used downstream. | Off |
-
-Existing configurations that used `missing_af_action` can preserve their
-behavior by setting both `missing_study_af_action` and
-`missing_reference_af_action` to the previous value.
-
-Compare frequencies for the same allele and use a reference population
-appropriate for the study. Read the VCF's imputation-score provenance before
-setting `--maximum-info`. Both filtering and QC summary leave it unset by
-default.
-
-## Pipeline options
-
-| Option | When to use it |
-|---|---|
-| `--modules sumstat_filter` | Select filtering. Combine with other names, for example `--modules sumstat_filter qc_summary`, to run them in the same pipeline. |
-| `--vcf PATH` | Give the path to the harmonised, indexed input VCF. |
-| `--dataset-id NAME` | Set the dataset name used in reports and filenames. |
-| `--output-directory PATH` | Choose where the pipeline saves its numbered step directories. |
-| `--run-config PATH` | Load a pipeline YAML. Explicit CLI values override the same YAML settings. |
-| `--resume` | Reuse validated results when possible. This is the default. |
-| `--overwrite` | Start fresh and replace previous run outputs. Use this in place of `--resume`. |
-| `--hide-screen` | Hide terminal output while keeping the screen log. |
-| `--threads N` | Set the total CPU-thread budget. |
-| `--memory-gb GB` | Set the pipeline memory budget in gigabytes. |
-| `--seed N` | Set the seed for pipeline steps that use randomness. Filtering's rule evaluation is deterministic. |
-| `--help`, `-h` | Show the options for the selected pipeline steps and exit. |
-| `--apply-filter` | Add filtering before another selected analysis. Use `--modules sumstat_filter` for a filtering-only run. |
-| `--apply-imputation` | Add [summary-statistics imputation](imputation.md) to the plan. |
-| `--apply-visualization` | Add a [Manhattan plot](visualization.md) to the plan. |
-
-Additional analysis steps can have their own input or resource requirements. Inspect the help for the combined plan before you run it. If
-the plan includes both filtering and QC summary, a shared CLI policy flag
-applies to both. Use separate YAML module settings when they need different
-values. To request filtering before another analysis, see the
-[pipeline workflow](../core/pipeline-workflow.md).
-
-## Command examples
 
 ### Save and reuse a policy
 
@@ -222,6 +150,72 @@ postgwas pipeline \
   --write-soft-filter-vcf
 ```
 
+## CLI options
+
+Run `postgwas pipeline --modules sumstat_filter --help` to see the options
+in your installed version.
+
+### Filtering options
+
+| Option | What it changes and what filtering does | Packaged default |
+|---|---|---|
+| `--minimum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or above this minimum. Enter `−log10(P)`. A value of `7.30103` corresponds to approximately `P ≤ 5×10⁻⁸`. | Off |
+| `--maximum-neglog10-p VALUE` | Variants pass when `FORMAT/LP` is at or below this maximum. For example, `10` keeps `P ≥ 1e-10`. | Off |
+| `--missing-pvalue-action ACTION` | With a P-value bound active, use `remove` to fail variants with a missing P value or `keep` to let them pass. | `remove` |
+| `--minimum-maf VALUE` | Variants pass when study minor allele frequency (`MAF = min(AF, 1 − AF)`) is at or above this minimum. | 0.01 |
+| `--maximum-maf VALUE` | Variants pass when study MAF is at or below this maximum. For example, `0.2` accepts study ALT frequencies of `AF ≤ 0.2` or `AF ≥ 0.8`. | Off |
+| `--reference-af-column TAG` | Chooses the VCF INFO tag that supplies the reference allele frequency for study/reference concordance. | `EUR` |
+| `--maximum-af-difference VALUE` | Variants pass when the absolute study–reference allele-frequency difference is at or below this maximum. | 0.20, or 20 percentage points |
+| `--missing-study-af-action ACTION` | When study AF is missing for an enabled MAF or AF-difference filter, `remove` excludes the variant and `keep` lets it through that filter. | `remove` |
+| `--missing-reference-af-action ACTION` | When reference AF is missing for the enabled AF-difference filter, `remove` excludes the variant and `keep` lets it through that filter. | `remove` |
+| `--minimum-info VALUE` | Variants pass when imputation quality is at or above this minimum. | 0.70 |
+| `--maximum-info VALUE` | Variants pass when imputation quality is at or below this maximum. Accepts 0 through 2, inclusive. Use the score provenance to choose a cutoff. | Off |
+| `--missing-info-action ACTION` | Use `remove` to fail variants with a missing imputation quality score, or `keep` to let them pass. | `remove` |
+| `--include-indels` | Lets indels and other non-SNP records pass if they meet the other active rules. Off by default, so only SNPs pass. | Off |
+| `--remove-palindromic` | Fails A/T and C/G SNPs whose study allele frequency falls within the bounds below. | Off |
+| `--palindromic-af-lower VALUE` | Inclusive lower frequency bound used when the palindromic rule is active. | 0.40 |
+| `--palindromic-af-upper VALUE` | Inclusive upper frequency bound used when the palindromic rule is active. | 0.60 |
+| `--remove-mhc` | Fails variants inside the build-specific MHC interval. Both endpoints are included. | Off |
+| `--mhc-chrom CHROM` | Overrides the chromosome used by `--remove-mhc` for the build inferred from the input VCF. Requires `--remove-mhc` (or its YAML setting) to be active. | Build-specific `mhc_regions` entry |
+| `--mhc-start POSITION` | Overrides the one-based inclusive MHC start for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
+| `--mhc-end POSITION` | Overrides the one-based inclusive MHC end for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
+| `--write-soft-filter-vcf` | Also writes an indexed audit VCF that retains every input record, with FILTER IDs for each active rule it fails. The hard-filtered VCF remains the pipeline output used downstream. | Off |
+
+Existing configurations that used `missing_af_action` can preserve their
+behavior by setting both `missing_study_af_action` and
+`missing_reference_af_action` to the previous value.
+
+Compare frequencies for the same allele and use a reference population
+appropriate for the study. Read the VCF's imputation-score provenance before
+setting `--maximum-info`. Both filtering and QC summary leave it unset by
+default.
+
+### Pipeline options
+
+| Option | When to use it |
+|---|---|
+| `--modules sumstat_filter` | Select filtering. Combine with other names, for example `--modules sumstat_filter qc_summary`, to run them in the same pipeline. |
+| `--vcf PATH` | Give the path to the harmonised, indexed input VCF. |
+| `--dataset-id NAME` | Set the dataset name used in reports and filenames. |
+| `--output-directory PATH` | Choose where the pipeline saves its numbered step directories. |
+| `--run-config PATH` | Load a pipeline YAML. Explicit CLI values override the same YAML settings. |
+| `--resume` | Reuse validated results when possible. This is the default. |
+| `--overwrite` | Start fresh and replace previous run outputs. Use this in place of `--resume`. |
+| `--hide-screen` | Hide terminal output while keeping the screen log. |
+| `--threads N` | Set the total CPU-thread budget. |
+| `--memory-gb GB` | Set the pipeline memory budget in gigabytes. |
+| `--seed N` | Set the seed for pipeline steps that use randomness. Filtering's rule evaluation is deterministic. |
+| `--help`, `-h` | Show the options for the selected pipeline steps and exit. |
+| `--apply-filter` | Add filtering before another selected analysis. Use `--modules sumstat_filter` for a filtering-only run. |
+| `--apply-imputation` | Add [summary-statistics imputation](imputation.md) to the plan. |
+| `--apply-visualization` | Add a [Manhattan plot](visualization.md) to the plan. |
+
+Additional analysis steps can have their own input or resource requirements. Inspect the help for the combined plan before you run it. If
+the plan includes both filtering and QC summary, a shared CLI policy flag
+applies to both. Use separate YAML module settings when they need different
+values. To request filtering before another analysis, see the
+[pipeline workflow](../core/pipeline-workflow.md).
+
 ## Outputs
 
 In the file-validation report, **Chromosomes with variants** lists
@@ -258,7 +252,26 @@ for example `results/run_metadata/`, outside the numbered step directory:
 its screen transcript, input-validation audit, and a per-step checkpoint
 record used to decide whether `--resume` can reuse this step's results.
 
-## If the step fails
+### Read the counts
+
+The main rule table shows **Reason**, **Variant count**, and **Action**.
+The count is the number of input variants that matched the reason. An
+`EXCLUDE` action removes those variants. A `KEEP` action lets them pass this
+check. They can still fail another rule.
+
+Expand **Removal accounting and FILTER IDs** for the first-failure audit.
+For example, if 20 variants fail MAF and 10 fail imputation quality, with five
+failing both, the result is 25 distinct removals. If MAF comes first, the
+audit assigns 20 removals to MAF and five to imputation quality.
+
+In the CSV and TSV, use `record_type=rule` for counts by reason and
+`record_type=primary_removal` for the first-failure counts. Both use the
+`variant_count` column. Sum only the primary-removal rows to reconcile
+the number of variants removed from the filtered VCF.
+
+## Next steps
+
+### If the step fails
 
 | What you see | What to check |
 |---|---|
@@ -269,7 +282,7 @@ record used to decide whether `--resume` can reuse this step's results.
 | Filter-reason reconciliation fails | The observed variant counts disagree with the rule audit or with the expected audit VCF count. The log records the discrepancy and the step stops before publishing results. |
 | Resume refuses a result | Check the checkpoint event log for an output that changed after validation. Review it before using `--overwrite`. |
 
-## How filtering applies the rules
+### How filtering applies the rules
 
 Filtering builds the passing VCF from the active rules. A separate pass
 counts failures by rule. When you request the soft-filtered VCF, that pass

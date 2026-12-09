@@ -1,23 +1,41 @@
-# MiXeR
+# Run MiXeR
 
-## Purpose
+<a id="mixer"></a>
+
+<a id="purpose"></a>
 
 MiXeR models single-trait polygenic architecture; GSA-MiXeR tests gene-set
 enrichment. The public interface exposes univariate, GSA, or both—not
 cross-trait analysis.
 
-## What the analysis does
-
-PostGWAS validates formatter input and complete chromosome reference patterns,
-selects native or Docker execution, and runs the official replicated
-`fit1`/full-data `test1`/combine procedure for univariate analysis. For GSA it
-splits statistics and fits baseline/full `plsa` models. It validates official
-results, writes summary YAML/TSV, and generates diagnostics if enabled.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use univariate MiXeR for polygenicity/discoverability and GSA-MiXeR for
 model-based gene-set enrichment with build- and ancestry-matched references.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Direct mode](#direct-mode)
+    - [Univariate architecture](#univariate-architecture)
+    - [GSA gene-set analysis](#gsa-gene-set-analysis)
+    - [Architecture and GSA together](#architecture-and-gsa-together)
+  - [Pipeline mode](#pipeline-mode)
+    - [Univariate architecture](#univariate-architecture-1)
+    - [GSA gene-set analysis](#gsa-gene-set-analysis-1)
+    - [GSA with precomputed load-library files](#gsa-with-precomputed-load-library-files)
+    - [Architecture and GSA together](#architecture-and-gsa-together-1)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -49,13 +67,15 @@ reference data use GRCh37 coordinates.
 | `gsa` | BIM and SNP-annotation patterns; baseline, model and test GO tables; LD pattern or a compatible GSA load-library pattern |
 | `all` | Both sets above; LD remains required for univariate fitting even when GSA uses load-library files |
 
-## Direct mode
+## Command examples
+
+### Direct mode
 
 ```text
 postgwas mixer --mixer-input-file PATH [--analysis {univariate,gsa,all}] [options]
 ```
 
-### Univariate architecture
+#### Univariate architecture
 
 ```console
 postgwas mixer \
@@ -70,7 +90,7 @@ postgwas mixer \
   --output-directory results
 ```
 
-### GSA gene-set analysis
+#### GSA gene-set analysis
 
 ```console
 postgwas mixer \
@@ -87,7 +107,7 @@ postgwas mixer \
   --output-directory results/gsa
 ```
 
-### Architecture and GSA together
+#### Architecture and GSA together
 
 ```console
 postgwas mixer \
@@ -112,12 +132,12 @@ For GSA-only execution with precomputed load-library files, replace the
 `--gsa-loadlib-file-pattern 'reference/loadlib.@.bin'`. Keep BIM, SNP annotation
 and all three GO tables. Do not remove the LD pattern from `--analysis all`.
 
-## Pipeline mode
+### Pipeline mode
 
 The planner inserts formatter and selects its MiXeR export. Do not pass
 `--mixer-input-file` in these VCF-based commands.
 
-### Univariate architecture
+#### Univariate architecture
 
 ```console
 postgwas pipeline \
@@ -133,7 +153,7 @@ postgwas pipeline \
   --output-directory results/mixer_pipeline
 ```
 
-### GSA gene-set analysis
+#### GSA gene-set analysis
 
 ```console
 postgwas pipeline \
@@ -151,7 +171,7 @@ postgwas pipeline \
   --output-directory results/gsa_pipeline
 ```
 
-### GSA with precomputed load-library files
+#### GSA with precomputed load-library files
 
 ```console
 postgwas pipeline \
@@ -169,7 +189,7 @@ postgwas pipeline \
   --output-directory results/gsa_loadlib_pipeline
 ```
 
-### Architecture and GSA together
+#### Architecture and GSA together
 
 ```console
 postgwas pipeline \
@@ -189,7 +209,13 @@ postgwas pipeline \
   --output-directory results/mixer_and_gsa_pipeline
 ```
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules mixer --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 ```console
 postgwas config export --module mixer --style full --output mixer.yaml
@@ -212,24 +238,6 @@ patterns, and ensure container execution can access every input/reference path.
 See the generated [Configuration Defaults](../reference/configuration-defaults.md)
 for the current analysis mode, backend, genome build, chromosome selection,
 resume controls, consistency checks, and GSA settings.
-
-## Processing steps
-
-Validate input schema/chromosomes and `@` patterns; validate every configured
-fit SNP list; resolve backend; run selected official stages; validate output
-identity, convergence, finite estimates, seed and log evidence; combine
-replicates; generate diagnostics; write compact summaries.
-
-The outer pipeline counter reports completed pipeline modules. MiXeR also shows
-its own validation, replicated `fit1`, full-data `test1`, combine, and reporting
-stages. During `fit1` and `test1`, chromosome LD loading uses the exact
-configured chromosome count. The
-optimizer shows observed completed cost-function evaluations as `count/?`, not
-a percentage, because the upstream convergence-dependent optimizers do not
-provide a trustworthy total in advance. The active phase includes the complete
-fit sequence announced by MiXeR, such as
-`diffevo-fast (1/2: diffevo-fast → neldermead)`. A command reaches 100% only
-after its exit status and outputs validate successfully.
 
 ## Outputs
 
@@ -266,7 +274,7 @@ table is preserved in `go_test_enrich.csv`; the compact
 `loglike_aic`—this is model-support screening, not an FDR or p-value
 significance table.
 
-## QC and logs
+### QC and logs
 
 Review variants by chromosome, missing/unexpected chromosomes, optimization
 convergence, mixture-versus-infinitesimal AIC/BIC, finite QQ, uncertainty,
@@ -281,12 +289,14 @@ omitted counter as zero only when both the native input-line total and
 well-defined-variant summary are present in the log—an absent log does not
 establish zero exclusions.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 Polygenicity/discoverability are model estimates conditional on LD and QC. GSA
 enrichment requires uncertainty and multiple-gene-set interpretation.
 
-## Common problems
+### Common problems
 
 Incomplete patterns, missing replicate SNP lists, applying a reference bundle
 from the wrong ancestry/build, missing chromosome, seed mismatch,
@@ -297,11 +307,37 @@ threads can require more than a day. Nonstandard replicate counts are rejected
 unless explicitly enabled for an exploratory, non-inferential workflow test;
 the resulting log and summary retain that exploratory designation.
 
-## Limitations
+### Limitations
 
 Multi-trait MiXeR is not available through this command.
 
-## Scientific references
+### What the analysis does
+
+PostGWAS validates formatter input and complete chromosome reference patterns,
+selects native or Docker execution, and runs the official replicated
+`fit1`/full-data `test1`/combine procedure for univariate analysis. For GSA it
+splits statistics and fits baseline/full `plsa` models. It validates official
+results, writes summary YAML/TSV, and generates diagnostics if enabled.
+
+### Processing steps
+
+Validate input schema/chromosomes and `@` patterns; validate every configured
+fit SNP list; resolve backend; run selected official stages; validate output
+identity, convergence, finite estimates, seed and log evidence; combine
+replicates; generate diagnostics; write compact summaries.
+
+The outer pipeline counter reports completed pipeline modules. MiXeR also shows
+its own validation, replicated `fit1`, full-data `test1`, combine, and reporting
+stages. During `fit1` and `test1`, chromosome LD loading uses the exact
+configured chromosome count. The
+optimizer shows observed completed cost-function evaluations as `count/?`, not
+a percentage, because the upstream convergence-dependent optimizers do not
+provide a trustworthy total in advance. The active phase includes the complete
+fit sequence announced by MiXeR, such as
+`diffevo-fast (1/2: diffevo-fast → neldermead)`. A command reaches 100% only
+after its exit status and outputs validate successfully.
+
+### Scientific references
 
 - [Frei et al. 2019, MiXeR](https://doi.org/10.1038/s41467-019-10310-0)
 - [Holland et al. 2020, univariate MiXeR](https://doi.org/10.1371/journal.pgen.1008612)

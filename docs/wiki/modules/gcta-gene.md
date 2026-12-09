@@ -1,21 +1,44 @@
-# GCTA Gene Analysis
+# Run GCTA Gene Analysis
 
-## Purpose
+<a id="gcta-gene-analysis"></a>
+
+<a id="purpose"></a>
 
 GCTA gene analysis runs fastBAT for genes, fixed segments, or custom SNP sets,
 or gene-based mBAT-combo using matched GWAS and PLINK LD-reference data.
 
-## What the analysis does
-
-PostGWAS validates method-specific formatter input, reference BED/BIM/FAM,
-build/population declarations and annotations; optionally converts GMT pathways
-to reference-specific SNP sets; runs the selected GCTA command in an isolated
-staging area; validates its schema; and writes a normalized TSV.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use it for gene/region/set association with GCTA after creating the shared
 GCTA `.ma` formatter file.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [Gene-based fastBAT](#gene-based-fastbat)
+    - [Pathway fastBAT from a GMT](#pathway-fastbat-from-a-gmt)
+    - [Fixed-segment fastBAT](#fixed-segment-fastbat)
+    - [Prepared SNP-set fastBAT](#prepared-snp-set-fastbat)
+    - [Gene-based mBAT-combo](#gene-based-mbat-combo)
+  - [Pipeline mode](#pipeline-mode)
+    - [Gene-based fastBAT](#gene-based-fastbat-1)
+    - [Fixed-segment fastBAT](#fixed-segment-fastbat-1)
+    - [Prepared SNP-set fastBAT](#prepared-snp-set-fastbat-1)
+    - [Pathway fastBAT from a GMT](#pathway-fastbat-from-a-gmt-1)
+    - [Gene-based mBAT-combo](#gene-based-mbat-combo-1)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -32,15 +55,19 @@ separated fields: `chromosome start end gene`. It is not the differently ordered
 MAGMA gene-location format. Coordinates must be integers in the declared build;
 GMT membership must use the gene identifiers in that reference.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```text
 postgwas gcta_gene --gcta-input-file PATH --method METHOD [options]
 ```
 
-## Direct mode
+### Direct mode
 
-### Gene-based fastBAT
+#### Gene-based fastBAT
 
 ```console
 postgwas gcta_gene \
@@ -54,7 +81,7 @@ postgwas gcta_gene \
   --output-directory results/gcta_fastbat_gene_direct
 ```
 
-### Pathway fastBAT from a GMT
+#### Pathway fastBAT from a GMT
 
 ```console
 postgwas gcta_gene \
@@ -72,7 +99,7 @@ postgwas gcta_gene \
   --output-directory results/gcta_fastbat_set_gmt_direct
 ```
 
-### Fixed-segment fastBAT
+#### Fixed-segment fastBAT
 
 ```console
 postgwas gcta_gene \
@@ -85,7 +112,7 @@ postgwas gcta_gene \
   --output-directory results/gcta_fastbat_segment_direct
 ```
 
-### Prepared SNP-set fastBAT
+#### Prepared SNP-set fastBAT
 
 ```console
 postgwas gcta_gene \
@@ -99,7 +126,7 @@ postgwas gcta_gene \
   --output-directory results/gcta_fastbat_set_prepared_direct
 ```
 
-### Gene-based mBAT-combo
+#### Gene-based mBAT-combo
 
 ```console
 postgwas gcta_gene \
@@ -113,7 +140,7 @@ postgwas gcta_gene \
   --output-directory results/gcta_mbat_combo_direct
 ```
 
-## Pipeline mode
+### Pipeline mode
 
 The pipeline creates the GCTA `.ma` table from a harmonised GWAS-VCF. Supply
 external LD and method-specific annotations; do not supply `--gcta-input-file`.
@@ -123,7 +150,7 @@ GMT files instead list pathway genes and therefore require a gene-coordinate
 reference in a compatible identifier system. Fixed-segment analysis needs no
 gene list. Choose the configured segment size before running the analysis.
 
-### Gene-based fastBAT
+#### Gene-based fastBAT
 
 ```console
 postgwas pipeline \
@@ -138,7 +165,7 @@ postgwas pipeline \
   --output-directory results/gcta_fastbat_gene_pipeline
 ```
 
-### Fixed-segment fastBAT
+#### Fixed-segment fastBAT
 
 ```console
 postgwas pipeline \
@@ -152,7 +179,7 @@ postgwas pipeline \
   --output-directory results/gcta_fastbat_segment_pipeline
 ```
 
-### Prepared SNP-set fastBAT
+#### Prepared SNP-set fastBAT
 
 ```console
 postgwas pipeline \
@@ -167,7 +194,7 @@ postgwas pipeline \
   --output-directory results/gcta_fastbat_set_prepared_pipeline
 ```
 
-### Pathway fastBAT from a GMT
+#### Pathway fastBAT from a GMT
 
 ```console
 postgwas pipeline \
@@ -183,7 +210,7 @@ postgwas pipeline \
   --output-directory results/gcta_fastbat_set_gmt_pipeline
 ```
 
-### Gene-based mBAT-combo
+#### Gene-based mBAT-combo
 
 ```console
 postgwas pipeline \
@@ -198,7 +225,13 @@ postgwas pipeline \
   --output-directory results/gcta_mbat_combo_pipeline
 ```
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules gcta_gene --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 Methods are `fastbat_gene`, `fastbat_segment`, `fastbat_set`, and `mbat_combo`.
 See the generated [Configuration Defaults](../reference/configuration-defaults.md)
@@ -224,13 +257,6 @@ names, and chromosome coverage mappings.
 each GCTA method. These presentation settings are loaded from YAML and do not
 filter scientific results.
 
-## Processing steps
-
-Resolve config/tool/version; validate build/population and file schemas; check
-GWAS/reference IDs and alleles/frequencies; prepare native or GMT-derived sets;
-construct the method-specific GCTA command; run or dry-run; validate required
-result columns and P values; normalize output; publish the staged files.
-
 ## Outputs
 
 Raw primary outputs follow GCTA contracts:
@@ -245,7 +271,7 @@ normalized results. Logs and resolved config are under
 `logs/` and `run_metadata/`; GMT conversion writes a versioned `prepared_sets/`
 bundle with mappings, manifest, README, and checksums.
 
-## QC and logs
+### QC and logs
 
 Review requested/matched variants, allele/frequency discordance, gene/reference
 chromosome overlap, set conversion coverage, GCTA version/command, tested units,
@@ -264,7 +290,9 @@ scientific checkpoint. A validated resume can add the report to a legacy run or
 refresh changed HTML pagination/columns without rerunning GCTA. An externally
 modified report is rejected rather than silently replaced.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 fastBAT and mBAT-combo use different statistics. fastBAT aggregates variant
 association evidence while accounting for reference LD; mBAT-combo combines
@@ -272,18 +300,32 @@ signed mBAT and unsigned fastBAT evidence. Gene/set results depend on LD,
 window/set definitions, reference MAF, and population; do not compare methods
 as if they were identical tests or interpret an association as causal.
 
-## Common problems
+### Common problems
 
 Missing build/population declaration, wrong formatter file for method, invalid
 gene list, no GWAS/reference overlap, incompatible GMT symbols, empty sets,
 frequency discordance, or incomplete staged output.
 
-## Limitations
+### Limitations
 
 Reference genotypes must be scientifically appropriate; no ancestry or build is
 inferred. Confirm ancestry, genome build, and variant compatibility before use.
 
-## Scientific references
+### What the analysis does
+
+PostGWAS validates method-specific formatter input, reference BED/BIM/FAM,
+build/population declarations and annotations; optionally converts GMT pathways
+to reference-specific SNP sets; runs the selected GCTA command in an isolated
+staging area; validates its schema; and writes a normalized TSV.
+
+### Processing steps
+
+Resolve config/tool/version; validate build/population and file schemas; check
+GWAS/reference IDs and alleles/frequencies; prepare native or GMT-derived sets;
+construct the method-specific GCTA command; run or dry-run; validate required
+result columns and P values; normalize output; publish the staged files.
+
+### Scientific references
 
 - [Bakshi et al. 2016, fastBAT](https://doi.org/10.1038/srep32894)
 - [Li et al. 2023, mBAT-combo](https://doi.org/10.1016/j.ajhg.2022.12.006)

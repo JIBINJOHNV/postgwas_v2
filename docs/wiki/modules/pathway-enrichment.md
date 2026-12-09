@@ -1,21 +1,35 @@
-# Pathway Enrichment
+# Run Pathway Enrichment
 
-## Purpose
+<a id="pathway-enrichment"></a>
+
+<a id="purpose"></a>
 
 The standalone command queries multiple online pathway, drug-gene, and
 interaction providers for one list of human gene symbols.
 
-## What the analysis does
-
-It reads unique symbols from the first column, dispatches automatically to the
-managed isolated pathway-enrichment runtime, and independently attempts OmniPath,
-DSigDB/WebGestaltR, BioGRID, DAVID, DGIdb, Enrichr, g:Profiler, ToppGene, and
-STRINGdb.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use it for exploratory follow-up of a prespecified gene list. Define the list
 and background independently of results and acknowledge selection/multiplicity.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [Without DSigDB](#without-dsigdb)
+    - [With the DSigDB gene-set resource](#with-the-dsigdb-gene-set-resource)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -31,7 +45,11 @@ use the ordinary command; do not manually activate an environment named
 or uses an explicitly configured `POSTGWAS_ENRICHMENT_PYTHON` override. A missing
 or unusable runtime fails before provider requests begin.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 This is a standalone command, not a selectable pipeline target. It consumes a
 gene-symbol list, not a GWAS-VCF or the complete output table of another module.
@@ -41,9 +59,9 @@ Select and document the intended genes before exporting the one-column input.
 postgwas pathway_enrichment --gene-input-file PATH [options]
 ```
 
-## Direct mode
+### Direct mode
 
-### Without DSigDB
+#### Without DSigDB
 
 This command can query the other providers, but DSigDB cannot run without its
 GMT. Its failure is reported independently; this is not an all-provider example.
@@ -57,7 +75,7 @@ postgwas pathway_enrichment \
   --output-directory results
 ```
 
-### With the DSigDB gene-set resource
+#### With the DSigDB gene-set resource
 
 ```console
 postgwas pathway_enrichment \
@@ -70,24 +88,22 @@ postgwas pathway_enrichment \
   --output-directory results
 ```
 
-## Pipeline mode
+<a id="pipeline-mode"></a>
 
 Not supported: this is a standalone-only command. `pathway_enrichment` accepts a prespecified gene-symbol list,
 not a pipeline-generated GWAS-VCF input. Use the direct command above after
 selecting genes and documenting the selection criteria.
 
-## Parameters
+## CLI options
+
+Run `postgwas pathway_enrichment --help` to see the options in your installed version.
+
+<a id="parameters"></a>
 
 The API key and DAVID email are required. DSigDB cannot run without a usable
 GMT file. The command uses STRING score 400 and FDR 0.05 fallbacks.
 The `--reference-set` default comes from canonical
 `modules.enrichment.reference_set` YAML and is passed to DSigDB/WebGestaltR.
-
-## Processing steps
-
-Detect delimiter/header, deduplicate and sort symbols, dispatch the environment,
-create one provider directory, call each provider inside an exception boundary,
-save returned tables/networks, and print provider counts or tracebacks.
 
 ## Outputs
 
@@ -97,24 +113,26 @@ patterns such as `<dataset>_biogrid_interactions.tsv`, `_david_enrichment.tsv`,
 `_dgidb_interactions.tsv`, `_enrichr_results.tsv`, `_gprofiler_enrichment.tsv`,
 `_toppgene_enrichment.tsv`, and STRING enrichment/interaction/network files.
 
-## QC and logs
+### QC and logs
 
 Confirm mapped/input genes, provider release, organism, background, correction,
 tested terms, API errors, and non-empty outputs separately. A final “completed”
 message is not unified success.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 Providers use different databases, backgrounds, mappings, evidence, and
 corrections. Their P values are not directly comparable, and provider/term
 searches increase multiplicity.
 
-## Common problems
+### Common problems
 
 Invalid credentials, missing DSigDB GMT, rate limits, API changes, missing
 runtime, unmapped symbols, or one provider failing while others continue.
 
-## Limitations
+### Limitations
 
 The provider sequence is fixed and failure-tolerant. The
 `modules.enrichment.providers` configuration field does not select providers in
@@ -125,7 +143,20 @@ empty result from a failed request. There is no unified provider-success
 manifest. Installation cannot guarantee remote service availability or valid
 credentials.
 
-## Scientific references
+### What the analysis does
+
+It reads unique symbols from the first column, dispatches automatically to the
+managed isolated pathway-enrichment runtime, and independently attempts OmniPath,
+DSigDB/WebGestaltR, BioGRID, DAVID, DGIdb, Enrichr, g:Profiler, ToppGene, and
+STRINGdb.
+
+### Processing steps
+
+Detect delimiter/header, deduplicate and sort symbols, dispatch the environment,
+create one provider directory, call each provider inside an exception boundary,
+save returned tables/networks, and print provider counts or tracebacks.
+
+### Scientific references
 
 - [g:Profiler](https://doi.org/10.1093/nar/gkad347)
 - [DAVID](https://david.ncifcrf.gov/)

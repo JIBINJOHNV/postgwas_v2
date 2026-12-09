@@ -1,27 +1,41 @@
-# Formatting
+# Run Formatting
 
-## Purpose
+<a id="formatting"></a>
+
+<a id="purpose"></a>
 
 Formatting reads one harmonised GWAS-VCF once and creates validated,
 tool-specific inputs for downstream PostGWAS modules. It can also write one
 additional user-named table directly from CLI column options.
 
-## What the analysis does
-
-The formatter first verifies the configured PostGWAS provenance, genome-build,
-and GWAS-VCF field declarations. It then extracts a typed canonical table with bcftools, selects configured
-variant IDs independently for each target, infers quantitative versus binary design from case/control count values,
-applies each target's required-field and numeric checks, transforms statistics,
-and writes outputs atomically. It can produce MAGMA, GCTA gene, SuSiE, FINEMAP,
-PRED-LD, LDSC, and MiXeR inputs and an optional custom table in one run.
-For LDSC, an optional HapMap3 merge-alleles table can select variants by both
-rsID and allele pair before identifier uniqueness is enforced.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use it when a downstream analysis requires a tabular contract rather than
 GWAS-VCF. Pipeline planning inserts it before dependent analyses and may repeat
 it after imputation.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Direct mode](#direct-mode)
+    - [LDSC input with optional reference matching](#ldsc-input-with-optional-reference-matching)
+    - [Custom CLI output example](#custom-cli-output-example)
+    - [All seven built-in formats](#all-seven-built-in-formats)
+  - [Pipeline mode](#pipeline-mode)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+    - [Runtime column report](#runtime-column-report)
+    - [Terminal completion summary](#terminal-completion-summary)
+    - [Detailed HTML report](#detailed-html-report)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -50,7 +64,9 @@ dataset ID controls output naming only. The VCF must contain exactly one sample
 column. A lone sample ID that differs from the run dataset ID is used with a
 warning; zero-sample and multi-sample VCFs fail before extraction.
 
-## Direct mode
+## Command examples
+
+### Direct mode
 
 ```text
 postgwas formatter --vcf PATH --output-directory PATH \
@@ -62,7 +78,7 @@ formatter does not silently select a destination. Pipeline runs continue to
 use the pipeline's required output directory and create a formatter step
 subdirectory within it.
 
-### LDSC input with optional reference matching
+#### LDSC input with optional reference matching
 
 ```console
 postgwas formatter \
@@ -90,7 +106,7 @@ all formatter target schemas. The selector is for `--module formatting` only;
 pipeline export continues to derive required formatter targets from the
 pipeline plan.
 
-### Custom CLI output example
+#### Custom CLI output example
 
 The custom table is additional to any built-in formats and requires no user
 YAML changes. The output columns follow the order in which their options appear
@@ -116,7 +132,7 @@ postgwas formatter \
   --variant-id-type unique
 ```
 
-### All seven built-in formats
+#### All seven built-in formats
 
 ```console
 postgwas formatter \
@@ -131,7 +147,7 @@ The formatter resolves `resources.executables.bcftools` (default `bcftools`)
 from the run configuration and validates that command on `PATH` before reading
 the VCF.
 
-## Pipeline mode
+### Pipeline mode
 
 To create the built-in tables without running their downstream analyses:
 
@@ -163,7 +179,13 @@ flags) belong to the direct formatter command. For a pipeline custom table,
 configure `modules.formatting.custom_output` in the run YAML; these direct-only
 flags must not be passed to `postgwas pipeline`.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules formatter --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 `--format` accepts exactly `magma`, `gcta_gene`, `susie`, `finemap`, `pred_ld`,
 `ldsc`, and `mixer`. No aliases or alternative spellings are accepted. When
@@ -261,7 +283,87 @@ stops and requires explicit `--overwrite` after review.
 filenames, chromosomes, minimum representable P value, and MiXeR QC come from
 the generated [Configuration Defaults](../reference/configuration-defaults.md).
 
-## Processing steps
+## Outputs
+
+- MAGMA: `<dataset>_magma_snp_loc.tsv` and `<dataset>_magma_p_values.tsv`.
+- GCTA gene: `<dataset>_gcta.ma`, shared by fastBAT and mBAT-combo.
+- SuSiE: `<dataset>_susie.tsv`.
+- FINEMAP: `<dataset>_finemap.tsv`.
+- PRED-LD: `pred_ld/<dataset>_chr<chromosome>_pred_ld_input.tsv` for configured chromosomes.
+- LDSC: `<dataset>_ldsc_input.tsv`.
+- MiXeR: `<dataset>_mixer.sumstats.gz`.
+- Custom: the relative filename supplied to `--custom-output`.
+- Detailed HTML: `reports/<dataset>_formatter_report.html` by default; the path
+  comes from `runtime.html_report_file` in canonical YAML.
+- Provenance: `logs/<dataset>_formatter.log`,
+  `run_metadata/resolved_config.yaml`, and
+  `run_metadata/formatter_completion.yaml`.
+
+### QC and logs
+
+For each target, review the selected ID type, identifier exclusions, rows
+in/out, exclusions for missing or invalid values,
+P values bounded at the configured numeric minimum, written schema, inferred
+study design when required, sample-size mode, and output fingerprints. PRED-LD additionally
+records `rows_excluded_unconfigured_chromosome` in its result and lists each
+excluded canonical chromosome with its row count in the canonical log.
+Every format records duplicate selected-ID groups, the resolved policy, and the
+number of exact, ranked, ambiguous, and excluded rows. The terminal completion
+summary reports detected duplicate groups and rows, reference-resolved groups,
+groups not retained by reference matching, groups still ambiguous after
+reference matching, exact rows collapsed, policy-resolved groups, rows removed
+by policy, final retained rows, percentages, and the successful uniqueness
+invariant. The canonical log and completion metadata also
+record whether a target reused an already validated identifier selection. LDSC
+reference selection additionally records unmatched rsIDs, allele mismatches,
+groups resolved uniquely by alleles, and groups still ambiguous after reference
+matching.
+The custom result additionally records its ordered field roles, output headers,
+identifier convention, and missing/invalid requested-field exclusions.
+
+## Next steps
+
+### Interpretation
+
+Allele direction is preserved: GWAS-VCF ALT is the effect allele. FINEMAP gets
+minor allele frequency; MAGMA and GCTA mBAT receive total sample size. SuSiE and
+FINEMAP use locus-median `NEF`, which is effective N for binary traits and total
+N for quantitative traits. LDSC uses case/control counts for binary traits or N
+from NCO for quantitative traits; MiXeR likewise uses binary effective N or
+quantitative total N from `NEF`.
+
+### Common problems
+
+No format selected, colliding resolved output filenames, no usable IDs of the
+selected type, duplicated IDs for a target requiring strict uniqueness, every
+LDSC rsID belonging to a duplicate group, missing VCF fields, incomplete
+per-variant case/control counts, stale outputs, a changed resolved config,
+manifest artifact paths that do not match the current configured filenames, or
+zero rows satisfying one target's scientific contract. With
+`--merge-alleles`, duplicated reference rsIDs and invalid or strand-ambiguous
+reference allele pairs are also fatal. Multiple compatible VCF records for one
+reference rsID are handled by the configured duplicate-ID policy.
+
+### Limitations
+
+Formatting does not run the external analyses and cannot make an inappropriate
+reference panel compatible. A custom table guarantees the requested formatter
+semantics but does not assert that the table satisfies an arbitrary external
+tool's complete input contract. When LDSC or MiXeR requires study design, it is
+inferred from count values rather than a separate VCF trait declaration.
+
+### What the analysis does
+
+The formatter first verifies the configured PostGWAS provenance, genome-build,
+and GWAS-VCF field declarations. It then extracts a typed canonical table with bcftools, selects configured
+variant IDs independently for each target, infers quantitative versus binary design from case/control count values,
+applies each target's required-field and numeric checks, transforms statistics,
+and writes outputs atomically. It can produce MAGMA, GCTA gene, SuSiE, FINEMAP,
+PRED-LD, LDSC, and MiXeR inputs and an optional custom table in one run.
+For LDSC, an optional HapMap3 merge-alleles table can select variants by both
+rsID and allele pair before identifier uniqueness is enforced.
+
+### Processing steps
 
 The formatter validates selection, renders every selected output destination,
 and rejects filename collisions before VCF extraction. This preflight includes
@@ -327,7 +429,7 @@ prevalence is not applicable. A completion manifest created before count ranges
 were recorded continues to resume safely and reports that a one-time
 `--overwrite` rerun is required to populate the missing range metadata.
 
-### Runtime column report
+#### Runtime column report
 
 Every formatter execution, including a validated resume, prints one row per
 selected output. The report is generated from the resolved YAML schema and
@@ -349,7 +451,7 @@ The same structured report is written to the canonical formatter log under
 names, and binary or quantitative LDSC sample-size columns are reported as
 actually resolved for that run rather than described using fixed defaults.
 
-### Terminal completion summary
+#### Terminal completion summary
 
 The opening plan states that formatter creates downstream input files and does
 not run the downstream analysis. The completion summary uses four visible
@@ -373,7 +475,7 @@ additional INFO, MAF, sample-size, and statistical-quality filters. The supplied
 LDSC SNP/allele reference is also kept distinct from the chromosome-split
 LD-score reference and weight files used later by `ldsc.py`.
 
-### Detailed HTML report
+#### Detailed HTML report
 
 Every successful fresh formatter run writes the self-contained report configured
 by `runtime.html_report_file`. The packaged path is
@@ -417,74 +519,7 @@ are:
 | MiXeR quantitative | `rsID` | Not saved | Not saved | Total N: `FORMAT/NEF → N`, where `NEF = NCO` |
 | Custom CLI table | `rsID` | Exact `--p`/`--lp` source and requested header | Exact `--eaf`/`--maf` source and requested header | Exact requested sample-size source and header |
 
-## Outputs
-
-- MAGMA: `<dataset>_magma_snp_loc.tsv` and `<dataset>_magma_p_values.tsv`.
-- GCTA gene: `<dataset>_gcta.ma`, shared by fastBAT and mBAT-combo.
-- SuSiE: `<dataset>_susie.tsv`.
-- FINEMAP: `<dataset>_finemap.tsv`.
-- PRED-LD: `pred_ld/<dataset>_chr<chromosome>_pred_ld_input.tsv` for configured chromosomes.
-- LDSC: `<dataset>_ldsc_input.tsv`.
-- MiXeR: `<dataset>_mixer.sumstats.gz`.
-- Custom: the relative filename supplied to `--custom-output`.
-- Detailed HTML: `reports/<dataset>_formatter_report.html` by default; the path
-  comes from `runtime.html_report_file` in canonical YAML.
-- Provenance: `logs/<dataset>_formatter.log`,
-  `run_metadata/resolved_config.yaml`, and
-  `run_metadata/formatter_completion.yaml`.
-
-## QC and logs
-
-For each target, review the selected ID type, identifier exclusions, rows
-in/out, exclusions for missing or invalid values,
-P values bounded at the configured numeric minimum, written schema, inferred
-study design when required, sample-size mode, and output fingerprints. PRED-LD additionally
-records `rows_excluded_unconfigured_chromosome` in its result and lists each
-excluded canonical chromosome with its row count in the canonical log.
-Every format records duplicate selected-ID groups, the resolved policy, and the
-number of exact, ranked, ambiguous, and excluded rows. The terminal completion
-summary reports detected duplicate groups and rows, reference-resolved groups,
-groups not retained by reference matching, groups still ambiguous after
-reference matching, exact rows collapsed, policy-resolved groups, rows removed
-by policy, final retained rows, percentages, and the successful uniqueness
-invariant. The canonical log and completion metadata also
-record whether a target reused an already validated identifier selection. LDSC
-reference selection additionally records unmatched rsIDs, allele mismatches,
-groups resolved uniquely by alleles, and groups still ambiguous after reference
-matching.
-The custom result additionally records its ordered field roles, output headers,
-identifier convention, and missing/invalid requested-field exclusions.
-
-## Interpretation
-
-Allele direction is preserved: GWAS-VCF ALT is the effect allele. FINEMAP gets
-minor allele frequency; MAGMA and GCTA mBAT receive total sample size. SuSiE and
-FINEMAP use locus-median `NEF`, which is effective N for binary traits and total
-N for quantitative traits. LDSC uses case/control counts for binary traits or N
-from NCO for quantitative traits; MiXeR likewise uses binary effective N or
-quantitative total N from `NEF`.
-
-## Common problems
-
-No format selected, colliding resolved output filenames, no usable IDs of the
-selected type, duplicated IDs for a target requiring strict uniqueness, every
-LDSC rsID belonging to a duplicate group, missing VCF fields, incomplete
-per-variant case/control counts, stale outputs, a changed resolved config,
-manifest artifact paths that do not match the current configured filenames, or
-zero rows satisfying one target's scientific contract. With
-`--merge-alleles`, duplicated reference rsIDs and invalid or strand-ambiguous
-reference allele pairs are also fatal. Multiple compatible VCF records for one
-reference rsID are handled by the configured duplicate-ID policy.
-
-## Limitations
-
-Formatting does not run the external analyses and cannot make an inappropriate
-reference panel compatible. A custom table guarantees the requested formatter
-semantics but does not assert that the table satisfies an arbitrary external
-tool's complete input contract. When LDSC or MiXeR requires study design, it is
-inferred from count values rather than a separate VCF trait declaration.
-
-## Scientific references
+### Scientific references
 
 See [Scientific References](../reference/scientific-references.md) and the
 documentation for the downstream tool receiving each export.

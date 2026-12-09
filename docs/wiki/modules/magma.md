@@ -1,48 +1,42 @@
-# MAGMA
+# Run MAGMA
 
-## Purpose
+<a id="magma"></a>
+
+<a id="purpose"></a>
 
 MAGMA maps GWAS variants to genes, tests gene association, and optionally runs
 competitive gene-set analysis with multiple-testing correction. Configured
 positional MAGMA, eMAGMA, H-MAGMA, nMAGMA, and chromMAGMA mappings can run alone
 or together without pooling their distinct hypothesis families.
 
-## What the analysis does
-
-In pipeline mode, the formatter creates the final MAGMA tables in one in-memory
-export while assessing BIM identifier overlap, optionally retaining that ID
-intersection, and applying configured chromosome and MHC SNP policies. MAGMA
-then consumes those exact files without rereading or rewriting them, applies the
-gene window, and runs
-MAGMA annotation and gene analysis, validates optional gene sets and
-runs competitive testing, then creates corrected and annotated result tables.
-Configured one-character and `\s+` table separators use pandas' fast C parser;
-other valid multi-character separator regular expressions automatically use its
-Python parser and the selected parser is logged.
-Before annotation and testing it applies the MAGMA-local chromosome and MHC
-scope. Source VCFs, BIM files, gene locations, precomputed annotations, and GMT
-files are never modified.
-
-The default scope is `mhc.policy: exclude_both` and
-`chromosomes.exclude: [Y, MT]`; chromosome X remains included. The available
-MHC policies are:
-
-- `include`: retain MHC SNPs and annotation units;
-- `exclude_snps`: remove MHC SNPs before SNP-to-unit annotation and gene tests;
-- `exclude_genes`: retain MHC SNPs but remove annotation units whose tested
-  interval overlaps the configured MHC interval;
-- `exclude_both`: apply both exclusions.
-
-Excluded chromosomes are removed at both SNP and annotation-unit levels. Their
-genes therefore do not enter the effective competitive gene-set universe.
-MAGMA reads its build-specific, one-based inclusive MHC interval from
-`resources.genomes.<build>.regions.mhc`; the three `--mhc-*` options form an
-all-or-none run override.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use it after `formatter --format magma` for gene-level association and pathway
 testing with build- and population-matched reference genotypes and annotations.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [Positional gene association](#positional-gene-association)
+    - [Gene and gene-set association](#gene-and-gene-set-association)
+    - [Functional mappings from prepared definitions](#functional-mappings-from-prepared-definitions)
+  - [Pipeline mode](#pipeline-mode)
+    - [Positional gene and gene-set association](#positional-gene-and-gene-set-association)
+    - [Functional mapping analyses](#functional-mapping-analyses)
+- [CLI options](#cli-options)
+  - [Gene identifiers and source declarations](#gene-identifiers-and-source-declarations)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -56,16 +50,20 @@ LD reference and gene annotations. Functional mappings additionally require the
 resources declared by their selected mapping definitions. A filename does not
 establish a resource's build, gene identifier system, or release.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```text
 postgwas magma --snp-location-file PATH --p-value-file PATH [options]
 postgwas pipeline --modules magma --help
 ```
 
-## Direct mode
+### Direct mode
 
-### Positional gene association
+#### Positional gene association
 
 ```console
 postgwas magma \
@@ -77,7 +75,7 @@ postgwas magma \
   --output-directory results
 ```
 
-### Gene and gene-set association
+#### Gene and gene-set association
 
 ```console
 postgwas magma \
@@ -99,7 +97,7 @@ postgwas magma \
   --output-directory results
 ```
 
-### Functional mappings from prepared definitions
+#### Functional mappings from prepared definitions
 
 Functional annotation definitions are configuration-only resources, so this
 workflow uses the generated YAML alongside CLI study inputs. First follow
@@ -133,9 +131,9 @@ one definition, give that name to both `--magma-mapping` and
 | `n_magma_cortex` | Combined nMAGMA; symbols | Gene-association p-values |
 | `chrom_magma_ovarian_h3k27ac` | Regulatory-element chromMAGMA; mixed targets | Minimum-element-p ranking, not calibrated gene significance |
 
-## Pipeline mode
+### Pipeline mode
 
-### Positional gene and gene-set association
+#### Positional gene and gene-set association
 
 This positional example uses GRCh37/EUR resources and the packaged NCBI37.3
 gene-location declaration. The gene-set identifiers must match a supported
@@ -153,7 +151,7 @@ postgwas pipeline \
   --output-directory results
 ```
 
-### Functional mapping analyses
+#### Functional mapping analyses
 
 With the same prepared GRCh37/EUR bundle and prespecified mappings:
 
@@ -177,7 +175,13 @@ Each mapping retains its own hypothesis family. Downstream consumers requiring
 calibrated gene statistics reject a chromMAGMA primary result; selecting it
 cannot turn its ranking statistic into a calibrated gene p-value.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules magma --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 See the generated [Configuration Defaults](../reference/configuration-defaults.md)
 for the current genome build, population, gene windows, gene model, input
@@ -202,29 +206,6 @@ do not convert Entrez IDs to Ensembl IDs or make incompatible references match.
 `--gene-location-alternate-id-type` describes the optional alternate-ID column,
 not the primary identifiers. Build and population must also agree with the
 resolved MAGMA configuration and all selected mapping definitions.
-
-## Processing steps
-
-Validate executable/version and every input; consume the exact paired MAGMA
-tables returned by formatter in pipeline mode; assess exact BIM-field-2 ID
-overlap and fail below the configured threshold; optionally retain only matching
-IDs; apply the configured duplicate policy to repeated IDs;
-apply configured chromosome and MHC SNP exclusions; write harmonized MAGMA
-inputs; create a run-owned scoped annotation and gene-exclusion audit; run
-annotation and gene analysis; parse results;
-apply configured Bonferroni/FDR corrections; optionally validate gene
-sets, run MAGMA with `--set-annot`, and annotate common tested genes; publish staged
-outputs only after completion.
-
-Functional mappings either validate a precomputed eQTL/chromatin annotation,
-merge positional/Hi-C/eQTL/TOM components for nMAGMA, or test regulatory
-elements and apply the published lowest-element-p gene assignment for
-chromMAGMA. That minimum element p-value is a ranking statistic, so PostGWAS
-does not apply ordinary gene-level p-value correction or report chromMAGMA gene
-significance. Exact external-annotation/BIM ID overlap is required.
-The installed metadata preserves the upstream target identifiers: eMAGMA uses
-Entrez IDs, H-MAGMA uses Ensembl IDs, nMAGMA uses gene symbols, and chromMAGMA
-contains mixed target identifiers.
 
 ## Outputs
 
@@ -276,7 +257,7 @@ and an eMAGMA Ensembl-to-Entrez network conversion report under
 Its generated YAML is a pipeline-compatible configuration with the definitions
 nested under `modules.magma`.
 
-## QC and logs
+### QC and logs
 
 Review formatter ID type, BIM-field-2 identifier overlap, optional reference-ID
 filtering, duplicate resolution, gene-ID overlap, MAGMA commands and
@@ -326,7 +307,9 @@ stop under all three policies. The external MAGMA command still receives
 `duplicate=error` as a final safeguard, preventing MAGMA's default automatic
 `duplicate=drop` behavior from changing the prepared input.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 Gene P values reflect the selected gene window, model, LD reference, and SNP
 mapping. Competitive gene-set results test relative association and require
@@ -349,7 +332,7 @@ This explicit policy addresses the MHC's unusually dense genes and complex,
 long-range LD without claiming that stock MAGMA automatically removes it; it
 does not.
 
-## Common problems
+### Common problems
 
 Reference-ID mismatch, wrong gene build, insufficient overlap, malformed
 gene-set inputs, missing MAGMA license/binary, old version, or
@@ -358,13 +341,68 @@ before staging is created, and an old staging tree containing no files is
 removed automatically. A staging tree containing any file remains protected
 and requires explicit `--overwrite` after review.
 
-## Limitations
+### Limitations
 
 The formatter supports configured rsIDs or coordinate-position-REF-ALT unique
 IDs. Mixed/custom BIM identifier systems fail pipeline inference. Results
 depend on the selected LD reference and gene annotation.
 
-## Scientific references
+### What the analysis does
+
+In pipeline mode, the formatter creates the final MAGMA tables in one in-memory
+export while assessing BIM identifier overlap, optionally retaining that ID
+intersection, and applying configured chromosome and MHC SNP policies. MAGMA
+then consumes those exact files without rereading or rewriting them, applies the
+gene window, and runs
+MAGMA annotation and gene analysis, validates optional gene sets and
+runs competitive testing, then creates corrected and annotated result tables.
+Configured one-character and `\s+` table separators use pandas' fast C parser;
+other valid multi-character separator regular expressions automatically use its
+Python parser and the selected parser is logged.
+Before annotation and testing it applies the MAGMA-local chromosome and MHC
+scope. Source VCFs, BIM files, gene locations, precomputed annotations, and GMT
+files are never modified.
+
+The default scope is `mhc.policy: exclude_both` and
+`chromosomes.exclude: [Y, MT]`; chromosome X remains included. The available
+MHC policies are:
+
+- `include`: retain MHC SNPs and annotation units;
+- `exclude_snps`: remove MHC SNPs before SNP-to-unit annotation and gene tests;
+- `exclude_genes`: retain MHC SNPs but remove annotation units whose tested
+  interval overlaps the configured MHC interval;
+- `exclude_both`: apply both exclusions.
+
+Excluded chromosomes are removed at both SNP and annotation-unit levels. Their
+genes therefore do not enter the effective competitive gene-set universe.
+MAGMA reads its build-specific, one-based inclusive MHC interval from
+`resources.genomes.<build>.regions.mhc`; the three `--mhc-*` options form an
+all-or-none run override.
+
+### Processing steps
+
+Validate executable/version and every input; consume the exact paired MAGMA
+tables returned by formatter in pipeline mode; assess exact BIM-field-2 ID
+overlap and fail below the configured threshold; optionally retain only matching
+IDs; apply the configured duplicate policy to repeated IDs;
+apply configured chromosome and MHC SNP exclusions; write harmonized MAGMA
+inputs; create a run-owned scoped annotation and gene-exclusion audit; run
+annotation and gene analysis; parse results;
+apply configured Bonferroni/FDR corrections; optionally validate gene
+sets, run MAGMA with `--set-annot`, and annotate common tested genes; publish staged
+outputs only after completion.
+
+Functional mappings either validate a precomputed eQTL/chromatin annotation,
+merge positional/Hi-C/eQTL/TOM components for nMAGMA, or test regulatory
+elements and apply the published lowest-element-p gene assignment for
+chromMAGMA. That minimum element p-value is a ranking statistic, so PostGWAS
+does not apply ordinary gene-level p-value correction or report chromMAGMA gene
+significance. Exact external-annotation/BIM ID overlap is required.
+The installed metadata preserves the upstream target identifiers: eMAGMA uses
+Entrez IDs, H-MAGMA uses Ensembl IDs, nMAGMA uses gene symbols, and chromMAGMA
+contains mixed target identifiers.
+
+### Scientific references
 
 - [de Leeuw et al. 2015, MAGMA](https://doi.org/10.1371/journal.pcbi.1004219)
 - [Official MAGMA documentation](https://cncr.nl/research/magma/)

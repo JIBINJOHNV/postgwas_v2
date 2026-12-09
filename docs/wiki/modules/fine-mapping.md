@@ -1,22 +1,41 @@
-# Fine Mapping
+# Run Fine Mapping
 
-## Purpose
+<a id="fine-mapping"></a>
+
+<a id="purpose"></a>
 
 Fine mapping estimates which variants within selected association loci are
 most compatible with causal effects using SuSiE-RSS or FINEMAP and matched LD.
 
-## What the analysis does
-
-PostGWAS constructs range- or point-based locus windows, applies an LP inclusion
-threshold and optional MHC exclusion, aligns formatted summary statistics with
-a PLINK reference, computes locus LD, runs the selected model in parallel, and
-combines successful locus results into QC and FLAMES-compatible outputs.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use it after association loci have been defined and after producing the
 method-specific formatter table. Fine mapping is meaningful only when LD,
 build, ancestry, alleles, sample size, and locus variants are compatible.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Direct mode](#direct-mode)
+    - [Locus boundaries](#locus-boundaries)
+    - [SuSiE-RSS with predefined intervals](#susie-rss-with-predefined-intervals)
+    - [FINEMAP with predefined intervals](#finemap-with-predefined-intervals)
+    - [Point-defined loci](#point-defined-loci)
+  - [Pipeline mode](#pipeline-mode)
+    - [Standard clumping followed by SuSiE-RSS](#standard-clumping-followed-by-susie-rss)
+    - [Standard clumping followed by FINEMAP](#standard-clumping-followed-by-finemap)
+    - [Additional region and COJO summaries](#additional-region-and-cojo-summaries)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -33,13 +52,15 @@ fine-mapping. See [LD Clumping](ld-clumping.md#input-requirements) for the
 pairwise-LD contract. The two resources must describe compatible ancestry and
 coordinates but are not the same file format.
 
-## Direct mode
+## Command examples
+
+### Direct mode
 
 ```text
 postgwas finemap --finemap-method {susie,finemap} [options]
 ```
 
-### Locus boundaries
+#### Locus boundaries
 
 The canonical boundary flank is 500 kb on each side. In `point` mode, a locus
 at `POS` therefore spans `POS - 500 kb` through `POS + 500 kb` by default. In
@@ -55,7 +76,7 @@ does not accept a separate locus-file override: it uses the validated
 genomic-risk-locus table produced by its required standard-clumping step, then
 applies the resolved `--window-kb`/`locus_window_kb` flank.
 
-### SuSiE-RSS with predefined intervals
+#### SuSiE-RSS with predefined intervals
 
 ```console
 postgwas finemap \
@@ -70,7 +91,7 @@ postgwas finemap \
   --output-directory results
 ```
 
-### FINEMAP with predefined intervals
+#### FINEMAP with predefined intervals
 
 ```console
 postgwas finemap \
@@ -90,7 +111,7 @@ postgwas finemap \
   --output-directory results
 ```
 
-### Point-defined loci
+#### Point-defined loci
 
 For a `CHR POS LP` locus table, select `point` explicitly. These examples apply
 500-kb flanks; replace that value only according to the analysis protocol.
@@ -121,7 +142,7 @@ postgwas finemap \
   --output-directory results/finemap_points
 ```
 
-## Pipeline mode
+### Pipeline mode
 
 Pipeline help is method-aware. Select both the clumping methods and engine:
 
@@ -138,7 +159,7 @@ The following recipes use coordinate-and-allele IDs. Use a PLINK BIM with the
 matching configured ID convention; choose `--variant-id-type rsid` instead
 when the reference and intended formatter contract use rsIDs.
 
-### Standard clumping followed by SuSiE-RSS
+#### Standard clumping followed by SuSiE-RSS
 
 ```console
 postgwas pipeline \
@@ -156,7 +177,7 @@ postgwas pipeline \
   --output-directory results/susie_pipeline
 ```
 
-### Standard clumping followed by FINEMAP
+#### Standard clumping followed by FINEMAP
 
 ```console
 postgwas pipeline \
@@ -174,7 +195,7 @@ postgwas pipeline \
   --output-directory results/finemap_pipeline
 ```
 
-### Additional region and COJO summaries
+#### Additional region and COJO summaries
 
 `region` and `cojo-slct` can add parallel summaries, but do not replace the
 standard locus source. Region clumping adds LD-block annotation and its BED
@@ -206,7 +227,13 @@ options. If filtering is needed, first run
 the entry input. The pipeline uses its standard-clumping intervals; use direct
 mode for an independent point-locus file.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules finemap --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 ```console
 postgwas config export --module fine_mapping --style full --output fine_mapping.yaml
@@ -218,18 +245,6 @@ LD/model timeouts. FINEMAP defaults to SSS, 100,000 iterations, five causal
 SNPs, 0.95 credible-set probability, and the other values shown by live help.
 CLI help displays these YAML values, and only explicitly supplied CLI options
 override them.
-
-## Processing steps
-
-First validate all summary-statistic rows and locus definitions. Then validate
-the PLINK BED/BIM/FAM dimensions, BED binary consistency, locus-variant BIM
-ID/coordinate concordance, per-locus reference coverage, and every
-engine-specific executable. The screen reports the measured variant, locus,
-reference, overlap, and runtime evidence before locus preparation begins. The
-workflow then harmonizes summary and reference alleles, computes and QCs LD
-matrices, schedules loci within memory limits, fits the model with timeouts,
-records each locus status, merges successful outputs, and creates minimal
-FLAMES handoff files.
 
 ## Outputs
 
@@ -254,7 +269,7 @@ reduced to a significance threshold. The report fails validation instead of
 publishing if a final set file has invalid posterior values, inconsistent
 coverage metadata, or a member count that disagrees with its manifest.
 
-## QC and logs
+### QC and logs
 
 Review attempted/successful/failed loci, variants matched and removed, allele
 flips, LD asymmetry/diagonal/eigenvalue checks, model convergence, credible-set
@@ -265,7 +280,9 @@ the top-level status alone.
 `quality_control/input_and_resource_validation.tsv` preserves the run-level
 input/reference/runtime checks displayed in the first two progress stages.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 Posterior inclusion probabilities and credible sets are conditional on the
 chosen locus, variant set, LD matrix, prior/model, and maximum causal effects.
@@ -278,19 +295,38 @@ coverage. For FINEMAP, the member value is the SNP posterior probability in the
 selected model; the model's `Post-Pr` is a separate probability used to select
 the causal-count model. The HTML report labels these quantities separately.
 
-## Common problems
+### Common problems
 
 Low summary/reference overlap, allele mismatch, wrong build/population, singular
 or non-positive LD, insufficient memory, timeout, no locus passing LP, MHC-only
 loci, or missing external executables.
 
-## Limitations
+### Limitations
 
 Partial locus success requires manual review. Configuration is unified through
 the canonical YAML; explicitly supplied CLI values override matching YAML
 fields and are recorded in the resolved run configuration.
 
-## Scientific references
+### What the analysis does
+
+PostGWAS constructs range- or point-based locus windows, applies an LP inclusion
+threshold and optional MHC exclusion, aligns formatted summary statistics with
+a PLINK reference, computes locus LD, runs the selected model in parallel, and
+combines successful locus results into QC and FLAMES-compatible outputs.
+
+### Processing steps
+
+First validate all summary-statistic rows and locus definitions. Then validate
+the PLINK BED/BIM/FAM dimensions, BED binary consistency, locus-variant BIM
+ID/coordinate concordance, per-locus reference coverage, and every
+engine-specific executable. The screen reports the measured variant, locus,
+reference, overlap, and runtime evidence before locus preparation begins. The
+workflow then harmonizes summary and reference alleles, computes and QCs LD
+matrices, schedules loci within memory limits, fits the model with timeouts,
+records each locus status, merges successful outputs, and creates minimal
+FLAMES handoff files.
+
+### Scientific references
 
 - [Wang et al. 2020, SuSiE](https://doi.org/10.1111/rssb.12388)
 - [SuSiE-RSS documentation](https://stephenslab.github.io/susieR/reference/susie_rss.html)

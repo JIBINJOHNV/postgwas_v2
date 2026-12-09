@@ -1,22 +1,35 @@
-# LD Annotation
+# Run LD Annotation
 
-## Purpose
+<a id="ld-annotation"></a>
+
+<a id="purpose"></a>
 
 LD annotation adds population-specific, approximately independent LD-block
 labels to a harmonised GWAS-VCF.
 
-## What the analysis does
-
-For each requested population, PostGWAS annotates intervals from a compressed
-BED file into a new VCF INFO field named `<POP>_LDblock` by default.
-Population-specific bcftools processes remain sequentially dependent, but they
-exchange uncompressed BCF through pipes. Only the final result is compressed
-and indexed.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use it before region-based LD pruning and when downstream logic needs the
 Berisa–Pickrell LD-block label carried with each variant.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Direct mode](#direct-mode)
+    - [One population](#one-population)
+    - [Multiple populations](#multiple-populations)
+  - [Pipeline mode](#pipeline-mode)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -52,7 +65,9 @@ four columns are used and `LDBLOCK_1` is ignored.
 > Chromosome labels must also match the VCF exactly: `1` matches `1`, and
 > `chr1` matches `chr1`, but `1` does not match `chr1`.
 
-## Direct mode
+## Command examples
+
+### Direct mode
 
 ```text
 postgwas annot_ldblock --vcf PATH --ld-region-dir PATH [options]
@@ -62,7 +77,7 @@ postgwas annot_ldblock --vcf PATH --ld-region-dir PATH [options]
 instead be supplied by the canonical LD-annotation run configuration. An
 explicit command-line value overrides the corresponding YAML value.
 
-### One population
+#### One population
 
 ```console
 postgwas annot_ldblock \
@@ -73,7 +88,7 @@ postgwas annot_ldblock \
   --output-directory results
 ```
 
-### Multiple populations
+#### Multiple populations
 
 ```console
 postgwas annot_ldblock \
@@ -85,7 +100,7 @@ postgwas annot_ldblock \
   --threads 4
 ```
 
-## Pipeline mode
+### Pipeline mode
 
 The same BED requirements apply. The pipeline reads the build from the
 indexed, single-sample PostGWAS-harmonised input and supplies the annotated VCF
@@ -117,7 +132,13 @@ To proceed directly to region clumping, use its
 [pipeline recipe](ld-clumping.md#pipeline-mode); annotation is then inserted
 automatically. Variants outside the BED blocks remain in the annotated VCF.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules annot_ldblock --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 ```console
 postgwas config export --module ld_annotation --style full --output ld_annotation.yaml
@@ -163,33 +184,6 @@ been removed. Replace any custom occurrence with
 not to a single population BED file; the validated filename template selects
 the correct build and population inside that directory.
 
-## Processing steps
-
-Validate the selected population list, read the VCF build, contig declarations,
-and indexed record count, locate and validate every selected population BED
-before creating output, start one bcftools annotation stage per
-population, pipe intermediate stages as uncompressed BCF (`-Ou`), and write the
-final stage once as compressed VCF (`-Oz`) with a TBI index
-(`--write-index=tbi`). PostGWAS checks every process, validates the temporary
-VCF metadata and index, then performs one constant-memory `bcftools query` scan
-to calculate annotation coverage and LD-block use. PostGWAS renders the CSV and
-self-contained HTML report from the same in-memory coverage evidence without
-another VCF scan. The VCF, TBI, CSV, and HTML report are published as one
-validated artifact set. A failure leaves any existing output set unchanged and
-removes incomplete
-temporary files. When detailed progress is enabled, the terminal and durable
-screen log show these six validated stages without estimating unobservable
-per-variant progress inside bcftools.
-Every completed stage prints a concise outcome using values already obtained by
-that stage: input build, contigs, and total variants; requested populations and
-per-population reference inventories; created INFO fields; output-VCF and index
-validation, including the invariant that annotation preserves the input record
-count; report preparation; and artifact-publication count. The final terminal
-summary is the single detailed presentation of overall and per-population
-coverage and all saved output names. Full paths, stage durations, bcftools
-commands, detailed coverage evidence, and failure details are written to the
-canonical log.
-
 ## Outputs
 
 By default:
@@ -216,7 +210,7 @@ annotation is
 non-filtering: unmatched variants remain in the output VCF with empty requested
 LD-block INFO fields. It does not recalculate coverage independently.
 
-## QC and logs
+### QC and logs
 
 PostGWAS confirms every requested INFO header has the expected String/Number=1
 definition, the genome build and contig declarations are preserved, and the
@@ -232,18 +226,20 @@ supplied resources but does not infer whether their population labels or
 coordinate provenance are scientifically correct; that remains the user's
 responsibility.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 LD blocks are population- and build-specific approximations. A block label is
 not a causal locus and should not be transferred between populations.
 
-## Common problems
+### Common problems
 
 Missing or unsupported VCF build metadata, a missing or invalid input VCF
 index, wrong filename pattern, mismatched `chr` naming, BED/build mismatch,
 missing population file, or unavailable bcftools.
 
-## Limitations
+### Limitations
 
 The current engine processes populations sequentially. The sequential
 population stages are required because each stage consumes the VCF emitted by
@@ -251,7 +247,42 @@ the prior stage; their intermediate files have been eliminated. Summary
 calculation requires one additional read-only streaming pass over the final
 temporary VCF but does not create a genome-scale intermediate table.
 
-## Scientific references
+### What the analysis does
+
+For each requested population, PostGWAS annotates intervals from a compressed
+BED file into a new VCF INFO field named `<POP>_LDblock` by default.
+Population-specific bcftools processes remain sequentially dependent, but they
+exchange uncompressed BCF through pipes. Only the final result is compressed
+and indexed.
+
+### Processing steps
+
+Validate the selected population list, read the VCF build, contig declarations,
+and indexed record count, locate and validate every selected population BED
+before creating output, start one bcftools annotation stage per
+population, pipe intermediate stages as uncompressed BCF (`-Ou`), and write the
+final stage once as compressed VCF (`-Oz`) with a TBI index
+(`--write-index=tbi`). PostGWAS checks every process, validates the temporary
+VCF metadata and index, then performs one constant-memory `bcftools query` scan
+to calculate annotation coverage and LD-block use. PostGWAS renders the CSV and
+self-contained HTML report from the same in-memory coverage evidence without
+another VCF scan. The VCF, TBI, CSV, and HTML report are published as one
+validated artifact set. A failure leaves any existing output set unchanged and
+removes incomplete
+temporary files. When detailed progress is enabled, the terminal and durable
+screen log show these six validated stages without estimating unobservable
+per-variant progress inside bcftools.
+Every completed stage prints a concise outcome using values already obtained by
+that stage: input build, contigs, and total variants; requested populations and
+per-population reference inventories; created INFO fields; output-VCF and index
+validation, including the invariant that annotation preserves the input record
+count; report preparation; and artifact-publication count. The final terminal
+summary is the single detailed presentation of overall and per-population
+coverage and all saved output names. Full paths, stage durations, bcftools
+commands, detailed coverage evidence, and failure details are written to the
+canonical log.
+
+### Scientific references
 
 - [Berisa and Pickrell 2016, approximately independent LD blocks](https://doi.org/10.1093/bioinformatics/btv546)
 - [bcftools annotate: BED coordinates and exact sequence-name matching](https://samtools.github.io/bcftools/bcftools#annotate)

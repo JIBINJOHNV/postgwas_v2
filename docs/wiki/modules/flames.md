@@ -1,6 +1,8 @@
-# FLAMES
+# Run FLAMES
 
-## Purpose
+<a id="flames"></a>
+
+<a id="purpose"></a>
 
 FLAMES prioritizes candidate effector genes at fine-mapped GWAS loci by combining
 variant-to-gene annotations, MAGMA gene association and tissue evidence, and
@@ -8,34 +10,7 @@ PoPS scores. PostGWAS validates and stages the inputs, runs the published
 FLAMES model with fail-closed annotation transport, validates its outputs, and publishes provenance
 metadata.
 
-## What the analysis does
-
-PostGWAS consumes the explicit `indexfile.txt` created by its fine-mapping
-handoff. It validates every indexed credible set, MAGMA table, PoPS table,
-annotation bundle, model file, feature manifest, and runtime dependency before
-annotation. Annotation and scoring use the same generated index and execute as
-argument arrays without shell interpolation.
-
-FLAMES does not consume raw GWAS summary statistics directly. In pipeline mode,
-the GWAS-VCF and the summary-statistic fields extracted from it are validated by
-the formatter and the relevant upstream fine-mapping/MAGMA stages. Standalone
-FLAMES instead validates the four scientific products it actually consumes:
-fine-mapping credible sets, MAGMA gene statistics, raw MAGMAcovar property
-P-values, and PoPS gene scores. Adding a second raw-summary-statistics input to
-FLAMES would not match the published program's interface and would duplicate
-the pipeline's upstream summary-statistics validation.
-
-The bundled published classifier is calibrated for genes within 750 kb of a
-locus. That distance is therefore a fixed model invariant, not an adjustable
-analysis default. PostGWAS also requires each input credible set to contain at
-least 0.95 cumulative posterior inclusion probability, within the configured
-numerical tolerance. Every individual PIP must be finite and in `[0, 1]`, but
-their sum may exceed one: SuSiE exports model-wide marginal PIPs, which are not
-mutually exclusive probabilities when the model contains multiple effects.
-Multiple distinct credible sets may therefore share one genomic-locus identifier;
-upstream FLAMES treats each annotation filename as a separate scoring unit.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use FLAMES after compatible fine-mapping, MAGMA gene association, MAGMA
 gene-property analysis, and PoPS scoring have completed. The credible-set
@@ -49,6 +24,28 @@ gene IDs and locus-gene row counts in validation metrics and the completion
 manifest. Missing, malformed or duplicate annotation gene identifiers still
 fail validation against the configured gene-ID contract; they are not treated
 as absent evidence.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [API annotation](#api-annotation)
+    - [Versioned local annotation](#versioned-local-annotation)
+  - [Pipeline mode](#pipeline-mode)
+    - [SuSiE with API annotation](#susie-with-api-annotation)
+    - [FINEMAP with versioned local annotation](#finemap-with-versioned-local-annotation)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -69,16 +66,20 @@ as absent evidence.
   build matching `genome_build`. For local CADD, a non-empty bgzip/tabix file,
   its `.tbi` index, tabix executable, and an explicit matching genome build.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```text
 postgwas flames [--run-config PATH] [overrides]
 postgwas pipeline --modules flames [pipeline options]
 ```
 
-## Direct mode
+### Direct mode
 
-### API annotation
+#### API annotation
 
 Run FLAMES from validated existing upstream outputs. Values not shown remain
 resolved from canonical YAML. Direct mode validates the `.gsa.out` structure but
@@ -97,7 +98,7 @@ postgwas flames \
   --output-directory results
 ```
 
-### Versioned local annotation
+#### Versioned local annotation
 
 Use a compatible VEP installation/cache and the published CADD release expected
 by the model. The CADD file must have its tabix index beside it. Pin the resource
@@ -127,9 +128,9 @@ postgwas flames \
 VEP and CADD modes can be selected independently. For mixed local/API use,
 remove only the local resource arguments for the component switched to `api`.
 
-## Pipeline mode
+### Pipeline mode
 
-### SuSiE with API annotation
+#### SuSiE with API annotation
 
 The pipeline creates the fine-mapping, MAGMA, gene-property, and PoPS inputs
 consumed by FLAMES. This GRCh37/EUR example explicitly selects standard
@@ -191,7 +192,7 @@ condition-hide=Average --covariate-direction greater` and use the corresponding
 Use `--dry-run` to perform configuration, input, annotation-resource, model,
 runtime, and command validation without invoking either upstream analysis stage.
 
-### FINEMAP with versioned local annotation
+#### FINEMAP with versioned local annotation
 
 The resource and identifier assumptions are the same as in the SuSiE example.
 This command also demonstrates local VEP/CADD resources. Fine-mapping engine
@@ -236,7 +237,13 @@ postgwas pipeline \
   --output-directory results/flames_finemap_local
 ```
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules flames --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 CLI commands above need no run YAML. To retain reusable settings, export:
 
@@ -261,23 +268,6 @@ not infer local VEP/CADD builds from filenames: local mode also requires
 `vep_cache_genome_build` or `cadd_genome_build`, respectively. It does not expose
 model distance or weighting controls because changing the published calibration
 would require a separately validated model.
-
-## Processing steps
-
-1. Resolve and validate YAML plus explicit CLI overrides once.
-2. Verify cross-module genome builds, runtime dependencies, annotation-bundle
-   structure, model, and feature manifest.
-3. Validate the indexed credible sets and the shared MAGMA/PoPS identifier
-   universe.
-4. Write the resolved configuration and a staged index with explicit annotation
-   destinations.
-5. Run upstream annotation, verify every expected feature is finite, and audit
-   annotated genes whose MAGMA or PoPS evidence was assigned zero because that
-   gene was absent from the corresponding study-specific input.
-6. Run upstream scoring; verify schemas, ranges, binary indicators, per-locus
-   score normalization, and exact agreement between prioritized and causal rows.
-7. Rewrite staged annotation paths to published paths, publish validated files,
-   build the unified HTML report, and write the completion manifest last.
 
 ## Outputs
 
@@ -306,7 +296,7 @@ fine-mapping HTML reports when those modules published one. MAGMAcovar currently
 publishes validated tabular results and its canonical log rather than a separate
 HTML report; the FLAMES report records its consumed result file in provenance.
 
-## QC and logs
+### QC and logs
 
 Review cumulative PIP per credible set (including valid sums above one for
 multi-effect marginal PIPs); chromosome and build declarations; locus-gene rows
@@ -327,7 +317,9 @@ validated reference snapshot. A failed stage remains below 100%, and the final
 stage completes only after validated files are published and the completion
 manifest is written.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 `FLAMES_scaled` is normalized within a locus and supports ranking genes in that
 locus. It is not a posterior probability that a gene is causal. The reported
@@ -335,7 +327,7 @@ estimated cumulative precision reflects calibration on the upstream benchmark,
 so transferability depends on similarity to that calibration setting and on the
 completeness and compatibility of the supplied evidence.
 
-## Common problems
+### Common problems
 
 Execution stops before analysis for missing resources, malformed or incomplete
 credible sets, build disagreement, duplicate or invalid gene identifiers,
@@ -343,7 +335,7 @@ non-finite statistics, no exact MAGMA/PoPS gene overlap, absent dependencies, or
 incompatible local VEP/CADD resources. Existing outputs require `--overwrite`
 unless `--resume` can validate the complete manifest and all fingerprints.
 
-## Limitations
+### Limitations
 
 API mode uses HTTPS Ensembl VEP and CADD v1.6 services selected by the canonical
 `modules.flames.annotation_api` configuration. Service content and availability may change, so API-mode runs
@@ -375,7 +367,51 @@ multiplied by that variant's PIP. The sum and maximum across variants are then
 computed once per gene; a validated one-to-one merge prevents duplicated gene
 rows when multiple credible variants affect the same gene.
 
-## Scientific references
+### What the analysis does
+
+PostGWAS consumes the explicit `indexfile.txt` created by its fine-mapping
+handoff. It validates every indexed credible set, MAGMA table, PoPS table,
+annotation bundle, model file, feature manifest, and runtime dependency before
+annotation. Annotation and scoring use the same generated index and execute as
+argument arrays without shell interpolation.
+
+FLAMES does not consume raw GWAS summary statistics directly. In pipeline mode,
+the GWAS-VCF and the summary-statistic fields extracted from it are validated by
+the formatter and the relevant upstream fine-mapping/MAGMA stages. Standalone
+FLAMES instead validates the four scientific products it actually consumes:
+fine-mapping credible sets, MAGMA gene statistics, raw MAGMAcovar property
+P-values, and PoPS gene scores. Adding a second raw-summary-statistics input to
+FLAMES would not match the published program's interface and would duplicate
+the pipeline's upstream summary-statistics validation.
+
+The bundled published classifier is calibrated for genes within 750 kb of a
+locus. That distance is therefore a fixed model invariant, not an adjustable
+analysis default. PostGWAS also requires each input credible set to contain at
+least 0.95 cumulative posterior inclusion probability, within the configured
+numerical tolerance. Every individual PIP must be finite and in `[0, 1]`, but
+their sum may exceed one: SuSiE exports model-wide marginal PIPs, which are not
+mutually exclusive probabilities when the model contains multiple effects.
+Multiple distinct credible sets may therefore share one genomic-locus identifier;
+upstream FLAMES treats each annotation filename as a separate scoring unit.
+
+### Processing steps
+
+1. Resolve and validate YAML plus explicit CLI overrides once.
+2. Verify cross-module genome builds, runtime dependencies, annotation-bundle
+   structure, model, and feature manifest.
+3. Validate the indexed credible sets and the shared MAGMA/PoPS identifier
+   universe.
+4. Write the resolved configuration and a staged index with explicit annotation
+   destinations.
+5. Run upstream annotation, verify every expected feature is finite, and audit
+   annotated genes whose MAGMA or PoPS evidence was assigned zero because that
+   gene was absent from the corresponding study-specific input.
+6. Run upstream scoring; verify schemas, ranges, binary indicators, per-locus
+   score normalization, and exact agreement between prioritized and causal rows.
+7. Rewrite staged annotation paths to published paths, publish validated files,
+   build the unified HTML report, and write the completion manifest last.
+
+### Scientific references
 
 - [Schipper et al., FLAMES, Nature Genetics (2025)](https://doi.org/10.1038/s41588-025-02084-7)
 - [Official FLAMES implementation](https://github.com/Marijn-Schipper/FLAMES)

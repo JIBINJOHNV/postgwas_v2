@@ -1,49 +1,15 @@
-# Single-Cell Integration
+# Run Single-Cell Integration
 
-## Purpose
+<a id="single-cell-integration"></a>
+
+<a id="purpose"></a>
 
 The `single_cell` module provides three complementary integrations of GWAS
 evidence with cell-type data: FUMA-compatible MAGMA cell typing, scDRS cell
 scoring, and LDSC-SEG cell-type-specific heritability analysis. Select one or
 more in execution order with `--tools magma_celltype scdrs ldsc_celltype`.
 
-## What the analysis does
-
-For `magma_celltype`, the pipeline reuses PostGWAS MAGMA to convert
-variant-level GWAS evidence into calibrated gene-association results. It then
-reuses the MAGMAcovar service to
-regress the MAGMA gene statistic on each cell-type average-expression property
-while conditioning on the configured across-cell-type average-expression
-property. The alternative hypothesis is prespecified as a positive association.
-
-For cell type \(c\), the FUMA base model is conceptually
-\(Z = \beta_0 + E_c\beta_E + A\beta_A + B\beta_B + \epsilon\), where \(Z\)
-is the MAGMA gene statistic, \(E_c\) is average expression in cell type \(c\),
-\(A\) is average expression across cell types, and \(B\) represents MAGMA's
-technical gene covariates. The implemented engine call is equivalent to
-`--model condition-hide=Average direction-covar=greater` with the property name
-resolved from configuration. FUMA writes the general modifier as
-`direction=greater`; the reused MAGMAcovar service uses MAGMA's documented
-covariate-specific spelling, `direction-covar=greater`, for the same positive
-one-sided covariate hypothesis.
-
-scDRS answers a different question. It selects a disease gene set from GWAS
-gene statistics, then scores every cell by comparing expression of those genes
-with matched control gene sets. Native output includes raw and normalized cell
-scores, Monte Carlo and pooled p-values, and optional cell-group association,
-within-group heterogeneity, continuous-annotation correlation, and gene-score
-correlation results. PostGWAS preserves those native values; it does not call
-the per-cell score a cell-type association or silently adjust its raw p-values.
-
-`ldsc_celltype` implements the official LDSC `--h2-cts` workflow. Each `.ldcts`
-line defines one annotation to test and one or more control annotations. LDSC
-runs a separate stratified LD-score regression for every line, jointly including
-the configured baseline model. The reported coefficient is the coefficient of
-the first LD-score prefix on that line; PostGWAS preserves its native one-sided
-test against a coefficient greater than zero and applies the configured
-multiple-testing methods across the complete `.ldcts` hypothesis family.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use `magma_celltype` when the question is whether cell-type average-expression
 properties predict MAGMA gene association. Use `scdrs` when the question is
@@ -52,6 +18,33 @@ a GWAS-derived disease gene set. Use `ldsc_celltype` when the question is whethe
 SNP heritability is enriched in a predefined cell-type annotation after baseline
 and all-genes control adjustment. Use pipeline mode when starting from a
 harmonised GWAS-VCF and direct mode with exact method-specific inputs.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [MAGMA cell typing](#magma-cell-typing)
+    - [scDRS from an existing gene set](#scdrs-from-an-existing-gene-set)
+    - [scDRS from existing MAGMA gene statistics](#scdrs-from-existing-magma-gene-statistics)
+    - [LDSC cell typing from munged statistics](#ldsc-cell-typing-from-munged-statistics)
+  - [Pipeline mode](#pipeline-mode)
+    - [MAGMA cell typing](#magma-cell-typing-1)
+    - [scDRS](#scdrs)
+    - [LDSC cell typing](#ldsc-cell-typing)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+    - [Reference inputs and downloads](#reference-inputs-and-downloads)
+    - [Implementation architecture](#implementation-architecture)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -138,7 +131,11 @@ The expression covariate matrix and H5AD atlas are processed biological inputs.
 The GWAS formatter does not create them, and this module does not perform FASTQ
 processing, alignment, study-level cell QC, clustering, or annotation.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```text
 postgwas single_cell --tools magma_celltype --magma-gene-results-file PATH \
@@ -159,9 +156,9 @@ postgwas single_cell --tools ldsc_celltype \
   --ldsc-celltype-weights-prefix reference/weights. [options]
 ```
 
-## Direct mode
+### Direct mode
 
-### MAGMA cell typing
+#### MAGMA cell typing
 
 ```console
 postgwas single_cell \
@@ -175,7 +172,7 @@ postgwas single_cell \
 MAGMA is resolved from `resources.executables.magma` (default `magma`) and
 validated on `PATH` before analysis.
 
-### scDRS from an existing gene set
+#### scDRS from an existing gene set
 
 This example assumes human gene symbols in the `.gs` and H5AD, raw counts in
 `adata.X`, and a `cell_type` annotation in `adata.obs`. Declare the actual matrix
@@ -192,7 +189,7 @@ postgwas single_cell \
   --output-directory results
 ```
 
-### scDRS from existing MAGMA gene statistics
+#### scDRS from existing MAGMA gene statistics
 
 This direct mode constructs the disease gene set from a completed, headered
 `.genes.out`, not the `.genes.raw` used by MAGMA cell typing. The example assumes
@@ -213,7 +210,7 @@ postgwas single_cell \
   --output-directory results
 ```
 
-### LDSC cell typing from munged statistics
+#### LDSC cell typing from munged statistics
 
 Use a matched GRCh37/EUR reference release for this example. The direct input
 is already munged; a formatter table is not interchangeable with it.
@@ -231,9 +228,9 @@ postgwas single_cell \
   --output-directory results
 ```
 
-## Pipeline mode
+### Pipeline mode
 
-### MAGMA cell typing
+#### MAGMA cell typing
 
 This example uses the packaged GRCh37/EUR MAGMA settings and NCBI/Entrez gene
 locations. The expression matrix must use matching Entrez IDs. For an Ensembl
@@ -261,7 +258,7 @@ creates MAGMA SNP and p-value tables from the GWAS-VCF; MAGMA produces one
 validated primary `.genes.raw`; and the single-cell stage runs and normalizes
 the cell-type gene-property analysis.
 
-### scDRS
+#### scDRS
 
 For pipeline scDRS, the same stages are used, but the final stage consumes
 MAGMA's headered gene output and creates a weighted disease gene set first:
@@ -289,7 +286,7 @@ configured in YAML under `modules.single_cell.scdrs.magma_gene_set`. Keep these
 settings consistent with the actual crosswalk. Set `mapping_mode: exact` only
 when MAGMA and `adata.var_names` genuinely use the same identifiers.
 
-### LDSC cell typing
+#### LDSC cell typing
 
 For LDSC cell typing, pipeline mode schedules `formatter` and `single_cell`
 without MAGMA. It creates the LDSC input from the harmonised GWAS-VCF, mungs it,
@@ -315,7 +312,13 @@ postgwas pipeline \
 When LDSC cell typing is selected together with a MAGMA-based method, the
 planner schedules the union once: `formatter`, `magma`, and `single_cell`.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules single_cell --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 `modules.single_cell.tools` is the canonical ordered tool selection and is
 overridden by `--tools`. The accepted values are `magma_celltype`, `scdrs`, and
@@ -337,7 +340,241 @@ case resolves to the FUMA base model and positive one-sided direction. The
 remaining MAGMAcovar missingness, overlap, executable, staging, and validation
 settings continue to be owned and logged by the reused MAGMAcovar service.
 
-## Processing steps
+## Outputs
+
+For `magma_celltype`, the primary output is the configured
+`results/<dataset>_magma_celltype.tsv` table. It contains the dataset identifier,
+cell type, MAGMA gene count, coefficient, standardized coefficient, standard
+error, raw p-value, adjusted
+p-values, and significance flags. The native MAGMAcovar result and log are
+retained below the configured engine directory. The module also writes its
+canonical log, resolved configuration, and completion manifest.
+
+scDRS outputs are retained under `engines/<dataset>_scdrs/`:
+
+- `<trait>.score.gz` and `<trait>.full_score.gz`;
+- `<trait>.scdrs_group.<annotation>` for each group annotation;
+- `<trait>.scdrs_cell_corr` when continuous correlations are selected;
+- `<trait>.scdrs_gene` when gene analysis is selected;
+- a PostGWAS QC report containing H5AD, gene-set, covariate, software, and
+  scientific-setting provenance, input and post-filter analysis group counts,
+  and the fixed upstream scDRS 1.0.3 internal seed;
+- for MAGMA construction, the mapped gene-statistics table, generated `.gs`,
+  and identifier-mapping summary; the checksummed source crosswalk remains the
+  row-level mapping provenance.
+
+All three methods use independent, tool-scoped completion manifests. Changing
+an input owned by one method does not invalidate an otherwise identical result
+from another, and one selected method is never mistaken for completion of a
+different method.
+
+LDSC cell typing writes:
+
+- `results/<dataset>_ldsc_celltype.tsv`, using the shared normalized cell-type
+  schema. `beta` is the native LDSC annotation coefficient; gene-count and
+  standardized-beta fields are `NA` because LDSC does not report them;
+- `engines/<dataset>_ldsc_celltype/<dataset>.cell_type_results.txt` and the
+  native LDSC `.log`;
+- the absolute-prefix `.ldcts` actually passed to LDSC;
+- in pipeline/formatter mode, the munged `.sumstats.gz` and munging log;
+- a QC YAML containing software version, cell types, declared build/ancestry,
+  scientific interpretation, exact reference inventory with sizes and
+  modification times, and summary metrics;
+- a tool-scoped completion manifest. Reference panels are represented in its
+  configuration digest by the same inventory instead of hashing every large LD
+  file; summary statistics, `.ldcts`, merge list, and produced files are hashed.
+
+### QC and logs
+
+Review the selected primary MAGMA mapping, gene identifier system, gene overlap,
+missingness per property, exact MAGMAcovar command, number of tested cell types,
+correction family size, adjusted significant counts, executable identity, and
+all input/output fingerprints. A completed MAGMAcovar engine subdirectory alone
+does not mean the enclosing single-cell result completed; verify the
+single-cell completion manifest.
+
+For scDRS, also review the effective post-filter gene-set size and fraction,
+matrix-state declaration, cells and genes retained by minimal filtering,
+annotation group sizes, covariate overlap/intercept validation, native scDRS
+version, internal seed, commands, and the tool-specific completion manifest.
+
+For LDSC cell typing, review the declared genome build and population, all 22
+validated chromosomes, baseline/weight/cell-type/control prefixes, normalized
+`.ldcts`, HapMap3 merge list, munging exclusions in the native log, LDSC version,
+coefficient/standard error, one-sided P value, complete correction family, and
+tool-specific completion manifest.
+
+## Next steps
+
+### Interpretation
+
+For `magma_celltype`, a positive result indicates that genes with higher
+expression in a cell type have stronger gene-level GWAS association after adjustment for average
+expression and MAGMA's technical covariates. It does not establish that the cell
+type is causal, that the associated genes act only in that cell type, or that
+the result is independent of correlated cell-type expression profiles.
+
+A positive scDRS score or group association means that GWAS-prioritized genes
+are unusually enriched in the cell's expression profile relative to matched
+control genes. It does not identify causal cells or genes and does not provide
+the direction of a genetic, expression, abundance, or therapeutic effect.
+
+A positive LDSC cell-type result means the tested annotation has a positive
+additional per-SNP heritability contribution conditional on the baseline model
+and the other annotation prefixes on that `.ldcts` line. It is not total cell-
+type heritability, a causal cell-type probability, a locus/gene list, or evidence
+that the result is independent of correlated annotations. The native P value is
+one-sided; use a configured adjusted P value for the tested family.
+
+### Common problems
+
+Runs stop for an absent `Average` column, duplicate or nonnumeric properties,
+constant expression profiles, excessive missingness, insufficient gene-ID
+overlap, a non-calibrated primary MAGMA mapping, an incomplete MAGMA result, or
+an output hypothesis family that differs from the input cell-type columns.
+
+scDRS additionally stops for an unreadable H5AD, duplicate cell/gene IDs,
+negative/non-finite expression, fractional values declared as raw counts,
+missing annotations, malformed `.gs`, insufficient post-overlap genes, an
+oversized effective set, nonnumeric covariates, a crosswalk that is not
+one-to-one, a MAGMA identifier-type mismatch, an unsupported scDRS version, or
+partial native output. Covariates also fail when they lack the configured
+constant column, the constant differs from one, or their cell overlap is not
+above the configured threshold.
+
+LDSC cell typing additionally stops for malformed `.ldcts`, fewer than two
+prefixes per line, repeated tested annotations, missing baseline/weight/control
+prefixes, any missing chromosome LD score or `.l2.M_5_50`, missing `SNP/Z/N`,
+unparseable LDSC version, a native result family that differs from `.ldcts`,
+non-finite coefficients, nonpositive standard errors, partial native output, or
+provenance mismatch during resume.
+
+### Limitations
+
+The MAGMA path covers FUMA workflow step 1 for one aggregated dataset. FUMA's
+optional forward-selection and cross-dataset conditional analyses are not yet
+implemented. LDSC `--h2-cts` is implemented, but general-purpose annotation
+construction/LD-score estimation and arbitrary partitioned-heritability models
+are not part of this module. CELLECT-LDSC, SEISMIC, and scPagwas are not
+implemented.
+
+The scDRS implementation reads `adata.X` only. It does not yet materialize
+`raw.X` or a named layer into a derived H5AD, remove duplicated CELLxGENE
+observations, download an atlas/crosswalk, estimate atlas-scale memory, adjust
+native p-values, or meta-analyze independent atlases. The upstream scDRS CLI
+does not expose a random-seed option. The pinned implementation calls its
+scoring method with the fixed internal default seed 0; PostGWAS records both
+that seed and that the general PostGWAS seed was not applied. A normalized
+matrix declaration is validated for non-negativity and finiteness but cannot
+prove which normalization procedure produced the stored values.
+
+Pipeline scDRS uses the resolved general MAGMA configuration and records its
+window, ancestry, mapping, and model. The packaged PostGWAS MAGMA window is not
+silently relabelled as the original scDRS paper's 10/10-kb profile.
+
+MAGMA text results do not encode enough metadata to prove genome-build,
+ancestry, or gene-identifier compatibility in direct mode. Retain the upstream
+MAGMA configuration and reference manifest.
+
+LDSC LD-score files likewise do not carry enough standardized metadata to prove
+their genome build, population, annotation derivation, or compatibility with the
+GWAS. PostGWAS verifies the declared, complete file contract and records it; the
+researcher must pin and review the release. The method consumes precomputed
+cell-type LD scores and does not derive annotations or LD scores from H5AD.
+
+#### Reference inputs and downloads
+
+PostGWAS deliberately does not select or silently download a biological atlas
+or an identifier mapping. Pin the exact files used by the study:
+
+| Input | Appropriate source | What must be checked before use |
+|---|---|---|
+| H5AD atlas | [CELLxGENE Discover published-data downloads](https://cellxgene.cziscience.com/docs/03__Download%20Published%20Data), an atlas author's repository, or another study archive | RNA assay, tissue/cell subset, primary observations, whether counts are in `X` or `raw.X`, normalization, complete-gene rather than HVG-only content, cell annotations, and consent/use constraints. |
+| Entrez-to-symbol crosswalk | A versioned [HGNC archive](https://www.genenames.org/download/archive/), NCBI Gene release, or Ensembl BioMart export | Species/build/release, source and target columns, deprecated IDs, and one-to-one mappings after restricting to the analyzed genes. Preserve the downloaded file and checksum. |
+| Native `.gs` | Study-authored gene set or the official [`scdrs munge-gs` format](https://martinjzhang.github.io/scDRS/file_format.html) | Exact `TRAIT`/`GENESET` header, one consistent weighted or unweighted representation per trait, identifier compatibility, and effective overlap after filtering. |
+| MAGMA gene result | PostGWAS MAGMA pipeline output, or a separately retained MAGMA run for direct mode | Genome build, ancestry-matched LD, gene-location release, window/model, identifier type, and complete successful provenance. |
+| Cell-type `.ldcts` plus LD scores | A versioned [official LDSC-SEG release](https://github.com/bulik/ldsc/wiki/Cell-type-specific-analyses), or LD scores created from a documented annotation and ancestry-matched reference panel | The first prefix is the tested annotation, later prefixes are controls, chromosomes 1–22 are complete, `.l2.M_5_50` files match the LD scores, and annotation/build/population provenance is retained. |
+| Baseline LD scores, weights, and HapMap3 list | The matching release linked by the [official LDSC cell-type tutorial](https://github.com/bulik/ldsc/wiki/Cell-type-specific-analyses) | All resources belong to the same reference population/build/release and use the SNP universe expected by the selected LDSC implementation. Do not mix baseline, weights, and cell-type releases. |
+
+For the complete software setup, follow the
+[installation guide](../getting-started/installation.md). In a source checkout,
+`pip install -e '.[analysis,single-cell]'` installs the declared Python extras;
+it does not by itself install the MAGMA/LDSC executables or download the atlases,
+crosswalks, and LD-score reference panels described above.
+
+#### Implementation architecture
+
+The module uses a registry-backed method hierarchy so each integration method
+owns its command-line options, preflight, execution, validation, and result
+publication:
+
+```text
+single_cell/
+├── cli.py
+├── service.py
+└── methods/
+    ├── base.py
+    ├── registry.py
+    ├── magma_celltype/
+    │   ├── cli.py
+    │   ├── analysis.py
+    │   └── method.py
+    ├── scdrs/
+    │   ├── cli.py
+    │   ├── method.py
+    │   └── runner.py
+    └── ldsc_celltype/
+        ├── cli.py
+        ├── analysis.py
+        ├── method.py
+        └── runner.py
+```
+
+The shared service resolves configuration once, executes registered methods in
+the order given by `modules.single_cell.tools`, and combines non-colliding
+artifacts. MAGMA cell typing delegates native execution to the existing
+`magmacovar` module. LDSC cell typing reuses the existing formatter's LDSC
+contract and the existing LDSC command builders and munging policy. New methods
+must implement the common method contract and be added to the registry and
+schema; all method defaults remain in the canonical `single_cell.yaml`.
+
+### What the analysis does
+
+For `magma_celltype`, the pipeline reuses PostGWAS MAGMA to convert
+variant-level GWAS evidence into calibrated gene-association results. It then
+reuses the MAGMAcovar service to
+regress the MAGMA gene statistic on each cell-type average-expression property
+while conditioning on the configured across-cell-type average-expression
+property. The alternative hypothesis is prespecified as a positive association.
+
+For cell type \(c\), the FUMA base model is conceptually
+\(Z = \beta_0 + E_c\beta_E + A\beta_A + B\beta_B + \epsilon\), where \(Z\)
+is the MAGMA gene statistic, \(E_c\) is average expression in cell type \(c\),
+\(A\) is average expression across cell types, and \(B\) represents MAGMA's
+technical gene covariates. The implemented engine call is equivalent to
+`--model condition-hide=Average direction-covar=greater` with the property name
+resolved from configuration. FUMA writes the general modifier as
+`direction=greater`; the reused MAGMAcovar service uses MAGMA's documented
+covariate-specific spelling, `direction-covar=greater`, for the same positive
+one-sided covariate hypothesis.
+
+scDRS answers a different question. It selects a disease gene set from GWAS
+gene statistics, then scores every cell by comparing expression of those genes
+with matched control gene sets. Native output includes raw and normalized cell
+scores, Monte Carlo and pooled p-values, and optional cell-group association,
+within-group heterogeneity, continuous-annotation correlation, and gene-score
+correlation results. PostGWAS preserves those native values; it does not call
+the per-cell score a cell-type association or silently adjust its raw p-values.
+
+`ldsc_celltype` implements the official LDSC `--h2-cts` workflow. Each `.ldcts`
+line defines one annotation to test and one or more control annotations. LDSC
+runs a separate stratified LD-score regression for every line, jointly including
+the configured baseline model. The reported coefficient is the coefficient of
+the first LD-score prefix on that line; PostGWAS preserves its native one-sided
+test against a coefficient greater than zero and applies the configured
+multiple-testing methods across the complete `.ldcts` hypothesis family.
+
+### Processing steps
 
 The `magma_celltype` path performs these steps:
 
@@ -391,203 +628,7 @@ The LDSC cell-type path performs these steps:
 6. Publish the engine and normalized result from an isolated partial directory,
    write QC/reference provenance, and checksum the inputs and outputs for resume.
 
-## Outputs
-
-For `magma_celltype`, the primary output is the configured
-`results/<dataset>_magma_celltype.tsv` table. It contains the dataset identifier,
-cell type, MAGMA gene count, coefficient, standardized coefficient, standard
-error, raw p-value, adjusted
-p-values, and significance flags. The native MAGMAcovar result and log are
-retained below the configured engine directory. The module also writes its
-canonical log, resolved configuration, and completion manifest.
-
-scDRS outputs are retained under `engines/<dataset>_scdrs/`:
-
-- `<trait>.score.gz` and `<trait>.full_score.gz`;
-- `<trait>.scdrs_group.<annotation>` for each group annotation;
-- `<trait>.scdrs_cell_corr` when continuous correlations are selected;
-- `<trait>.scdrs_gene` when gene analysis is selected;
-- a PostGWAS QC report containing H5AD, gene-set, covariate, software, and
-  scientific-setting provenance, input and post-filter analysis group counts,
-  and the fixed upstream scDRS 1.0.3 internal seed;
-- for MAGMA construction, the mapped gene-statistics table, generated `.gs`,
-  and identifier-mapping summary; the checksummed source crosswalk remains the
-  row-level mapping provenance.
-
-All three methods use independent, tool-scoped completion manifests. Changing
-an input owned by one method does not invalidate an otherwise identical result
-from another, and one selected method is never mistaken for completion of a
-different method.
-
-LDSC cell typing writes:
-
-- `results/<dataset>_ldsc_celltype.tsv`, using the shared normalized cell-type
-  schema. `beta` is the native LDSC annotation coefficient; gene-count and
-  standardized-beta fields are `NA` because LDSC does not report them;
-- `engines/<dataset>_ldsc_celltype/<dataset>.cell_type_results.txt` and the
-  native LDSC `.log`;
-- the absolute-prefix `.ldcts` actually passed to LDSC;
-- in pipeline/formatter mode, the munged `.sumstats.gz` and munging log;
-- a QC YAML containing software version, cell types, declared build/ancestry,
-  scientific interpretation, exact reference inventory with sizes and
-  modification times, and summary metrics;
-- a tool-scoped completion manifest. Reference panels are represented in its
-  configuration digest by the same inventory instead of hashing every large LD
-  file; summary statistics, `.ldcts`, merge list, and produced files are hashed.
-
-## QC and logs
-
-Review the selected primary MAGMA mapping, gene identifier system, gene overlap,
-missingness per property, exact MAGMAcovar command, number of tested cell types,
-correction family size, adjusted significant counts, executable identity, and
-all input/output fingerprints. A completed MAGMAcovar engine subdirectory alone
-does not mean the enclosing single-cell result completed; verify the
-single-cell completion manifest.
-
-For scDRS, also review the effective post-filter gene-set size and fraction,
-matrix-state declaration, cells and genes retained by minimal filtering,
-annotation group sizes, covariate overlap/intercept validation, native scDRS
-version, internal seed, commands, and the tool-specific completion manifest.
-
-For LDSC cell typing, review the declared genome build and population, all 22
-validated chromosomes, baseline/weight/cell-type/control prefixes, normalized
-`.ldcts`, HapMap3 merge list, munging exclusions in the native log, LDSC version,
-coefficient/standard error, one-sided P value, complete correction family, and
-tool-specific completion manifest.
-
-## Interpretation
-
-For `magma_celltype`, a positive result indicates that genes with higher
-expression in a cell type have stronger gene-level GWAS association after adjustment for average
-expression and MAGMA's technical covariates. It does not establish that the cell
-type is causal, that the associated genes act only in that cell type, or that
-the result is independent of correlated cell-type expression profiles.
-
-A positive scDRS score or group association means that GWAS-prioritized genes
-are unusually enriched in the cell's expression profile relative to matched
-control genes. It does not identify causal cells or genes and does not provide
-the direction of a genetic, expression, abundance, or therapeutic effect.
-
-A positive LDSC cell-type result means the tested annotation has a positive
-additional per-SNP heritability contribution conditional on the baseline model
-and the other annotation prefixes on that `.ldcts` line. It is not total cell-
-type heritability, a causal cell-type probability, a locus/gene list, or evidence
-that the result is independent of correlated annotations. The native P value is
-one-sided; use a configured adjusted P value for the tested family.
-
-## Common problems
-
-Runs stop for an absent `Average` column, duplicate or nonnumeric properties,
-constant expression profiles, excessive missingness, insufficient gene-ID
-overlap, a non-calibrated primary MAGMA mapping, an incomplete MAGMA result, or
-an output hypothesis family that differs from the input cell-type columns.
-
-scDRS additionally stops for an unreadable H5AD, duplicate cell/gene IDs,
-negative/non-finite expression, fractional values declared as raw counts,
-missing annotations, malformed `.gs`, insufficient post-overlap genes, an
-oversized effective set, nonnumeric covariates, a crosswalk that is not
-one-to-one, a MAGMA identifier-type mismatch, an unsupported scDRS version, or
-partial native output. Covariates also fail when they lack the configured
-constant column, the constant differs from one, or their cell overlap is not
-above the configured threshold.
-
-LDSC cell typing additionally stops for malformed `.ldcts`, fewer than two
-prefixes per line, repeated tested annotations, missing baseline/weight/control
-prefixes, any missing chromosome LD score or `.l2.M_5_50`, missing `SNP/Z/N`,
-unparseable LDSC version, a native result family that differs from `.ldcts`,
-non-finite coefficients, nonpositive standard errors, partial native output, or
-provenance mismatch during resume.
-
-## Limitations
-
-The MAGMA path covers FUMA workflow step 1 for one aggregated dataset. FUMA's
-optional forward-selection and cross-dataset conditional analyses are not yet
-implemented. LDSC `--h2-cts` is implemented, but general-purpose annotation
-construction/LD-score estimation and arbitrary partitioned-heritability models
-are not part of this module. CELLECT-LDSC, SEISMIC, and scPagwas are not
-implemented.
-
-The scDRS implementation reads `adata.X` only. It does not yet materialize
-`raw.X` or a named layer into a derived H5AD, remove duplicated CELLxGENE
-observations, download an atlas/crosswalk, estimate atlas-scale memory, adjust
-native p-values, or meta-analyze independent atlases. The upstream scDRS CLI
-does not expose a random-seed option. The pinned implementation calls its
-scoring method with the fixed internal default seed 0; PostGWAS records both
-that seed and that the general PostGWAS seed was not applied. A normalized
-matrix declaration is validated for non-negativity and finiteness but cannot
-prove which normalization procedure produced the stored values.
-
-Pipeline scDRS uses the resolved general MAGMA configuration and records its
-window, ancestry, mapping, and model. The packaged PostGWAS MAGMA window is not
-silently relabelled as the original scDRS paper's 10/10-kb profile.
-
-MAGMA text results do not encode enough metadata to prove genome-build,
-ancestry, or gene-identifier compatibility in direct mode. Retain the upstream
-MAGMA configuration and reference manifest.
-
-LDSC LD-score files likewise do not carry enough standardized metadata to prove
-their genome build, population, annotation derivation, or compatibility with the
-GWAS. PostGWAS verifies the declared, complete file contract and records it; the
-researcher must pin and review the release. The method consumes precomputed
-cell-type LD scores and does not derive annotations or LD scores from H5AD.
-
-### Reference inputs and downloads
-
-PostGWAS deliberately does not select or silently download a biological atlas
-or an identifier mapping. Pin the exact files used by the study:
-
-| Input | Appropriate source | What must be checked before use |
-|---|---|---|
-| H5AD atlas | [CELLxGENE Discover published-data downloads](https://cellxgene.cziscience.com/docs/03__Download%20Published%20Data), an atlas author's repository, or another study archive | RNA assay, tissue/cell subset, primary observations, whether counts are in `X` or `raw.X`, normalization, complete-gene rather than HVG-only content, cell annotations, and consent/use constraints. |
-| Entrez-to-symbol crosswalk | A versioned [HGNC archive](https://www.genenames.org/download/archive/), NCBI Gene release, or Ensembl BioMart export | Species/build/release, source and target columns, deprecated IDs, and one-to-one mappings after restricting to the analyzed genes. Preserve the downloaded file and checksum. |
-| Native `.gs` | Study-authored gene set or the official [`scdrs munge-gs` format](https://martinjzhang.github.io/scDRS/file_format.html) | Exact `TRAIT`/`GENESET` header, one consistent weighted or unweighted representation per trait, identifier compatibility, and effective overlap after filtering. |
-| MAGMA gene result | PostGWAS MAGMA pipeline output, or a separately retained MAGMA run for direct mode | Genome build, ancestry-matched LD, gene-location release, window/model, identifier type, and complete successful provenance. |
-| Cell-type `.ldcts` plus LD scores | A versioned [official LDSC-SEG release](https://github.com/bulik/ldsc/wiki/Cell-type-specific-analyses), or LD scores created from a documented annotation and ancestry-matched reference panel | The first prefix is the tested annotation, later prefixes are controls, chromosomes 1–22 are complete, `.l2.M_5_50` files match the LD scores, and annotation/build/population provenance is retained. |
-| Baseline LD scores, weights, and HapMap3 list | The matching release linked by the [official LDSC cell-type tutorial](https://github.com/bulik/ldsc/wiki/Cell-type-specific-analyses) | All resources belong to the same reference population/build/release and use the SNP universe expected by the selected LDSC implementation. Do not mix baseline, weights, and cell-type releases. |
-
-For the complete software setup, follow the
-[installation guide](../getting-started/installation.md). In a source checkout,
-`pip install -e '.[analysis,single-cell]'` installs the declared Python extras;
-it does not by itself install the MAGMA/LDSC executables or download the atlases,
-crosswalks, and LD-score reference panels described above.
-
-### Implementation architecture
-
-The module uses a registry-backed method hierarchy so each integration method
-owns its command-line options, preflight, execution, validation, and result
-publication:
-
-```text
-single_cell/
-├── cli.py
-├── service.py
-└── methods/
-    ├── base.py
-    ├── registry.py
-    ├── magma_celltype/
-    │   ├── cli.py
-    │   ├── analysis.py
-    │   └── method.py
-    ├── scdrs/
-    │   ├── cli.py
-    │   ├── method.py
-    │   └── runner.py
-    └── ldsc_celltype/
-        ├── cli.py
-        ├── analysis.py
-        ├── method.py
-        └── runner.py
-```
-
-The shared service resolves configuration once, executes registered methods in
-the order given by `modules.single_cell.tools`, and combines non-colliding
-artifacts. MAGMA cell typing delegates native execution to the existing
-`magmacovar` module. LDSC cell typing reuses the existing formatter's LDSC
-contract and the existing LDSC command builders and munging policy. New methods
-must implement the common method contract and be added to the registry and
-schema; all method defaults remain in the canonical `single_cell.yaml`.
-
-## Scientific references
+### Scientific references
 
 - [scDRS implementation evidence review](../reference/scdrs-evidence-review.md)
 - [Zhang et al. 2022, scDRS](https://doi.org/10.1038/s41588-022-01167-z)

@@ -1,33 +1,14 @@
-# LD Clumping
+# Run LD Clumping
 
-## Purpose
+<a id="ld-clumping"></a>
+
+<a id="purpose"></a>
 
 LD clumping identifies approximately independent association signals and
 groups them into genomic loci using population-matched linkage disequilibrium
 (LD) information.
 
-## What the analysis does
-
-PostGWAS supports one or more configured methods:
-
-- `region` keeps the strongest variant in each population-specific annotated
-  LD block.
-- `standard` performs two r² clumping passes and merges nearby LD boundaries
-  into genomic risk loci.
-- `cojo-slct` uses the existing GCTA-COJO stepwise-selection implementation,
-  preserves every selected signal and its marginal and joint statistics, and
-  groups nearby selected signals into physical loci after model fitting.
-
-The `region` and `standard` methods rank variants by `LP` (-log10 P) rather than
-by a recovered P value. For sufficiently large LP, conversion to a Float64 raw
-P value underflows to `0.0`. Ranking directly by LP preserves distinctions
-between those extreme associations instead of creating artificial ties.
-
-Every selected method is required to succeed. A failed method makes the command
-fail, and analysis outputs created or changed during the attempt are renamed
-with a `.partial.<run-id>` suffix.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use LD clumping after harmonisation to identify approximately independent
 signals. The `region` method requires LD-block annotations, normally produced
@@ -36,6 +17,34 @@ for [Fine Mapping](fine-mapping.md). Use reference data whose ancestry and
 genome build match the study. Fine-mapping pipelines consume the `standard`
 FUMA-style loci; `region` is an alternative block-based summary and its loci
 should not be combined with the standard locus definition.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Direct mode](#direct-mode)
+    - [Region-based pruning](#region-based-pruning)
+    - [Region and standard clumping](#region-and-standard-clumping)
+    - [Standard r² clumping](#standard-r²-clumping)
+    - [GCTA-COJO selection](#gcta-cojo-selection)
+  - [Pipeline mode](#pipeline-mode)
+    - [Region-based pruning](#region-based-pruning-1)
+    - [Standard r² clumping](#standard-r²-clumping-1)
+    - [GCTA-COJO selection](#gcta-cojo-selection-1)
+    - [Region and standard clumping together](#region-and-standard-clumping-together)
+- [CLI options](#cli-options)
+  - [GCTA-COJO selection and physical loci](#gcta-cojo-selection-and-physical-loci)
+  - [Allele handling](#allele-handling)
+  - [Preparing the standard LD reference](#preparing-the-standard-ld-reference)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -87,7 +96,9 @@ BIM identifier convention so the canonical GCTA `.ma` export uses matching SNP
 IDs. GCTA's exact ID, allele, frequency, overlap, sample-count, executable, and
 version checks remain unchanged.
 
-## Direct mode
+## Command examples
+
+### Direct mode
 
 Inspect the current command and accepted options:
 
@@ -107,7 +118,7 @@ postgwas config export \
 CLI values override canonical YAML values. Argparse supplies no independent
 scientific defaults.
 
-### Region-based pruning
+#### Region-based pruning
 
 Run annotated-region pruning only:
 
@@ -121,7 +132,7 @@ postgwas ld_clump \
   --output-directory results
 ```
 
-### Region and standard clumping
+#### Region and standard clumping
 
 Run both packaged methods explicitly:
 
@@ -136,7 +147,7 @@ postgwas ld_clump \
   --output-directory results
 ```
 
-### Standard r² clumping
+#### Standard r² clumping
 
 Run standard r² clumping only:
 
@@ -151,7 +162,7 @@ postgwas ld_clump \
   --output-directory results
 ```
 
-### GCTA-COJO selection
+#### GCTA-COJO selection
 
 Run GCTA stepwise selection and group its signals at the configured distance
 (250 kb by default):
@@ -167,7 +178,7 @@ postgwas ld_clump \
   --output-directory results
 ```
 
-## Pipeline mode
+### Pipeline mode
 
 Every recipe starts from an indexed, single-sample PostGWAS-harmonised VCF.
 Choose the method explicitly so its required resources and preceding steps are
@@ -179,7 +190,7 @@ unambiguous:
 | `standard` | No annotation or formatter prerequisite | Prepared indexed pairwise-LD directory with its manifest and inventories |
 | `cojo-slct` | GCTA formatter table, with BIM-compatible IDs | PLINK BED/BIM/FAM reference prefix and GCTA executable |
 
-### Region-based pruning
+#### Region-based pruning
 
 ```console
 postgwas pipeline \
@@ -194,7 +205,7 @@ postgwas pipeline \
   --output-directory results/region_pipeline
 ```
 
-### Standard r² clumping
+#### Standard r² clumping
 
 ```console
 postgwas pipeline \
@@ -208,7 +219,7 @@ postgwas pipeline \
   --output-directory results/standard_pipeline
 ```
 
-### GCTA-COJO selection
+#### GCTA-COJO selection
 
 ```console
 postgwas pipeline \
@@ -222,7 +233,7 @@ postgwas pipeline \
   --output-directory results/cojo_clumping_pipeline
 ```
 
-### Region and standard clumping together
+#### Region and standard clumping together
 
 ```console
 postgwas pipeline \
@@ -248,7 +259,13 @@ options. Run [Filtering](filtering.md#pipeline-mode) separately first, then use
 its validated filtered VCF as `--vcf` here; do not assume help success or a
 different resource path repairs that parser conflict.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules ld_clump --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 The packaged configuration follows FUMA-style definitions: independent
 significant variants use `lead_pvalue` and `clump_r2`; candidate GWAS variants
@@ -427,76 +444,6 @@ logic with exact canonical allele IDs and bidirectional upper-triangle lookup.
 See the [FUMA implementation](https://github.com/vufuma/FUMA-webapp/blob/master/scripts/getld/getLD.py)
 and [PLINK 1.9 LD documentation](https://www.cog-genomics.org/plink/1.9/ld).
 
-## Processing steps
-
-1. Validate the input GWAS-VCF fields, embedded sample, genome build, and
-   indexed record count.
-2. Validate the selected reference contracts. For `region`, this is the
-   population LD-block INFO declaration in the VCF. For `standard`, this is
-   the versioned manifest, build, population, LD window, r²/MAF floors,
-   orientation, and allele-order contract. For `cojo-slct`, this is the PLINK
-   BED/BIM/FAM set, complete BIM scan and identifier convention, reference
-   sample count, and supported GCTA runtime. Standard per-chromosome files are
-   checked after the significant chromosomes are known because chromosomes
-   without a variant at `lead_pvalue` do not require a reference file.
-3. Extract the configured biallelic GWAS fields without changing allele
-   orientation or effect statistics.
-4. For `region`, audit genome-wide-significant variants without the configured
-   population LD-block annotation, select the strongest-LP variant per
-   annotated LD block, and write both complete and genome-wide-significant
-   pruned results.
-5. For `standard`, process chromosomes in a memory-bounded worker pool,
-   validate indexes against the inventory, batch both LD endpoint directions,
-   and apply the two configured FUMA-style r² clumping stages.
-6. For `cojo-slct`, create the canonical GCTA `.ma` file through the existing
-   formatter, run the existing GCTA `--cojo-slct` service, merge and validate
-   each chromosome's selected signals and joint statistics, and group those
-   signals using `cojo.merge_distance_bp`. Under the packaged
-   `selection_only` output contract, do not run the scientifically separate
-   genome-wide `--cojo-cond` analysis or publish its `.cma.cojo` table.
-7. Define standard association boundaries, merge loci within the configured distance,
-   renumber loci, and validate method outputs.
-8. Render one reconciled terminal summary, machine-readable CSV, and
-   self-contained HTML report from the validated in-memory method results, then
-   finalise the canonical log. Reporting does not reread the VCF or LD files and
-   does not recalculate variants, LD, or loci.
-
-The subordinate `LD clumping analysis progress` display uses the shared
-PostGWAS stage-progress system. It reports input GWAS-VCF validation and
-method-specific reference validation as separate timed stages, followed by each
-selected clumping method and report publication. Their aligned outcomes show
-the validated input and reference evidence described above. A failed method
-leaves the progress below 100% and identifies the failed stage; report
-publication reaches 100% only after both report files have been written
-successfully.
-
-Chromosome progress reports excluded significant indexes by their actual
-reference-audit reason rather than as an unexplained warning total. Each
-reported chromosome shows a GWS input/retained/excluded reconciliation, with
-the clumping and exclusion details indented beneath it, for example
-`chr1 GWS variants: 1,835 input · 1,825 retained · 10 excluded`, followed by
-`Clumping results: 70 independent · 32 lead · 24 loci` and
-`Excluded GWS variants: not found 8 · allele mismatch 2`. Missing
-chromosome resources, exact-position absence, allele mismatch, and the
-reference-MAF floor are counted separately. Any non-exclusion diagnostic
-warning is shown separately with a pointer to the detailed log. The final
-terminal summary groups all excluded GWS variants beneath their mutually
-exclusive LD-reference reason, and the HTML report uses the same terminology.
-Both surfaces state the analysis limitation directly: excluded GWS variants
-were not used in LD clumping, so additional independent signals or loci may be
-missing.
-
-After final locus merging and global locus numbering, PostGWAS compares every
-excluded significant index with the inclusive `CHR:START-END` boundaries of
-the reported loci. The audit distinguishes
-`inside_reported_locus_boundary` from
-`outside_all_reported_locus_boundaries` and records an overlapping genomic
-locus ID when present. This is coordinate containment only: because the index
-failed reference validation, it is never relabelled as an LD member and did not
-contribute to clumping, locus boundaries, or locus seeding. Missing-reference
-chromosomes necessarily classify outside all reported boundaries because no
-locus is created for a skipped chromosome.
-
 ## Outputs
 
 Region outputs include the extracted table, all pruned variants, significant
@@ -600,7 +547,7 @@ has `status: partial_reference` even when valid loci were produced elsewhere.
 If every significant variant is excluded, the analysis fails instead of
 publishing an empty result.
 
-## QC and logs
+### QC and logs
 
 The canonical log and resolved-configuration snapshot record selected methods,
 thresholds, genome build, MHC exclusions, reference-manifest properties,
@@ -626,7 +573,9 @@ file follows `missing_chromosome_action`; an incompatible reference manifest
 remains fatal because continuing would mix genome builds, populations, or LD
 contracts.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 Lead and independent variants represent association structure under the
 selected thresholds and reference panel. A lead variant is not necessarily the
@@ -639,7 +588,7 @@ independent significant SNPs. COJO physical loci are a reporting layer over the
 unchanged selected set; they are not LD-expanded FUMA boundaries. The current
 fine-mapping pipeline continues to consume only the `standard` result.
 
-## Common problems
+### Common problems
 
 - The `region` method fails when the selected population's LD-block INFO field
   is absent from the VCF.
@@ -661,7 +610,7 @@ fine-mapping pipeline continues to consume only the `standard` result.
   selected signals should be interpreted cautiously because LD estimates are
   less stable.
 
-## Limitations
+### Limitations
 
 Results depend on ancestry matching, genome build, reference coverage,
 P/r²/distance thresholds, and the selected method. Region blocks and
@@ -670,7 +619,98 @@ as interchangeable. COJO signals and physical intervals are a third definition
 and must also remain labelled separately. LD clumping identifies representative
 signals; it does not establish causality.
 
-## Scientific references
+### What the analysis does
+
+PostGWAS supports one or more configured methods:
+
+- `region` keeps the strongest variant in each population-specific annotated
+  LD block.
+- `standard` performs two r² clumping passes and merges nearby LD boundaries
+  into genomic risk loci.
+- `cojo-slct` uses the existing GCTA-COJO stepwise-selection implementation,
+  preserves every selected signal and its marginal and joint statistics, and
+  groups nearby selected signals into physical loci after model fitting.
+
+The `region` and `standard` methods rank variants by `LP` (-log10 P) rather than
+by a recovered P value. For sufficiently large LP, conversion to a Float64 raw
+P value underflows to `0.0`. Ranking directly by LP preserves distinctions
+between those extreme associations instead of creating artificial ties.
+
+Every selected method is required to succeed. A failed method makes the command
+fail, and analysis outputs created or changed during the attempt are renamed
+with a `.partial.<run-id>` suffix.
+
+### Processing steps
+
+1. Validate the input GWAS-VCF fields, embedded sample, genome build, and
+   indexed record count.
+2. Validate the selected reference contracts. For `region`, this is the
+   population LD-block INFO declaration in the VCF. For `standard`, this is
+   the versioned manifest, build, population, LD window, r²/MAF floors,
+   orientation, and allele-order contract. For `cojo-slct`, this is the PLINK
+   BED/BIM/FAM set, complete BIM scan and identifier convention, reference
+   sample count, and supported GCTA runtime. Standard per-chromosome files are
+   checked after the significant chromosomes are known because chromosomes
+   without a variant at `lead_pvalue` do not require a reference file.
+3. Extract the configured biallelic GWAS fields without changing allele
+   orientation or effect statistics.
+4. For `region`, audit genome-wide-significant variants without the configured
+   population LD-block annotation, select the strongest-LP variant per
+   annotated LD block, and write both complete and genome-wide-significant
+   pruned results.
+5. For `standard`, process chromosomes in a memory-bounded worker pool,
+   validate indexes against the inventory, batch both LD endpoint directions,
+   and apply the two configured FUMA-style r² clumping stages.
+6. For `cojo-slct`, create the canonical GCTA `.ma` file through the existing
+   formatter, run the existing GCTA `--cojo-slct` service, merge and validate
+   each chromosome's selected signals and joint statistics, and group those
+   signals using `cojo.merge_distance_bp`. Under the packaged
+   `selection_only` output contract, do not run the scientifically separate
+   genome-wide `--cojo-cond` analysis or publish its `.cma.cojo` table.
+7. Define standard association boundaries, merge loci within the configured distance,
+   renumber loci, and validate method outputs.
+8. Render one reconciled terminal summary, machine-readable CSV, and
+   self-contained HTML report from the validated in-memory method results, then
+   finalise the canonical log. Reporting does not reread the VCF or LD files and
+   does not recalculate variants, LD, or loci.
+
+The subordinate `LD clumping analysis progress` display uses the shared
+PostGWAS stage-progress system. It reports input GWAS-VCF validation and
+method-specific reference validation as separate timed stages, followed by each
+selected clumping method and report publication. Their aligned outcomes show
+the validated input and reference evidence described above. A failed method
+leaves the progress below 100% and identifies the failed stage; report
+publication reaches 100% only after both report files have been written
+successfully.
+
+Chromosome progress reports excluded significant indexes by their actual
+reference-audit reason rather than as an unexplained warning total. Each
+reported chromosome shows a GWS input/retained/excluded reconciliation, with
+the clumping and exclusion details indented beneath it, for example
+`chr1 GWS variants: 1,835 input · 1,825 retained · 10 excluded`, followed by
+`Clumping results: 70 independent · 32 lead · 24 loci` and
+`Excluded GWS variants: not found 8 · allele mismatch 2`. Missing
+chromosome resources, exact-position absence, allele mismatch, and the
+reference-MAF floor are counted separately. Any non-exclusion diagnostic
+warning is shown separately with a pointer to the detailed log. The final
+terminal summary groups all excluded GWS variants beneath their mutually
+exclusive LD-reference reason, and the HTML report uses the same terminology.
+Both surfaces state the analysis limitation directly: excluded GWS variants
+were not used in LD clumping, so additional independent signals or loci may be
+missing.
+
+After final locus merging and global locus numbering, PostGWAS compares every
+excluded significant index with the inclusive `CHR:START-END` boundaries of
+the reported loci. The audit distinguishes
+`inside_reported_locus_boundary` from
+`outside_all_reported_locus_boundaries` and records an overlapping genomic
+locus ID when present. This is coordinate containment only: because the index
+failed reference validation, it is never relabelled as an LD member and did not
+contribute to clumping, locus boundaries, or locus seeding. Missing-reference
+chromosomes necessarily classify outside all reported boundaries because no
+locus is created for a skipped chromosome.
+
+### Scientific references
 
 - [PLINK 1.9 LD reports and window flags](https://www.cog-genomics.org/plink/1.9/ld)
 - [PLINK 1.9 `--keep-allele-order`](https://www.cog-genomics.org/plink/1.9/data)

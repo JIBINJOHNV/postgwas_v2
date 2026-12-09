@@ -1,24 +1,43 @@
-# PoPS
+# Run PoPS
 
-## Purpose
+<a id="pops"></a>
+
+<a id="purpose"></a>
 
 PoPS prioritizes genes by learning genome-wide relationships between MAGMA gene
 association scores and a large matrix of gene features. PostGWAS uses the
 published upstream PoPS v0.2 algorithm without changing its statistical
 implementation.
 
-## What the analysis does
-
-PostGWAS validates and aligns MAGMA gene Z-scores (`ZSTAT`) or custom gene
-scores, the PoPS gene
-annotation, and every feature-matrix chunk. It then invokes the published
-upstream algorithm, verifies its required outputs, and publishes them with
-resolved configuration and completion metadata.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use PoPS after MAGMA gene association when compatible feature matrices are
 available and gene identifiers and genome context match across all resources.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [Existing MAGMA results](#existing-magma-results)
+    - [Explicit model settings](#explicit-model-settings)
+    - [Custom gene scores](#custom-gene-scores)
+    - [Alternative regression models](#alternative-regression-models)
+    - [Optional MAGMA gene-universe intersection](#optional-magma-gene-universe-intersection)
+  - [Pipeline mode](#pipeline-mode)
+    - [lasso regression](#lasso-regression)
+    - [linreg regression](#linreg-regression)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -107,16 +126,20 @@ For a standard MAGMA-backed PoPS run, supply:
   control-feature list, and FUMA's FLAMES integration uses 116 feature chunks
   plus its FUMA-compatible control list.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```text
 postgwas pops --magma-association-prefix PREFIX [options]
 postgwas pipeline --modules pops --help
 ```
 
-## Direct mode
+### Direct mode
 
-### Existing MAGMA results
+#### Existing MAGMA results
 
 ```console
 postgwas pops \
@@ -131,7 +154,7 @@ postgwas pops \
   --output-directory results
 ```
 
-### Explicit model settings
+#### Explicit model settings
 
 ```console
 postgwas pops \
@@ -152,7 +175,7 @@ postgwas pops \
   --output-directory results
 ```
 
-### Custom gene scores
+#### Custom gene scores
 
 This direct-only alternative replaces the MAGMA input; do not supply a MAGMA
 prefix with it. The packaged schema is a tab-delimited table with `ENSGID` and
@@ -186,7 +209,7 @@ postgwas pops \
   --output-directory results/pops_custom
 ```
 
-### Alternative regression models
+#### Alternative regression models
 
 `ridge` is the packaged default; `lasso` and `linreg` are also supported.
 Prespecify the model rather than choosing whichever yields preferred genes.
@@ -217,7 +240,7 @@ postgwas pops \
   --output-directory results/pops_linreg
 ```
 
-### Optional MAGMA gene-universe intersection
+#### Optional MAGMA gene-universe intersection
 
 Use this only after reviewing why the MAGMA and PoPS gene releases differ:
 
@@ -233,7 +256,7 @@ postgwas pops \
   --output-directory results
 ```
 
-## Pipeline mode
+### Pipeline mode
 
 Use a strand-aware MAGMA gene-location file from the same Ensembl gene universe
 as the PoPS annotation and feature rows. An NCBI/Entrez location file is not an
@@ -271,7 +294,7 @@ The preceding pipeline uses the default `ridge` model. Complete alternatives
 for the same GRCh37/EUR, 116-chunk resource contract follow. Replace all source
 metadata and resource placeholders exactly as above.
 
-### lasso regression
+#### lasso regression
 
 ```console
 postgwas pipeline \
@@ -293,7 +316,7 @@ postgwas pipeline \
   --output-directory results/pops_lasso
 ```
 
-### linreg regression
+#### linreg regression
 
 ```console
 postgwas pipeline \
@@ -315,7 +338,13 @@ postgwas pipeline \
   --output-directory results/pops_linreg
 ```
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules pops --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 Export the canonical YAML and edit it for reusable runs:
 
@@ -332,47 +361,6 @@ Explicit CLI values override matching YAML values. All omitted values come from
 the schema-validated YAML; the CLI does not maintain a second set of defaults.
 See the generated [Configuration Defaults](../reference/configuration-defaults.md)
 for every input schema, model, feature-selection, output, and continuation key.
-
-## Processing steps
-
-The direct PoPS screen and canonical log report these stages in order:
-
-1. validate the MAGMA gene Z-scores or custom gene scores and optional
-   gene-score covariates and covariance;
-2. validate the PoPS gene annotation, including its gene-ID, chromosome, and
-   transcription-start-site (TSS) columns;
-3. validate the feature-row file and every configured column/matrix chunk,
-   including dimensions, numeric data type, finite values, and globally unique
-   feature names;
-4. validate optional feature-subset and control-feature lists against the full
-   matrix feature universe, and ensure a supplied subset does not silently
-   remove requested controls;
-5. compare input-score, annotation, and feature-row gene identifiers and apply
-   the configured gene-universe policy;
-6. load the gene scores used to fit PoPS—MAGMA gene Z-scores (`ZSTAT`) for a
-   MAGMA-backed run or the configured score column for a custom gene-score run;
-7. adjust those PoPS fitting scores for configured covariates;
-8. test and select predictive features;
-9. fit the prediction model;
-10. calculate genome-wide PoPS scores; and
-11. validate the official PoPS outputs, build the integrated full-union TSV and
-    HTML report, and publish all required results atomically.
-
-A PoPS-only pipeline first displays the eight gene-only MAGMA prerequisite
-stages—beginning with validation of the input summary-statistics VCF, PLINK LD
-reference, and MAGMA gene-location reference—then the eleven PoPS stages above.
-Pathway stages are not included because PoPS consumes MAGMA gene-association
-results, not MAGMA pathway results.
-
-PoPS uses the configured TSS column to apply its chromosome 6 HLA-region
-exclusions during covariate projection, feature selection, and model training
-when those policies are enabled. The annotation is not used to redefine MAGMA
-gene intervals.
-
-PostGWAS writes the resolved configuration and runs upstream PoPS in an isolated
-staging directory. Required output files are checked for existence and content
-before publication. A completion manifest is written last; outputs without this
-manifest are incomplete and are never resumed.
 
 ## Outputs
 
@@ -443,7 +431,7 @@ NumPy `.npy` and SciPy sparse `.npz` custom covariance inputs are validated.
 NumPy covariance is converted in the staging directory to the sparse container
 expected by upstream PoPS; scientific values and ordering are unchanged.
 
-## QC and logs
+### QC and logs
 
 Review the declared genome build, input gene-score structure, gene-annotation
 columns and TSS range, shared-gene counts, optional control-list compatibility,
@@ -457,13 +445,15 @@ also review
 retained/excluded counts and percentages, missing-resource categories, every
 gene-level decision, and per-chromosome statistics.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 PoPS scores are relative gene-prioritization scores learned from polygenic gene
 features. They are not causal probabilities and should be interpreted alongside
 locus-based and other orthogonal evidence.
 
-## Common problems
+### Common problems
 
 Invalid or incompatible resources fail before model fitting with an actionable
 message. Failed upstream runs remain isolated below the configured staging
@@ -471,14 +461,63 @@ directory and are not presented as completed outputs. With resume enabled, only
 a complete output set carrying its completion manifest is reused. Use
 `--overwrite` to replace an existing result intentionally.
 
-## Limitations
+### Limitations
 
 PostGWAS cannot infer the genome build or ancestry from legacy PoPS matrices or
 MAGMA text outputs, so compatibility remains a user-declared scientific
 responsibility. The unchanged upstream implementation constructs dense
 covariance matrices and can require substantial memory for large gene sets.
 
-## Scientific references
+### What the analysis does
+
+PostGWAS validates and aligns MAGMA gene Z-scores (`ZSTAT`) or custom gene
+scores, the PoPS gene
+annotation, and every feature-matrix chunk. It then invokes the published
+upstream algorithm, verifies its required outputs, and publishes them with
+resolved configuration and completion metadata.
+
+### Processing steps
+
+The direct PoPS screen and canonical log report these stages in order:
+
+1. validate the MAGMA gene Z-scores or custom gene scores and optional
+   gene-score covariates and covariance;
+2. validate the PoPS gene annotation, including its gene-ID, chromosome, and
+   transcription-start-site (TSS) columns;
+3. validate the feature-row file and every configured column/matrix chunk,
+   including dimensions, numeric data type, finite values, and globally unique
+   feature names;
+4. validate optional feature-subset and control-feature lists against the full
+   matrix feature universe, and ensure a supplied subset does not silently
+   remove requested controls;
+5. compare input-score, annotation, and feature-row gene identifiers and apply
+   the configured gene-universe policy;
+6. load the gene scores used to fit PoPS—MAGMA gene Z-scores (`ZSTAT`) for a
+   MAGMA-backed run or the configured score column for a custom gene-score run;
+7. adjust those PoPS fitting scores for configured covariates;
+8. test and select predictive features;
+9. fit the prediction model;
+10. calculate genome-wide PoPS scores; and
+11. validate the official PoPS outputs, build the integrated full-union TSV and
+    HTML report, and publish all required results atomically.
+
+A PoPS-only pipeline first displays the eight gene-only MAGMA prerequisite
+stages—beginning with validation of the input summary-statistics VCF, PLINK LD
+reference, and MAGMA gene-location reference—then the eleven PoPS stages above.
+Pathway stages are not included because PoPS consumes MAGMA gene-association
+results, not MAGMA pathway results.
+
+PoPS uses the configured TSS column to apply its chromosome 6 HLA-region
+exclusions during covariate projection, feature selection, and model training
+when those policies are enabled. The annotation is not used to redefine MAGMA
+gene intervals.
+
+PostGWAS writes the resolved configuration and runs upstream PoPS in an isolated
+staging directory. Required output files are checked for existence and content
+before publication. A completion manifest is written last; outputs without this
+manifest are incomplete and are never resumed.
+
+### Scientific references
 
 - [Weeks et al. 2023, PoPS](https://doi.org/10.1038/s41588-023-01443-6)
 - [Official PoPS v0.2 implementation](https://github.com/FinucaneLab/pops)

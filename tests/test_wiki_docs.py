@@ -53,21 +53,12 @@ HARMONISATION_POLICY_SOURCE = (
 DOCUMENTATION_HOME = REPOSITORY_ROOT / "docs" / "wiki" / "home.md"
 WIKI_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "wiki-docs.yml"
 MODULE_HEADINGS = [
-    "## Purpose",
-    "## What the analysis does",
-    "## When to use it",
+    "## On this page",
     "## Input requirements",
-    "## Command",
-    "## Direct mode",
-    "## Pipeline mode",
-    "## Parameters",
-    "## Processing steps",
+    "## Command examples",
+    "## CLI options",
     "## Outputs",
-    "## QC and logs",
-    "## Interpretation",
-    "## Common problems",
-    "## Limitations",
-    "## Scientific references",
+    "## Next steps",
 ]
 
 
@@ -90,18 +81,18 @@ def test_every_analysis_module_follows_the_standard_page_structure():
         path = REPOSITORY_ROOT / page["source"]
         text = path.read_text(encoding="utf-8")
         actual = [line for line in text.splitlines() if line.startswith("## ")]
-        for heading in ("## Input requirements", "## Outputs"):
-            assert actual.count(heading) == 1, (path, heading)
-        if "## Direct mode" in actual:
-            direct = text.split("## Direct mode", 1)[1].split("\n## ", 1)[0]
-            assert "```" in direct and "postgwas " in direct, path
-        pipeline_heading = "## Pipeline mode" if "## Pipeline mode" in actual else "## Command examples"
-        assert actual.count(pipeline_heading) == 1, (path, pipeline_heading)
-        pipeline = text.split(pipeline_heading, 1)[1].split("\n## ", 1)[0]
+        assert [heading for heading in actual if heading in MODULE_HEADINGS] == MODULE_HEADINGS, path
+        sections = text.split("## Command examples", 1)[1].split("\n## ", 1)[0]
+        assert "```" in sections and "postgwas " in sections, path
         if page["slug"] == "Pathway-Enrichment":
-            assert "standalone" in pipeline.lower(), path
+            assert "standalone" in sections.lower(), path
         else:
-            assert re.search(r"postgwas pipeline\s+\\?\s*--modules", pipeline), path
+            assert re.search(r"postgwas pipeline\s+\\?\s*--modules", sections), path
+        contents = text.split("## On this page", 1)[1].split("\n## ", 1)[0]
+        for heading in MODULE_HEADINGS[1:]:
+            title = heading.removeprefix("## ")
+            anchor = title.lower().replace(" ", "-")
+            assert f"- [{title}](#{anchor})" in contents, (path, title)
 
 
 def test_harmonisation_guide_shows_standalone_cli_and_separate_run_configuration():

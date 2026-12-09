@@ -1,6 +1,8 @@
-# CALDERA
+# Run CALDERA
 
-## Purpose
+<a id="caldera"></a>
+
+<a id="purpose"></a>
 
 CALDERA prioritises the causal gene within a fine-mapped GWAS locus by
 combining PoPS gene-prioritisation scores, genomic distance, coding-variant
@@ -8,22 +10,33 @@ posterior inclusion probability, and a trained logistic model. PostGWAS
 integrates [CALDERA](https://github.com/kheilbron/caldera/tree/81a8a0308741ae986660f711bbf6a7abbd3bca19)
 at pinned upstream commit `81a8a0308741ae986660f711bbf6a7abbd3bca19`.
 
-## What the analysis does
-
-CALDERA combines, per locus, the PoPS score of each candidate gene, its
-physical distance to credible-set variants, the posterior probability that a
-coding variant drives the signal, and a pre-trained logistic model, producing
-a normalized probability that each candidate gene is the causal gene at that
-locus. PostGWAS runs the pinned upstream R implementation unchanged and
-validates its inputs and outputs around it.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use CALDERA after fine-mapping has produced 95%-credible-set variants and PoPS
 has scored candidate genes, to rank genes within each locus by combined
 evidence. It is not a substitute for reviewing locus-level evidence directly:
 scores reflect the available PoPS, distance, and coding evidence for the
 genes considered, not a demonstrated causal mechanism.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [GRCh38 with coding-gene or rsID annotation](#grch38-with-coding-gene-or-rsid-annotation)
+  - [Pipeline mode](#pipeline-mode)
+    - [FINEMAP instead of SuSiE](#finemap-instead-of-susie)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -72,14 +85,18 @@ resolved from the installed PostGWAS package. `--caldera-repository` and
 `--caldera-adapter-script` remain optional overrides for nonstandard
 development installations.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```console
 postgwas caldera --help
 postgwas pipeline --modules caldera --help
 ```
 
-## Direct mode
+### Direct mode
 
 ```console
 postgwas caldera \
@@ -90,7 +107,7 @@ postgwas caldera \
   --output-directory results
 ```
 
-### GRCh38 with coding-gene or rsID annotation
+#### GRCh38 with coding-gene or rsID annotation
 
 ```console
 postgwas caldera \
@@ -105,7 +122,7 @@ Supply correctly mapped identifiers/annotations, not a dummy column to bypass
 the build check. Column names are controlled by `input_schema` (Parameters).
 The GRCh37 coding-position resource is not a GRCh38 coordinate reference.
 
-## Pipeline mode
+### Pipeline mode
 
 This GRCh37/EUR example uses standard LD clumping and SuSiE. It requires a
 standard [PostGWAS LD reference bundle](ld-clumping.md#preparing-the-standard-ld-reference),
@@ -158,7 +175,7 @@ CALDERA converts that artifact to `locus/chr/bp/pip` using the configured
 index filenames, column names, variant-ID pattern, and locus separator. The
 converted table is retained with the result for provenance.
 
-### FINEMAP instead of SuSiE
+#### FINEMAP instead of SuSiE
 
 This alternative uses the same GRCh37/EUR, gene-identifier, and
 resource-manifest assumptions. FINEMAP requires PLINK 2 for its LD
@@ -192,7 +209,13 @@ postgwas pipeline \
   --output-directory results/caldera_finemap
 ```
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules caldera --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 Export the canonical YAML and edit it for reusable runs:
 
@@ -217,7 +240,57 @@ postgwas config export --module caldera --style full --output caldera.yaml
 | `input_schema.credible_set_coding_gene_column` | — | `c_gene` | GRCh38 coding-gene annotation column |
 | `input_schema.credible_set_rsid_column` | — | `rsid` | GRCh38 rsID column |
 
-## Processing steps
+## Outputs
+
+| Output | Description | Important columns | Interpretation |
+|---|---|---|---|
+| `results/{dataset_id}_caldera.tsv` | Gene probabilities and component evidence | `caldera` (normalized probability), `multi` (raw upstream probability), `dist`, `coding`, `pops`, `impute_pops`, `n_genes` | Probabilities validated to sum to one per locus |
+| `inputs/{dataset_id}_caldera_credible_sets.tsv` | Pipeline credible-set conversion, when applicable | `locus`, `chr`, `bp`, `pip` | Provenance record of the FLAMES-to-CALDERA conversion |
+| `run_metadata/resolved_config.yaml`, `run_metadata/{dataset_id}_caldera_completion.yaml` | Resolved configuration and completion manifest | — | — |
+| `logs/{dataset_id}_caldera.log` | PostGWAS service log | — | — |
+
+### QC and logs
+
+Review the declared genome build, input gene/variant/locus counts, upstream
+credible-set trimming, selected build, and reference paths reported at each
+completed stage, and the canonical log for the same preflight evidence.
+
+## Next steps
+
+### Interpretation
+
+CALDERA `caldera` probabilities are validated to sum to one per locus; `multi`
+is the upstream unnormalised probability. Interpret the normalized values
+relative to the candidate genes and evidence available in that locus, not as
+proof of a causal gene. Review distance, coding evidence, PoPS scores, and the
+imputed-PoPS indicator alongside the ranking. Missing or incompatible upstream
+gene evidence can affect the result even when its normalization passes.
+
+### Common problems
+
+| Problem or error | Likely cause | How to check | Solution |
+|---|---|---|---|
+| Run stops before analysis | Credible set below 95% cumulative PIP, or PIP outside `[0, 1]` | Reported row counts | Confirm the fine-mapping output is a valid 95%-credible-set table |
+| GRCh38 run fails validation | Missing `c_gene`/`rsid` column | Input-schema validation error | Supply the configured coding-annotation or rsID column; a dummy value does not satisfy the check |
+| Pipeline conversion unavailable | GRCh38 pipeline run | Pipeline mode only supports GRCh37 conversion | Run direct mode with a GRCh38 credible-set table carrying `c_gene`/`rsid`, or use GRCh37 |
+| Duplicate PoPS gene rejected | Non-unique `ENSGID` in the PoPS predictions file | Input validation error | De-duplicate the PoPS `.preds` file upstream |
+
+### Limitations
+
+The upstream coding-variant position resource is GRCh37-only, so GRCh38
+pipeline conversion is not implemented. The trained CALDERA model was fit for
+PoPS evidence specifically; K-POPS scores are not accepted as a substitute.
+
+### What the analysis does
+
+CALDERA combines, per locus, the PoPS score of each candidate gene, its
+physical distance to credible-set variants, the posterior probability that a
+coding variant drives the signal, and a pre-trained logistic model, producing
+a normalized probability that each candidate gene is the causal gene at that
+locus. PostGWAS runs the pinned upstream R implementation unchanged and
+validates its inputs and outputs around it.
+
+### Processing steps
 
 Direct and pipeline execution report five validated CALDERA stages:
 
@@ -235,46 +308,7 @@ credible-set trimming, selected build, and reference paths; the canonical log
 records the same preflight evidence. Results are published only after the
 stage-5 invariants pass, followed by a concise scientific run summary.
 
-## Outputs
-
-| Output | Description | Important columns | Interpretation |
-|---|---|---|---|
-| `results/{dataset_id}_caldera.tsv` | Gene probabilities and component evidence | `caldera` (normalized probability), `multi` (raw upstream probability), `dist`, `coding`, `pops`, `impute_pops`, `n_genes` | Probabilities validated to sum to one per locus |
-| `inputs/{dataset_id}_caldera_credible_sets.tsv` | Pipeline credible-set conversion, when applicable | `locus`, `chr`, `bp`, `pip` | Provenance record of the FLAMES-to-CALDERA conversion |
-| `run_metadata/resolved_config.yaml`, `run_metadata/{dataset_id}_caldera_completion.yaml` | Resolved configuration and completion manifest | — | — |
-| `logs/{dataset_id}_caldera.log` | PostGWAS service log | — | — |
-
-## QC and logs
-
-Review the declared genome build, input gene/variant/locus counts, upstream
-credible-set trimming, selected build, and reference paths reported at each
-completed stage, and the canonical log for the same preflight evidence.
-
-## Interpretation
-
-CALDERA `caldera` probabilities are validated to sum to one per locus; `multi`
-is the upstream unnormalised probability. Interpret the normalized values
-relative to the candidate genes and evidence available in that locus, not as
-proof of a causal gene. Review distance, coding evidence, PoPS scores, and the
-imputed-PoPS indicator alongside the ranking. Missing or incompatible upstream
-gene evidence can affect the result even when its normalization passes.
-
-## Common problems
-
-| Problem or error | Likely cause | How to check | Solution |
-|---|---|---|---|
-| Run stops before analysis | Credible set below 95% cumulative PIP, or PIP outside `[0, 1]` | Reported row counts | Confirm the fine-mapping output is a valid 95%-credible-set table |
-| GRCh38 run fails validation | Missing `c_gene`/`rsid` column | Input-schema validation error | Supply the configured coding-annotation or rsID column; a dummy value does not satisfy the check |
-| Pipeline conversion unavailable | GRCh38 pipeline run | Pipeline mode only supports GRCh37 conversion | Run direct mode with a GRCh38 credible-set table carrying `c_gene`/`rsid`, or use GRCh37 |
-| Duplicate PoPS gene rejected | Non-unique `ENSGID` in the PoPS predictions file | Input validation error | De-duplicate the PoPS `.preds` file upstream |
-
-## Limitations
-
-The upstream coding-variant position resource is GRCh37-only, so GRCh38
-pipeline conversion is not implemented. The trained CALDERA model was fit for
-PoPS evidence specifically; K-POPS scores are not accepted as a substitute.
-
-## Scientific references
+### Scientific references
 
 - [CALDERA README and input/output specification](https://github.com/kheilbron/caldera/tree/81a8a0308741ae986660f711bbf6a7abbd3bca19)
 - [Pinned CALDERA implementation](https://github.com/kheilbron/caldera/blob/81a8a0308741ae986660f711bbf6a7abbd3bca19/z_caldera.R)

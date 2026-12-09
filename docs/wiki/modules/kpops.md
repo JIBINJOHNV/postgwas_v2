@@ -1,6 +1,8 @@
-# K-POPS
+# Run K-POPS
 
-## Purpose
+<a id="k-pops"></a>
+
+<a id="purpose"></a>
 
 K-POPS prioritises candidate genes by fitting kernel ridge regression to MAGMA
 gene-association statistics against a precomputed gene-similarity kernel,
@@ -8,16 +10,7 @@ reporting each gene's prediction plus its supporting contributor genes.
 PostGWAS integrates [K-POPS v1.0.0](https://github.com/JasonTan-code/k-pops/tree/8acd49ed8c96565b17c2997420f514f24b65e096)
 at pinned upstream commit `8acd49ed8c96565b17c2997420f514f24b65e096`.
 
-## What the analysis does
-
-K-POPS reads MAGMA gene Z-scores (`ZSTAT`), optionally projects out MAGMA
-technical covariates (gene size, gene density, inverse minor-allele count),
-and fits a kernel-regression model against a precomputed gene-by-gene kernel
-matrix to score every gene in the kernel. PostGWAS runs the pinned upstream
-Python implementation and adds explicit, auditable validation and
-gene-universe reconciliation around it.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use K-POPS after MAGMA gene association, when a compatible precomputed kernel
 matrix and gene annotation are available for the same genome build and gene
@@ -25,6 +18,25 @@ identifiers as the MAGMA run. It is an alternative gene-prioritisation method
 to PoPS, using a kernel-regression formulation rather than PoPS's linear
 feature-selection model; the two are not interchangeable inputs to CALDERA,
 which was trained specifically on PoPS evidence.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [Full model-option example](#full-model-option-example)
+  - [Pipeline mode](#pipeline-mode)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -76,14 +88,18 @@ targets with annotation chromosomes before indexing the kernel, and PostGWAS
 additionally validates the retained universe and refuses to run when it falls
 below `minimum_gene_count`.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```console
 postgwas kpops --help
 postgwas pipeline --modules kpops --help
 ```
 
-## Direct mode
+### Direct mode
 
 ```console
 postgwas kpops \
@@ -95,7 +111,7 @@ postgwas kpops \
   --output-directory results
 ```
 
-### Full model-option example
+#### Full model-option example
 
 The following command translates every model option in the upstream v1.0.0
 ApoB README example into the PostGWAS CLI. `--seed 42` preserves the upstream
@@ -130,7 +146,7 @@ matrices. Kernel type, standardisation, RBF gamma, and polynomial degree are
 resource-preparation decisions and must be recorded when the kernel is
 created; PostGWAS does not silently rebuild an analysis kernel.
 
-## Pipeline mode
+### Pipeline mode
 
 The following command needs no run YAML. Replace paths and uppercase
 source-metadata placeholders with the exact reference manifest values; the
@@ -180,7 +196,13 @@ same pipeline: unqualified PoPS flags do not override K-POPS, and omitted
 options retain each module's canonical YAML values. No configuration keys or
 model defaults change.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules kpops --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 Export the canonical YAML and edit it for reusable runs:
 
@@ -215,7 +237,71 @@ The upstream program defines its HLA interval internally; PostGWAS exposes
 only the upstream keep/remove switches and does not redefine or reinterpret
 that interval.
 
-## Processing steps
+## Outputs
+
+K-POPS results are staged and published only after validation.
+
+| Output | Description | Important columns | Interpretation |
+|---|---|---|---|
+| `{dataset_id}_kpops.preds` | Canonical predictions | `ENSGID`, `PoPS_Score`, explanation columns | Score ranks genes under the fitted kernel and training design |
+| `{dataset_id}_kpops.coefs` | Fitted coefficients | — | Describe kernel-regression training genes, not selected biological features |
+| `*.attr`, `*.genes.row`, `*.genes.col` | Optional dense attribution matrix and gene-order files | — | Written only with `--save-attribution-files` |
+| `*.gene_compatibility.tsv`, `*.gene_compatibility.yaml` | Gene-level compatibility audit | — | Written only with `gene_universe_policy: intersect` |
+| `run_metadata/resolved_config.yaml`, `run_metadata/{dataset_id}_kpops_completion.yaml` | Resolved configuration and completion manifest | — | — |
+| `logs/{dataset_id}_kpops.log` | PostGWAS service log | — | — |
+
+After validating the published predictions, PostGWAS prints and logs an
+analysis summary with finite-score coverage, MAGMA target count, configured
+training design, top-ranked genes, interpretation guidance, and
+chromosome-level coverage warnings. Genes without finite scores remain in
+the published table but are excluded from the displayed ranking.
+
+### QC and logs
+
+Review finite-score coverage, MAGMA target count, chromosome-level coverage
+warnings, and (with `gene_universe_policy: intersect`) the gene-level
+compatibility report before comparing rankings.
+
+## Next steps
+
+### Interpretation
+
+`PoPS_Score` ranks genes under the chosen kernel and training design; it is
+neither a p-value nor a calibrated causal probability. LOCO predictions
+exclude the prediction chromosome from model fitting; `all` and selected
+training-chromosome designs answer different prediction questions and
+should not be presented as interchangeable validation. Contributor genes
+explain the fitted kernel prediction, not a demonstrated regulatory
+interaction or a set of selected biological features.
+
+### Common problems
+
+| Problem or error | Likely cause | How to check | Solution |
+|---|---|---|---|
+| Run stops before fitting under `strict` | A MAGMA gene is absent from the K-POPS annotation or kernel, or a shared gene's chromosome disagrees | Gene-universe validation error | Switch to `intersect`, or reconcile the annotation/MAGMA gene set |
+| Ambiguous anchor gene rejected | `--anchor-gene-type NAME` symbol maps to multiple Ensembl IDs | CLI validation error | Supply the Ensembl ID directly with `--anchor-gene-type ENSGID` |
+| Pipeline run uses an incompatible gene-location file | Numerically encoded TSS column from upstream `Ensembl.hg19.gene.loc`, or an NCBI/Entrez file | Strand-column validation error | Prepare a strand-aware `gene_id chromosome start end strand` file, auditing any TSS-to-strand derivation |
+| Fewer genes scored than expected | `gene_universe_policy: intersect` excluded incompatible MAGMA genes | `.gene_compatibility.tsv`/`.yaml` retained/excluded counts | Review and reconcile the excluded genes, or confirm the exclusion is expected |
+
+### Limitations
+
+Check exact gene identifiers, shared-gene chromosome agreement, kernel row
+order and dimensions, declared build, and adequate training genes. A
+symbol-based MAGMA file or a numerically encoded TSS in the gene-location
+strand column is not repaired by adding an Ensembl metadata label. PostGWAS
+does not offer a general gene-location conversion CLI; follow the explicit
+resource contract above.
+
+### What the analysis does
+
+K-POPS reads MAGMA gene Z-scores (`ZSTAT`), optionally projects out MAGMA
+technical covariates (gene size, gene density, inverse minor-allele count),
+and fits a kernel-regression model against a precomputed gene-by-gene kernel
+matrix to score every gene in the kernel. PostGWAS runs the pinned upstream
+Python implementation and adds explicit, auditable validation and
+gene-universe reconciliation around it.
+
+### Processing steps
 
 Direct and pipeline execution report six validated K-POPS stages:
 
@@ -256,60 +342,7 @@ transformation, naming that index with `input_schema.published_gene_id_column`
 (default `ENSGID`) without changing scores or gene order, recorded in the
 resolved configuration and output manifest.
 
-## Outputs
-
-K-POPS results are staged and published only after validation.
-
-| Output | Description | Important columns | Interpretation |
-|---|---|---|---|
-| `{dataset_id}_kpops.preds` | Canonical predictions | `ENSGID`, `PoPS_Score`, explanation columns | Score ranks genes under the fitted kernel and training design |
-| `{dataset_id}_kpops.coefs` | Fitted coefficients | — | Describe kernel-regression training genes, not selected biological features |
-| `*.attr`, `*.genes.row`, `*.genes.col` | Optional dense attribution matrix and gene-order files | — | Written only with `--save-attribution-files` |
-| `*.gene_compatibility.tsv`, `*.gene_compatibility.yaml` | Gene-level compatibility audit | — | Written only with `gene_universe_policy: intersect` |
-| `run_metadata/resolved_config.yaml`, `run_metadata/{dataset_id}_kpops_completion.yaml` | Resolved configuration and completion manifest | — | — |
-| `logs/{dataset_id}_kpops.log` | PostGWAS service log | — | — |
-
-After validating the published predictions, PostGWAS prints and logs an
-analysis summary with finite-score coverage, MAGMA target count, configured
-training design, top-ranked genes, interpretation guidance, and
-chromosome-level coverage warnings. Genes without finite scores remain in
-the published table but are excluded from the displayed ranking.
-
-## QC and logs
-
-Review finite-score coverage, MAGMA target count, chromosome-level coverage
-warnings, and (with `gene_universe_policy: intersect`) the gene-level
-compatibility report before comparing rankings.
-
-## Interpretation
-
-`PoPS_Score` ranks genes under the chosen kernel and training design; it is
-neither a p-value nor a calibrated causal probability. LOCO predictions
-exclude the prediction chromosome from model fitting; `all` and selected
-training-chromosome designs answer different prediction questions and
-should not be presented as interchangeable validation. Contributor genes
-explain the fitted kernel prediction, not a demonstrated regulatory
-interaction or a set of selected biological features.
-
-## Common problems
-
-| Problem or error | Likely cause | How to check | Solution |
-|---|---|---|---|
-| Run stops before fitting under `strict` | A MAGMA gene is absent from the K-POPS annotation or kernel, or a shared gene's chromosome disagrees | Gene-universe validation error | Switch to `intersect`, or reconcile the annotation/MAGMA gene set |
-| Ambiguous anchor gene rejected | `--anchor-gene-type NAME` symbol maps to multiple Ensembl IDs | CLI validation error | Supply the Ensembl ID directly with `--anchor-gene-type ENSGID` |
-| Pipeline run uses an incompatible gene-location file | Numerically encoded TSS column from upstream `Ensembl.hg19.gene.loc`, or an NCBI/Entrez file | Strand-column validation error | Prepare a strand-aware `gene_id chromosome start end strand` file, auditing any TSS-to-strand derivation |
-| Fewer genes scored than expected | `gene_universe_policy: intersect` excluded incompatible MAGMA genes | `.gene_compatibility.tsv`/`.yaml` retained/excluded counts | Review and reconcile the excluded genes, or confirm the exclusion is expected |
-
-## Limitations
-
-Check exact gene identifiers, shared-gene chromosome agreement, kernel row
-order and dimensions, declared build, and adequate training genes. A
-symbol-based MAGMA file or a numerically encoded TSS in the gene-location
-strand column is not repaired by adding an Ensembl metadata label. PostGWAS
-does not offer a general gene-location conversion CLI; follow the explicit
-resource contract above.
-
-## Scientific references
+### Scientific references
 
 - [K-POPS v1.0.0 README](https://github.com/JasonTan-code/k-pops/tree/8acd49ed8c96565b17c2997420f514f24b65e096)
 - [Pinned K-POPS implementation](https://github.com/JasonTan-code/k-pops/blob/8acd49ed8c96565b17c2997420f514f24b65e096/k-pops.py)

@@ -1,40 +1,47 @@
-# GCTA-COJO
+# Run GCTA-COJO
 
-## Purpose
+<a id="gcta-cojo"></a>
+
+<a id="purpose"></a>
 
 GCTA-COJO identifies which signals within a GWAS locus are independently
 associated after accounting for linkage disequilibrium (LD) between nearby
 variants, using only summary statistics and an LD reference. PostGWAS wraps the
 official GCTA `--cojo-*` analyses.
 
-## What the analysis does
-
-PostGWAS builds or accepts a GCTA summary-statistics `.ma` file (`SNP A1 A2 freq
-b se p N`), checks it against a PLINK LD reference, and runs one of four native
-GCTA COJO analyses. `A1` is the effect allele, `A2` is the other allele, `freq`
-is the `A1` frequency, and `b` is the regression coefficient; for a case-control
-GWAS, `b` must be `log(OR)`, not the odds ratio. In pipeline mode the effect
-allele is always VCF `ALT`. Direct mode cannot infer whether `A1` is REF or ALT
-and records it only as the supplied effect allele.
-
-Reference compatibility is assessed across all `.ma` rows before GCTA starts. A
-variant is **GCTA-usable** only when its SNP ID occurs in the BIM and its
-complete unordered allele pair matches the BIM allele pair. PostGWAS does not
-strand-complement or relabel alleles during this check: the pipeline contract is
-a harmonised GWAS-VCF and a build-matched, standardised reference, so
-widespread strand disagreement indicates incompatible inputs rather than
-something to guess away. GCTA's own COJO reader checks only the summary-statistic
-A1 against the genotype alleles and does not validate the complete A1/A2 pair;
-the PostGWAS full-pair check and exclusion prevent a partial allele match from
-being accepted ambiguously.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use GCTA-COJO to resolve how many independent signals exist within an
 associated region, to test SNPs conditional on known lead variants, or to fit a
 pre-specified SNP set jointly. These modes condition on variants within one
 GWAS; they are not mtCOJO, which conditions one trait on the genetically
 predicted effects of other traits, and they are not COJO-SBLUP.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [Stepwise selection (`slct`, the default)](#stepwise-selection-slct-the-default)
+    - [Fixed-count selection (`top_snps`)](#fixed-count-selection-top_snps)
+    - [Joint model for a specified SNP list (`joint`)](#joint-model-for-a-specified-snp-list-joint)
+    - [Conditional association (`cond`)](#conditional-association-cond)
+  - [Pipeline mode](#pipeline-mode)
+    - [Stepwise selection](#stepwise-selection)
+    - [Fixed-count selection](#fixed-count-selection)
+    - [Joint model for a specified SNP list](#joint-model-for-a-specified-snp-list)
+    - [Conditional association](#conditional-association)
+- [CLI options](#cli-options)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -74,19 +81,23 @@ summary-statistic set to estimate phenotypic variance. Every explicitly
 requested conditioning, joint, or extract SNP must be GCTA-usable even when the
 overall usable fraction passes.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```console
 postgwas gcta_cojo --help
 postgwas pipeline --modules gcta_cojo --help
 ```
 
-## Direct mode
+### Direct mode
 
 Each example consumes a complete `.ma` file and a matching PLINK BED/BIM/FAM
 prefix.
 
-### Stepwise selection (`slct`, the default)
+#### Stepwise selection (`slct`, the default)
 
 Runs `--cojo-slct` and selects independently associated signals by stepwise
 regression.
@@ -101,7 +112,7 @@ postgwas gcta_cojo \
   --output-directory results/cojo_slct
 ```
 
-### Fixed-count selection (`top_snps`)
+#### Fixed-count selection (`top_snps`)
 
 Runs `--cojo-top-SNPs N` without a p-value stopping threshold. Supplying
 `--cojo-top-snps` implies this mode when `--cojo-mode` is omitted; `10` below
@@ -120,7 +131,7 @@ postgwas gcta_cojo \
   --output-directory results/cojo_top_snps
 ```
 
-### Joint model for a specified SNP list (`joint`)
+#### Joint model for a specified SNP list (`joint`)
 
 Requires `--joint-snps` and fits that extracted set together with
 `--cojo-joint`.
@@ -137,7 +148,7 @@ postgwas gcta_cojo \
   --output-directory results/cojo_joint
 ```
 
-### Conditional association (`cond`)
+#### Conditional association (`cond`)
 
 Requires `--condition-snps` and runs `--cojo-cond` for all included SNPs
 conditional on that list. Supplying `--condition-snps` implies `cond` mode when
@@ -162,7 +173,7 @@ PostGWAS verifies the SNPs GCTA actually writes after fitting: the
 caused by MAF, frequency, chromosome, extract/exclude, allele, or
 LD-reference filters.
 
-## Pipeline mode
+### Pipeline mode
 
 Supply an indexed, single-sample PostGWAS-harmonised VCF, the compatible PLINK
 reference, and any analysis-specific SNP list. The pipeline inspects the PLINK
@@ -172,7 +183,7 @@ file with that identifier type before running COJO; do not pass `--cojo-file`
 in this mode. The formatter runs once, and because the `.ma` schema is shared
 across COJO modes, its columns do not change by analysis.
 
-### Stepwise selection
+#### Stepwise selection
 
 ```console
 postgwas pipeline \
@@ -185,7 +196,7 @@ postgwas pipeline \
   --output-directory results/cojo_slct_pipeline
 ```
 
-### Fixed-count selection
+#### Fixed-count selection
 
 ```console
 postgwas pipeline \
@@ -200,7 +211,7 @@ postgwas pipeline \
   --output-directory results/cojo_top_snps_pipeline
 ```
 
-### Joint model for a specified SNP list
+#### Joint model for a specified SNP list
 
 ```console
 postgwas pipeline \
@@ -215,7 +226,7 @@ postgwas pipeline \
   --output-directory results/cojo_joint_pipeline
 ```
 
-### Conditional association
+#### Conditional association
 
 ```console
 postgwas pipeline \
@@ -235,7 +246,13 @@ canonical log, and HTML report identify the resolved downstream analysis — for
 example, `GCTA-COJO top-SNP selection (10 SNPs requested)` — instead of
 showing only the generic GCTA schema name.
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules gcta_cojo --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 Export the canonical YAML and edit it for reusable runs:
 
@@ -291,7 +308,85 @@ sizes are small. Genomic inflation can reflect polygenicity as well as
 confounding, so genomic control is not enabled by default; enable it only when
 justified for the supplied GWAS.
 
-## Processing steps
+## Outputs
+
+| Output | Description | Important columns | Interpretation |
+|---|---|---|---|
+| `results/{dataset_id}_{mode}_gcta_cojo.tsv` | Normalized result table | `bJ`/`bJ_se`/`pJ` (slct/top_snps/joint) or `bC`/`bC_se`/`pC` (cond); `estimation_status` | `not_estimable_collinearity` marks rows GCTA could not estimate because of excess multivariate correlation with the conditioning set |
+| `raw/{dataset_id}_{mode}.jma.cojo` | GCTA joint-fit results | `bJ`, `bJ_se`, `pJ` | Retained for stepwise, fixed-count, and joint runs |
+| `raw/{dataset_id}_{mode}.cma.cojo` | GCTA conditional results | `bC`, `bC_se`, `pC` | Retained for standalone stepwise/fixed-count runs and conditional runs; omitted for an internal `selection_only` run |
+| `raw/{dataset_id}_{mode}.ldr.cojo` | GCTA LD-correlation matrix | — | Retained alongside `.jma.cojo` |
+| `raw/{dataset_id}_{mode}.given.cojo` | Conditioning SNPs GCTA actually used | — | Verified to exactly equal `condition_snps` |
+| `raw/{dataset_id}_{mode}.allele_mismatch.exclude.txt` | Deterministic union of allele-incompatible IDs and any user exclusion list | — | Written only when allele-incompatible shared IDs are found |
+| `raw/{dataset_id}_{mode}.log` | Native GCTA log | — | — |
+| `run_metadata/resolved_config.yaml`, `run_metadata/{dataset_id}_{mode}_gcta_cojo_completion.yaml` | Resolved configuration and checksummed completion manifest | — | Completion identity includes the GCTA version and checksummed executable plus PostGWAS, Python, and platform identity |
+
+A stepwise or fixed-count run for which GCTA explicitly reports that no SNP
+was selected is a valid zero-row result, not a missing-output failure; its
+normalized table, log, warning, metrics, and completion manifest remain
+resumable.
+
+### QC and logs
+
+The final terminal block reports mode, reference population and sample size,
+BIM ID type, input/reference overlap, main findings, warnings, output paths,
+and any failure reason. For conditional output, GCTA documents `NA`
+conditional estimates when the multivariate correlation with the
+conditioning variants exceeds its collinearity rule; PostGWAS preserves these
+rows, labels them `not_estimable_collinearity`, and reports their count. When
+`--cojo-gc` is enabled, PostGWAS validates and preserves GCTA's native
+`p_GC`, `pJ_GC`, and `pC_GC` column names instead of relabelling them.
+
+## Next steps
+
+### Interpretation
+
+`bJ`/`bJ_se`/`pJ` describe the joint multi-SNP model fit on the selected or
+supplied SNP set; `bC`/`bC_se`/`pC` describe each tested SNP's association
+conditional on the supplied conditioning set. Neither statistic is a marginal
+(single-SNP) association estimate. A `not_estimable_collinearity` row reflects
+excess correlation with the conditioning SNPs, not evidence against
+association.
+
+### Common problems
+
+| Problem or error | Likely cause | How to check | Solution |
+|---|---|---|---|
+| Run stops before GCTA starts | GCTA-usable overlap below `minimum_reference_overlap_fraction` | Reported counts of absent IDs and incompatible-allele IDs | Confirm the GWAS and LD reference share genome build, ancestry, and variant-ID convention |
+| `.given.cojo` or `.jma.cojo` SNP set does not match the requested list | MAF, frequency, chromosome, extract/exclude, allele, or LD-reference filters silently dropped a requested SNP | PostGWAS verification step (fails the run) | Relax the dropping filter or remove the SNP from the requested list |
+| Many `not_estimable_collinearity` rows | Conditioning SNPs are in high LD with the tested region | `--cojo-collinear` cutoff and LD reference | Expected GCTA behavior; not a PostGWAS error |
+| `--cojo-extract` combined with `joint` mode rejected | `--joint-snps` already defines that mode's GCTA `--extract` list | CLI validation error | Use only one of `--cojo-extract` or `--joint-snps` in `joint` mode |
+
+### Limitations
+
+GCTA-COJO assumes the supplied LD reference accurately represents the GWAS
+cohort's LD structure; a mismatched or underpowered reference (fewer than
+roughly 4,000 samples, per GCTA's own guidance) can bias both selection and
+conditional estimates. The module does not implement mtCOJO (cross-trait
+conditioning) or COJO-SBLUP.
+
+### What the analysis does
+
+PostGWAS builds or accepts a GCTA summary-statistics `.ma` file (`SNP A1 A2 freq
+b se p N`), checks it against a PLINK LD reference, and runs one of four native
+GCTA COJO analyses. `A1` is the effect allele, `A2` is the other allele, `freq`
+is the `A1` frequency, and `b` is the regression coefficient; for a case-control
+GWAS, `b` must be `log(OR)`, not the odds ratio. In pipeline mode the effect
+allele is always VCF `ALT`. Direct mode cannot infer whether `A1` is REF or ALT
+and records it only as the supplied effect allele.
+
+Reference compatibility is assessed across all `.ma` rows before GCTA starts. A
+variant is **GCTA-usable** only when its SNP ID occurs in the BIM and its
+complete unordered allele pair matches the BIM allele pair. PostGWAS does not
+strand-complement or relabel alleles during this check: the pipeline contract is
+a harmonised GWAS-VCF and a build-matched, standardised reference, so
+widespread strand disagreement indicates incompatible inputs rather than
+something to guess away. GCTA's own COJO reader checks only the summary-statistic
+A1 against the genotype alleles and does not validate the complete A1/A2 pair;
+the PostGWAS full-pair check and exclusion prevent a partial allele match from
+being accepted ambiguously.
+
+### Processing steps
 
 Genome-wide `slct` runs use automatic chromosome execution by default. This
 applies only when `analysis.chromosome` is unset and the GCTA-usable
@@ -358,62 +453,7 @@ workers but increases the risk of memory pressure. When the complete output
 contract is requested, the final genome-wide conditional reconstruction is
 deliberately sequential.
 
-## Outputs
-
-| Output | Description | Important columns | Interpretation |
-|---|---|---|---|
-| `results/{dataset_id}_{mode}_gcta_cojo.tsv` | Normalized result table | `bJ`/`bJ_se`/`pJ` (slct/top_snps/joint) or `bC`/`bC_se`/`pC` (cond); `estimation_status` | `not_estimable_collinearity` marks rows GCTA could not estimate because of excess multivariate correlation with the conditioning set |
-| `raw/{dataset_id}_{mode}.jma.cojo` | GCTA joint-fit results | `bJ`, `bJ_se`, `pJ` | Retained for stepwise, fixed-count, and joint runs |
-| `raw/{dataset_id}_{mode}.cma.cojo` | GCTA conditional results | `bC`, `bC_se`, `pC` | Retained for standalone stepwise/fixed-count runs and conditional runs; omitted for an internal `selection_only` run |
-| `raw/{dataset_id}_{mode}.ldr.cojo` | GCTA LD-correlation matrix | — | Retained alongside `.jma.cojo` |
-| `raw/{dataset_id}_{mode}.given.cojo` | Conditioning SNPs GCTA actually used | — | Verified to exactly equal `condition_snps` |
-| `raw/{dataset_id}_{mode}.allele_mismatch.exclude.txt` | Deterministic union of allele-incompatible IDs and any user exclusion list | — | Written only when allele-incompatible shared IDs are found |
-| `raw/{dataset_id}_{mode}.log` | Native GCTA log | — | — |
-| `run_metadata/resolved_config.yaml`, `run_metadata/{dataset_id}_{mode}_gcta_cojo_completion.yaml` | Resolved configuration and checksummed completion manifest | — | Completion identity includes the GCTA version and checksummed executable plus PostGWAS, Python, and platform identity |
-
-A stepwise or fixed-count run for which GCTA explicitly reports that no SNP
-was selected is a valid zero-row result, not a missing-output failure; its
-normalized table, log, warning, metrics, and completion manifest remain
-resumable.
-
-## QC and logs
-
-The final terminal block reports mode, reference population and sample size,
-BIM ID type, input/reference overlap, main findings, warnings, output paths,
-and any failure reason. For conditional output, GCTA documents `NA`
-conditional estimates when the multivariate correlation with the
-conditioning variants exceeds its collinearity rule; PostGWAS preserves these
-rows, labels them `not_estimable_collinearity`, and reports their count. When
-`--cojo-gc` is enabled, PostGWAS validates and preserves GCTA's native
-`p_GC`, `pJ_GC`, and `pC_GC` column names instead of relabelling them.
-
-## Interpretation
-
-`bJ`/`bJ_se`/`pJ` describe the joint multi-SNP model fit on the selected or
-supplied SNP set; `bC`/`bC_se`/`pC` describe each tested SNP's association
-conditional on the supplied conditioning set. Neither statistic is a marginal
-(single-SNP) association estimate. A `not_estimable_collinearity` row reflects
-excess correlation with the conditioning SNPs, not evidence against
-association.
-
-## Common problems
-
-| Problem or error | Likely cause | How to check | Solution |
-|---|---|---|---|
-| Run stops before GCTA starts | GCTA-usable overlap below `minimum_reference_overlap_fraction` | Reported counts of absent IDs and incompatible-allele IDs | Confirm the GWAS and LD reference share genome build, ancestry, and variant-ID convention |
-| `.given.cojo` or `.jma.cojo` SNP set does not match the requested list | MAF, frequency, chromosome, extract/exclude, allele, or LD-reference filters silently dropped a requested SNP | PostGWAS verification step (fails the run) | Relax the dropping filter or remove the SNP from the requested list |
-| Many `not_estimable_collinearity` rows | Conditioning SNPs are in high LD with the tested region | `--cojo-collinear` cutoff and LD reference | Expected GCTA behavior; not a PostGWAS error |
-| `--cojo-extract` combined with `joint` mode rejected | `--joint-snps` already defines that mode's GCTA `--extract` list | CLI validation error | Use only one of `--cojo-extract` or `--joint-snps` in `joint` mode |
-
-## Limitations
-
-GCTA-COJO assumes the supplied LD reference accurately represents the GWAS
-cohort's LD structure; a mismatched or underpowered reference (fewer than
-roughly 4,000 samples, per GCTA's own guidance) can bias both selection and
-conditional estimates. The module does not implement mtCOJO (cross-trait
-conditioning) or COJO-SBLUP.
-
-## Scientific references
+### Scientific references
 
 - [Official GCTA documentation and COJO option contract](https://yanglab.westlake.edu.cn/software/gcta/)
 - [GCTA upstream option parsing and validation](https://github.com/JianYang-Lab/GCTA/blob/main/main/option.cpp)

@@ -1,38 +1,52 @@
-# MAGMAcovar
+# Run MAGMAcovar
 
-## Purpose
+<a id="magmacovar"></a>
+
+<a id="purpose"></a>
 
 MAGMAcovar runs MAGMA gene-property analysis using a completed MAGMA
 `.genes.raw` file and a continuous gene-level covariate table.
 
-## What the analysis does
-
-MAGMA converts gene-association p-values to gene Z-scores and regresses them on
-each supplied property while accounting for gene-gene correlation and MAGMA's
-internal corrections. PostGWAS validates the inputs, runs MAGMA in an isolated
-staging directory, validates every published `COVAR` row, and records the exact
-command and resolved configuration.
-
-The packaged standalone default is MAGMA's two-sided marginal gene-property
-test. Choose a one-sided direction only for a prespecified directional
-hypothesis. FUMA-style tissue specificity uses a one-sided `greater` test for
-each tissue while conditioning on the cross-tissue `Average` property.
-
-PostGWAS applies the configured multiple-testing methods globally across all
-validated `COVAR` rows from one MAGMA run. The packaged methods are Bonferroni,
-Šidák, Holm, and Benjamini-Hochberg FDR, with Bonferroni declared as the primary
-method at an inclusive adjusted-p threshold of 0.05. This primary choice matches
-the Bonferroni correction used for the 461-cell-property screen in Duncan et al.
-(2025). These settings are YAML-controlled and may be changed only as a
-prespecified analysis decision.
-
-## When to use it
+<a id="when-to-use-it"></a>
 
 Use MAGMAcovar after MAGMA gene association when testing whether a continuous
 gene property, such as expression in a tissue, is associated with gene-level
 GWAS signal. A FLAMES pipeline uses this module to create tissue-relevance
 weights. The original FLAMES README uses marginal two-sided tests; the separate
 FUMA integration uses the conditional one-sided model described below.
+
+## On this page
+
+- [Input requirements](#input-requirements)
+  - [Pre-MAGMA missingness guard](#pre-magma-missingness-guard)
+- [Command examples](#command-examples)
+  - [Command syntax](#command-syntax)
+  - [Direct mode](#direct-mode)
+    - [Marginal gene-property tests](#marginal-gene-property-tests)
+    - [Original FLAMES](#original-flames)
+    - [FUMA-compatible tissue specificity](#fuma-compatible-tissue-specificity)
+    - [Conditional properties](#conditional-properties)
+    - [Residualized outcome](#residualized-outcome)
+    - [Joint models from a file](#joint-models-from-a-file)
+    - [Pairwise joint models](#pairwise-joint-models)
+  - [Pipeline mode](#pipeline-mode)
+    - [Marginal gene-property tests](#marginal-gene-property-tests-1)
+    - [Tissue specificity](#tissue-specificity)
+    - [Conditional properties](#conditional-properties-1)
+    - [Residualized outcome](#residualized-outcome-1)
+    - [Joint models from a file](#joint-models-from-a-file-1)
+    - [Pairwise joint models](#pairwise-joint-models-1)
+- [CLI options](#cli-options)
+  - [Reading the advanced model help](#reading-the-advanced-model-help)
+- [Outputs](#outputs)
+  - [QC and logs](#qc-and-logs)
+- [Next steps](#next-steps)
+  - [Interpretation](#interpretation)
+  - [Common problems](#common-problems)
+  - [Limitations](#limitations)
+  - [What the analysis does](#what-the-analysis-does)
+  - [Processing steps](#processing-steps)
+  - [Scientific references](#scientific-references)
 
 ## Input requirements
 
@@ -85,15 +99,19 @@ Correcting or removing a sparse property is preferred. Increase
 never above MAGMA's limit of `0.2`. Changing the missing-value replacement
 method does not bypass the missingness threshold.
 
-## Command
+## Command examples
+
+<a id="command"></a>
+
+### Command syntax
 
 ```text
 postgwas magmacovar --magma-gene-results-file PATH --covariates PATH [options]
 ```
 
-## Direct mode
+### Direct mode
 
-### Marginal gene-property tests
+#### Marginal gene-property tests
 
 Run the default two-sided marginal tests:
 
@@ -105,7 +123,7 @@ postgwas magmacovar \
   --output-directory results
 ```
 
-### Original FLAMES
+#### Original FLAMES
 
 Create the input documented by original FLAMES from its 54-specific-tissue
 table. Omitting the two model options retains the configured MAGMA-equivalent
@@ -119,7 +137,7 @@ postgwas magmacovar \
   --output-directory results
 ```
 
-### FUMA-compatible tissue specificity
+#### FUMA-compatible tissue specificity
 
 Run the distinct tissue-specific model used by FUMA's FLAMES wrapper:
 
@@ -154,7 +172,7 @@ list of properties per model, one model per line. It is not a list of genes.
 Technical corrections remain at the configured MAGMA default unless explicitly
 changed with `correct`.
 
-### Conditional properties
+#### Conditional properties
 
 ```console
 postgwas magmacovar \
@@ -165,7 +183,7 @@ postgwas magmacovar \
   --output-directory results
 ```
 
-### Residualized outcome
+#### Residualized outcome
 
 ```console
 postgwas magmacovar \
@@ -176,7 +194,7 @@ postgwas magmacovar \
   --output-directory results
 ```
 
-### Joint models from a file
+#### Joint models from a file
 
 ```console
 postgwas magmacovar \
@@ -187,7 +205,7 @@ postgwas magmacovar \
   --output-directory results
 ```
 
-### Pairwise joint models
+#### Pairwise joint models
 
 ```console
 postgwas magmacovar \
@@ -198,9 +216,9 @@ postgwas magmacovar \
   --output-directory results
 ```
 
-## Pipeline mode
+### Pipeline mode
 
-### Marginal gene-property tests
+#### Marginal gene-property tests
 
 When `magmacovar` is the requested pipeline target, PostGWAS starts from the
 summary-statistics GWAS-VCF and runs its MAGMA dependency before gene-property
@@ -258,7 +276,7 @@ identifier system, supply a matching MAGMA reference and its
 [source declarations](magma.md#gene-identifiers-and-source-declarations).
 The model meanings and property-file requirements are the same as in direct mode.
 
-### Tissue specificity
+#### Tissue specificity
 
 ```console
 postgwas pipeline \
@@ -273,7 +291,7 @@ postgwas pipeline \
   --output-directory results
 ```
 
-### Conditional properties
+#### Conditional properties
 
 ```console
 postgwas pipeline \
@@ -288,7 +306,7 @@ postgwas pipeline \
   --output-directory results
 ```
 
-### Residualized outcome
+#### Residualized outcome
 
 ```console
 postgwas pipeline \
@@ -303,7 +321,7 @@ postgwas pipeline \
   --output-directory results
 ```
 
-### Joint models from a file
+#### Joint models from a file
 
 ```console
 postgwas pipeline \
@@ -318,7 +336,7 @@ postgwas pipeline \
   --output-directory results
 ```
 
-### Pairwise joint models
+#### Pairwise joint models
 
 ```console
 postgwas pipeline \
@@ -333,7 +351,13 @@ postgwas pipeline \
   --output-directory results
 ```
 
-## Parameters
+## CLI options
+
+Run `postgwas pipeline --modules magmacovar --help` for workflow-specific
+options and required inputs. Use the standalone command's `--help` when
+running a direct example.
+
+<a id="parameters"></a>
 
 `modules.magmacovar` controls:
 
@@ -416,16 +440,6 @@ are deliberately excluded because PostGWAS MAGMAcovar supplies `--gene-covar`
 but not `--set-annot`; MAGMA does not support interactions between two
 continuous gene properties.
 
-## Processing steps
-
-PostGWAS resolves configuration, validates the executable and both inputs,
-checks gene overlap, missingness, and property variation, writes to an isolated
-staging prefix, executes MAGMA without shell interpolation, validates the
-`.gsa.out` schema and statistics, computes each configured global correction,
-validates the corrected report against the native rows and configured methods,
-publishes both result files and the native log, and writes the checksummed
-completion manifest last.
-
 ## Outputs
 
 Two scientific result files are published:
@@ -460,7 +474,7 @@ names remain complete in both the corrected TSV and the findings. The
 `FLAMES handoff` row is displayed only when FLAMES is actually part of the
 requested pipeline; it is absent from standalone and MAGMAcovar-only runs.
 
-## QC and logs
+### QC and logs
 
 Review the exact model and direction, MAGMA version and command, gene counts and
 overlap, missingness for every property, the number of tested properties,
@@ -470,7 +484,9 @@ properties, completion status, and input/output fingerprints. For
 tissue-specific analysis, confirm the input table and result use the intended
 30-general- or 54-specific-tissue hypothesis family.
 
-## Interpretation
+## Next steps
+
+### Interpretation
 
 A property coefficient describes association with gene-level GWAS signal under
 the selected MAGMA model and direction. It does not establish mediation or
@@ -480,7 +496,7 @@ hypothesis family, and multiple-testing correction before interpretation. Use
 claim; the other adjusted columns are secondary sensitivity summaries, not a
 menu from which to select the most favorable result after seeing the data.
 
-## Common problems
+### Common problems
 
 Execution stops for a missing MAGMA executable, malformed `.genes.raw` metadata,
 duplicate or incompatible gene identifiers, invalid numeric values, insufficient
@@ -488,14 +504,45 @@ overlap, excessive missingness, constant properties, or missing output rows.
 `--resume` reuses output only when every fingerprint matches; `--overwrite`
 replaces only artifacts owned by the configured prefix.
 
-## Limitations
+### Limitations
 
 MAGMA text outputs do not encode enough resource metadata to infer the genome
 build or prove that gene and covariate identifiers are biologically compatible.
 Direct FLAMES mode also cannot recover the MAGMA model from an existing
 `.gsa.out`; retain and review its native MAGMA log or equivalent provenance.
 
-## Scientific references
+### What the analysis does
+
+MAGMA converts gene-association p-values to gene Z-scores and regresses them on
+each supplied property while accounting for gene-gene correlation and MAGMA's
+internal corrections. PostGWAS validates the inputs, runs MAGMA in an isolated
+staging directory, validates every published `COVAR` row, and records the exact
+command and resolved configuration.
+
+The packaged standalone default is MAGMA's two-sided marginal gene-property
+test. Choose a one-sided direction only for a prespecified directional
+hypothesis. FUMA-style tissue specificity uses a one-sided `greater` test for
+each tissue while conditioning on the cross-tissue `Average` property.
+
+PostGWAS applies the configured multiple-testing methods globally across all
+validated `COVAR` rows from one MAGMA run. The packaged methods are Bonferroni,
+Šidák, Holm, and Benjamini-Hochberg FDR, with Bonferroni declared as the primary
+method at an inclusive adjusted-p threshold of 0.05. This primary choice matches
+the Bonferroni correction used for the 461-cell-property screen in Duncan et al.
+(2025). These settings are YAML-controlled and may be changed only as a
+prespecified analysis decision.
+
+### Processing steps
+
+PostGWAS resolves configuration, validates the executable and both inputs,
+checks gene overlap, missingness, and property variation, writes to an isolated
+staging prefix, executes MAGMA without shell interpolation, validates the
+`.gsa.out` schema and statistics, computes each configured global correction,
+validates the corrected report against the native rows and configured methods,
+publishes both result files and the native log, and writes the checksummed
+completion manifest last.
+
+### Scientific references
 
 - [Official MAGMA documentation and v1.10 downloads](https://cncr.nl/research/magma/)
 - [de Leeuw et al. 2015, MAGMA](https://doi.org/10.1371/journal.pcbi.1004219)
