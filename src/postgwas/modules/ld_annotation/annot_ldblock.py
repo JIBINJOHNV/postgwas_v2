@@ -369,6 +369,18 @@ def annotate_ldblocks(
             )
 
             commands: list[list[str]] = []
+            existing_info = declared_vcf_tag_definitions(header, "INFO")
+            refreshed_info_ids = tuple(
+                info_id for info_id in info_ids.values() if info_id in existing_info
+            )
+            if refreshed_info_ids:
+                # bcftools leaves old values on non-overlapping records. Clear
+                # selected tags first so coverage reflects the current BEDs.
+                commands.append([
+                    bcftools, "annotate", "-x",
+                    ",".join("INFO/%s" % info_id for info_id in refreshed_info_ids),
+                    "-Ou", str(current_vcf),
+                ])
             for index, population in enumerate(selected_populations):
                 info_id = info_ids[population]
                 info_description = info_description_template.format(
@@ -392,7 +404,7 @@ def annotate_ldblocks(
                     "-H",
                     header_line,
                 ]
-                source = str(current_vcf) if index == 0 else "-"
+                source = "-" if commands else str(current_vcf)
                 if index == len(selected_populations) - 1:
                     # TBI is the published index contract consumed downstream;
                     # only the final compressed stream needs an index.
@@ -430,12 +442,13 @@ def annotate_ldblocks(
                         "INFO fields created",
                         ", ".join(info_ids.values()),
                     ),
-                    ("info", "Population stages", len(commands)),
+                    ("info", "Population stages", len(selected_populations)),
                     ("info", "Compression threads", int(threads)),
                 ),
                 populations=selected_populations,
                 info_fields=tuple(info_ids.values()),
-                population_stages=len(commands),
+                population_stages=len(selected_populations),
+                refreshed_info_fields=refreshed_info_ids,
                 compression_threads=int(threads),
                 output_vcf=str(temporary_vcf),
             )

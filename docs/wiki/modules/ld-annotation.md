@@ -16,9 +16,9 @@ Berisa–Pickrell LD-block label carried with each variant.
 
 - [Input requirements](#input-requirements)
 - [Command examples](#command-examples)
+  - [Pipeline mode](#pipeline-mode)
     - [One population](#one-population)
     - [Multiple populations](#multiple-populations)
-  - [Pipeline mode](#pipeline-mode)
 - [CLI options](#cli-options)
 - [Outputs](#outputs)
   - [QC and logs](#qc-and-logs)
@@ -70,7 +70,9 @@ four columns are used and `LDBLOCK_1` is ignored.
 
 The same BED requirements apply. The pipeline reads the build from the
 indexed, single-sample PostGWAS-harmonised input and supplies the annotated VCF
-to any later step that needs it:
+to any later step that needs it.
+
+#### One population
 
 ```console
 postgwas pipeline \
@@ -82,7 +84,7 @@ postgwas pipeline \
   --output-directory results/ld_annotation_pipeline
 ```
 
-For multi-population annotation:
+#### Multiple populations
 
 ```console
 postgwas pipeline \
@@ -160,7 +162,10 @@ By default:
 - `<output>/<dataset>_ldblock_report.html`;
 - `<output>/<dataset>_ldblock.log`.
 
-INFO tags default to `<POP>_LDblock` and contain the fourth BED column. The CSV
+INFO tags default to `<POP>_LDblock` and contain the fourth BED column. On
+re-annotation, PostGWAS clears existing tags for the selected populations
+before applying the current BED files. Tags for unselected populations are
+preserved, and coverage is calculated for the selected populations only. The CSV
 contains an overall row, one row per selected population, and one row for every
 contig with variants unassigned in all selected populations. Population rows
 report total, annotated, and unassigned variants, annotation percentage, BED
@@ -174,8 +179,9 @@ BED and reports how many requested BED files contain each listed contig. BED
 availability is a contig-level inventory and does not imply that a particular
 variant overlaps an LD-block interval. The report also states explicitly that
 annotation is
-non-filtering: unmatched variants remain in the output VCF with empty requested
-LD-block INFO fields. It does not recalculate coverage independently.
+non-filtering: unmatched variants remain in the output VCF without a block
+label for the corresponding population. It does not recalculate coverage
+independently.
 
 ### QC and logs
 
@@ -226,7 +232,8 @@ and indexed.
 
 Validate the selected population list, read the VCF build, contig declarations,
 and indexed record count, locate and validate every selected population BED
-before creating output, start one bcftools annotation stage per
+before creating output, stream through a bcftools tag-removal stage if any
+selected tags already exist, start one bcftools annotation stage per
 population, pipe intermediate stages as uncompressed BCF (`-Ou`), and write the
 final stage once as compressed VCF (`-Oz`) with a TBI index
 (`--write-index=tbi`). PostGWAS checks every process, validates the temporary
