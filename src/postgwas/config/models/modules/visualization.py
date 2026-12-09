@@ -35,7 +35,7 @@ class VisualizationConfig(ModuleConfig):
     additional_plot_formats: list[Literal["png", "svg"]]
     output_file: str = Field(min_length=1)
     qq_output_file: str = Field(min_length=1)
-    qq_points_file: str = Field(min_length=1)
+    qq_points_file: str = Field(pattern=r"\.csv\.gz$")
     qq_height: float = Field(gt=0)
     qq_render_max_points: int = Field(ge=2)
     qq_point_color: str = Field(pattern=r"^#[0-9A-Fa-f]{6}$")
@@ -43,8 +43,8 @@ class VisualizationConfig(ModuleConfig):
     qq_point_size: float = Field(gt=0)
     qq_reference_line_width: float = Field(gt=0)
     log_file: str = Field(min_length=1)
-    plot_data_file: str = Field(min_length=1)
-    plot_data_csv_file: str = Field(min_length=1)
+    save_plot_data: bool
+    plot_data_csv_file: str = Field(pattern=r"\.csv\.gz$")
     single_chromosome_height: float = Field(gt=0)
     genomewide_height: float = Field(gt=0)
     png_dpi: int = Field(gt=0)

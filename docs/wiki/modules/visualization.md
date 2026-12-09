@@ -180,8 +180,9 @@ Use `--plot-type` to choose the figures. By default each selected figure is save
 as PDF, PNG, and SVG. The output stem uses `--dataset-id`; the sample used for
 plotting comes from the VCF. Use `file_format` and `additional_plot_formats` in
 the run YAML to configure the primary and companion formats.
-The images, both point tables, and the module log are saved directly in
-the output directory by default and verified on resume.
+The images and module log are saved directly in the output directory.
+Use `--save-plot-data` to keep the compressed point tables. Resume checks
+the outputs retained by the selected run settings.
 `--nauto N` selects autosomes 1 through N and retains X, with exclusions
 recorded in the log. `--max-height` excludes points above the ceiling in raw
 LP units, before display transformation. The point audits
@@ -216,19 +217,34 @@ to use the usual log-log display at any range.
 ## Outputs
 
 The Manhattan figures default to `<dataset>_manhattan.pdf`,
-`<dataset>_manhattan.png`, and `<dataset>_manhattan.svg`. The module log is
-`<dataset>_visualization.log`, and the Manhattan point audits are
-`<dataset>_visualization_points.tsv` and `<dataset>_visualization_points.csv`.
-The separate QQ outputs default to `<dataset>_qq.pdf`, `<dataset>_qq.png`,
-`<dataset>_qq.svg` and `<dataset>_qq_points.csv`.
-Image destinations and point table patterns are configurable in YAML.
-The two point audits contain the same records, including raw LP, plotted LP, original chromosome
-label/position and cumulative display coordinate.
+`<dataset>_manhattan.png`, and `<dataset>_manhattan.svg`. The QQ figures
+use the same formats with the `<dataset>_qq` stem. The module log is
+`<dataset>_visualization.log`.
+
+PostGWAS validates the point data before completing the stage and discards
+the temporary tables by default. To retain them, add `--save-plot-data`:
+
+```console
+postgwas pipeline \
+  --modules visualization \
+  --plot-type both \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results/visualization_pipeline \
+  --save-plot-data
+```
+
+The optional export is one gzip-compressed CSV per selected plot.
+`<dataset>_manhattan_points.csv.gz` contains the displayed variants, including
+the original and displayed LP and genomic coordinates.
+`<dataset>_qq_points.csv.gz` contains all ranked P-values, including ranks
+omitted from the rendered figure. Image destinations and compressed table
+patterns are configurable in YAML.
 
 ### QC and logs
 
 Check resolved settings, exact command, sample/build, R/package versions,
-retained/excluded counts and point data. Failed or empty queries cannot be
+retained/excluded counts and validation results. Failed or empty queries cannot be
 reported as completed plots. Verify chromosome labels and association peaks visually.
 
 ## Next steps

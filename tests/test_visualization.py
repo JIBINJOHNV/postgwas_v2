@@ -55,7 +55,7 @@ def plot_args(tmp_path, vcf, **values):
     return argparse.Namespace(
         vcf=str(vcf), dataset_id="STUDY", output_directory=str(tmp_path / "out"),
         threads=1, memory_gb=1,
-        **({"plot_type": "manhattan"} | values),
+        **({"plot_type": "manhattan", "save_plot_data": True} | values),
     )
 
 
@@ -138,7 +138,7 @@ def test_visualization_accepts_recorded_origin_with_configured_header_names(
 def test_native_first_row_offsets_and_loglog(native_vcf, tmp_path):
     args = plot_args(tmp_path, native_vcf, min_lp=3.1, loglog_pval=5.5, max_height=25.5)
     result = service.run_visualization(args)
-    points = pd.read_csv(result["plot_data"], sep="\t")
+    points = pd.read_csv(result["plot_data_csv"])
     assert list(points.pos) == [100, 200]  # headerless VCF query must retain row 1
     assert list(points.raw_lp) == [3.25, 20]
     expected_offset = sum([249250621, 243199373, 198022430, 191154276]) + 4 * 20_000_000
@@ -155,7 +155,6 @@ def test_native_first_row_offsets_and_loglog(native_vcf, tmp_path):
     assert "Chromosome axis: 1, 2, 3, 4, 5; label rows: 1" in log
     assert Path(result["plot_png"]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert b"<svg" in Path(result["plot_svg"]).read_bytes()[:8192]
-    pd.testing.assert_frame_equal(points, pd.read_csv(result["plot_data_csv"]))
     pdf = Path(result["plot"]).read_bytes()
     assert pdf.startswith(b"%PDF-")
     # R's PDF device writes each page as an uncompressed /Page object.
@@ -177,13 +176,13 @@ def test_yaml_values_and_explicit_cli_precedence(native_vcf, tmp_path, output_fo
     log = Path(result["log"]).read_text()
     assert "--width=8.25" in log and "--significance=1e-09" in log
     assert '"file_format": "%s"' % output_format in log
-    points = pd.read_csv(result["plot_data"], sep="\t")
+    points = pd.read_csv(result["plot_data_csv"])
     assert len(points) == (2 if output_format == "pdf" else 1)
 
 
 def test_allelic_shift_exact_binomial_is_capped(native_vcf, tmp_path):
     result = service.run_visualization(plot_args(tmp_path, native_vcf, allelic_shift=True, min_lp=0))
-    points = pd.read_csv(result["plot_data"], sep="\t")
+    points = pd.read_csv(result["plot_data_csv"])
     assert points.raw_lp.iloc[0] == 0
     assert points.raw_lp.iloc[1] == pytest.approx(-math.log10(2 / 1024))
 
@@ -222,6 +221,7 @@ def test_successful_external_exit_without_outputs_is_failure(native_vcf, tmp_pat
     {"minimum_af": 0.6}, {"significance_threshold": 0},
     {"maximum_height": 1}, {"allelic_shift": True, "minimum_af": 0.1},
     {"pvalue_field": "LP;invalid"}, {"png_dpi": 0},
+    {"qq_points_file": "points.csv"}, {"plot_data_csv_file": "points.tsv"},
     {"axis_label_rows": 0}, {"axis_label_angle": 91},
     {"highlight_min_lp": -1}, {"manhattan_point_size_override": 0},
     {"axis_label_font_size": 0}, {"caption_font_size": 0},
@@ -236,7 +236,7 @@ def test_invalid_configuration(values):
 def test_parser_defaults_do_not_override_yaml():
     parser = build_parser()
     args = parser.parse_args([])
-    for key in (*service._PLOT_OPTIONS, *service._CONSEQUENCE_OPTIONS, "genome_build"):
+    for key in (*service._PLOT_OPTIONS, *service._CONSEQUENCE_OPTIONS, "genome_build", "save_plot_data"):
         assert not hasattr(args, key)
 
 
@@ -277,7 +277,7 @@ def test_visualization_wiki_contract_matches_validated_runtime():
     assert "# Visualization" in text and "### Pipeline mode" in text
     for obsolete in ("unknown_sample", "first VCF", "PNG wins", "assocplot_<timestamp>", "--pdf", "--png", "--pheno"):
         assert obsolete not in text
-    for required in ("single-sample", "PDF, PNG, and SVG", "_visualization_points.tsv", "log10(LP)"):
+    for required in ("single-sample", "PDF, PNG, and SVG", "_manhattan_points.csv.gz", "log10(LP)"):
         assert required in text
 
 
@@ -345,7 +345,7 @@ def test_native_coding_highlight_keeps_unannotated_sites(native_vcf, tmp_path):
         "resources": {"executables": {"bcftools": bcftools}},
     }))
     result = service.run_visualization(plot_args(tmp_path, compressed, run_config=str(config)))
-    points = pd.read_csv(result["plot_data"], sep="\t")
+    points = pd.read_csv(result["plot_data_csv"])
     assert list(points.pos) == [100, 200]
     assert list(points.coding) == [True, False]
 
@@ -368,7 +368,7 @@ def test_configured_chromosome_normalization(native_vcf, tmp_path, chromosome):
             service.run_visualization(plot_args(tmp_path, compressed))
     else:
         result = service.run_visualization(plot_args(tmp_path, compressed))
-        points = pd.read_csv(result["plot_data"], sep="\t")
+        points = pd.read_csv(result["plot_data_csv"])
         assert list(points.source_chrom) == ["chr1", chromosome]
         assert list(points.chrom.astype(str)) == ["1", chromosome[3:]]
         assert "labels changed: 2" in Path(result["log"]).read_text()
@@ -376,14 +376,14 @@ def test_configured_chromosome_normalization(native_vcf, tmp_path, chromosome):
 
 def test_plot_ceiling_counts_only_visible_associations(native_vcf, tmp_path):
     result = service.run_visualization(plot_args(tmp_path, native_vcf, max_height=4))
-    points = pd.read_csv(result["plot_data"], sep="\t")
+    points = pd.read_csv(result["plot_data_csv"])
     assert points.pos.tolist() == [100]
     assert "Points above configured plot ceiling: 1" in Path(result["log"]).read_text()
 
 
 def test_autosome_count_limits_displayed_autosomes(native_vcf, tmp_path):
     result = service.run_visualization(plot_args(tmp_path, native_vcf, nauto=1))
-    assert pd.read_csv(result["plot_data"], sep="\t").pos.tolist() == [100]
+    assert pd.read_csv(result["plot_data_csv"]).pos.tolist() == [100]
 
 
 def test_allelic_shift_validates_counts_before_filtering_zero_totals(native_vcf, tmp_path):
@@ -440,9 +440,11 @@ def test_pipeline_help_has_all_visualization_modes():
     assert "--plot-type manhattan" in examples
     assert "--highlight-terms" in examples
     assert "--allelic-shift" in examples
+    assert "--save-plot-data" in examples
 
 
-def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf, tmp_path):
+@pytest.mark.parametrize("save", (False, True))
+def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf, tmp_path, save):
     import sys
 
     output = tmp_path / "output"
@@ -456,6 +458,8 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
         "--output-directory", str(output), "--plot-type", "manhattan",
     ]
 
+    if save:
+        command.append("--save-plot-data")
     first = subprocess.run(command, capture_output=True, text=True)
     assert first.returncode == 0, first.stdout + first.stderr
     assert image.read_bytes().startswith(b"%PDF-")
@@ -463,23 +467,25 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     assert "Generated-input checks" not in first.stdout
     screen_log = (output / "run_metadata" / "screen.log").read_text()
     assert "File validation" in screen_log and "Generated-input checks" in screen_log
-    points = output / "STUDY_visualization_points.tsv"
-    assert pd.read_csv(points, sep="\t").pos.tolist() == [100, 200]
-    assert not (output / "01_visualization").exists()
+    points = output / "STUDY_manhattan_points.csv.gz"
+    expected = {image.name, "STUDY_visualization.log", "STUDY_manhattan.png", "STUDY_manhattan.svg"}
+    if save:
+        expected.add(points.name)
+        assert points.read_bytes().startswith(b"\x1f\x8b")
+        assert pd.read_csv(points).pos.tolist() == [100, 200]
+    assert {path.name for path in output.iterdir()} == expected | {"run_metadata", unrelated.name}
 
     checkpoint_dir = output / "run_metadata" / "checkpoints"
     manifest = yaml.safe_load((checkpoint_dir / "01_visualization.yaml").read_text())
-    assert set(manifest["outputs"]) == {
-        image.name, points.name, "STUDY_visualization.log",
-        "STUDY_manhattan.png", "STUDY_manhattan.svg", "STUDY_visualization_points.csv",
-    }
+    assert set(manifest["outputs"]) == expected
     second = subprocess.run(command, capture_output=True, text=True)
     assert second.returncode == 0, second.stdout + second.stderr
     assert "Resumed checksum-validated checkpoint" in second.stdout
-    image.unlink()
+    (points if save else image).unlink()
     retry = subprocess.run(command, capture_output=True, text=True)
     assert retry.returncode == 0, retry.stdout + retry.stderr
     assert image.read_bytes().startswith(b"%PDF-")
+    assert points.exists() == save
     assert unrelated.read_text() == "keep me"
 
 
@@ -530,7 +536,8 @@ def test_plot_type_choices_are_case_insensitive():
 
 
 @pytest.mark.parametrize("plot_type", (None, "bOtH", "qQ", "ManHattan"))
-def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type):
+@pytest.mark.parametrize("save", (False, True))
+def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type, save):
     import sys
 
     import pysam
@@ -549,6 +556,8 @@ def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type)
         sys.executable, "-m", "postgwas", "pipeline", "--modules", "visualization",
         "--vcf", vcf, "--dataset-id", "STUDY", "--output-directory", str(output),
     ]
+    if save:
+        command.append("--save-plot-data")
     if plot_type is not None:
         command += ["--plot-type", plot_type]
     if plot_type != "qQ":
@@ -565,8 +574,13 @@ def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type)
         assert not (output / f"STUDY_visualization.{extension}").exists()
     if plot_type == "qQ":
         assert "--manhattan-axis-line-width" not in next(output.glob("*_visualization.log")).read_text()
-    if qq.exists():
-        points = pd.read_csv(output / "STUDY_qq_points.csv")
+    assert not list(output.glob("*.csv")) and not list(output.glob("*.tsv"))
+    qq_points = output / "STUDY_qq_points.csv.gz"
+    manhattan_points = output / "STUDY_manhattan_points.csv.gz"
+    assert qq_points.is_file() == (save and plot_type != "ManHattan")
+    assert manhattan_points.is_file() == (save and plot_type != "qQ")
+    if qq_points.exists():
+        points = pd.read_csv(qq_points)
         assert points["rank"].tolist() == [1, 2, 3, 4]
         assert points.observed_lp.tolist() == [400, 2, 2, 0]
         assert points.expected_lp.tolist() == pytest.approx([-math.log10(i / 5) for i in range(1, 5)])
@@ -591,7 +605,7 @@ def test_qq_rejects_invalid_or_all_missing_input(native_vcf, tmp_path, lp, diagn
     with pytest.raises(RuntimeError, match="QQ plot failed"):
         service.run_visualization(plot_args(tmp_path, vcf, plot_type="qq"))
     assert diagnostic in (tmp_path / "out" / "STUDY_visualization.log").read_text()
-    assert not (tmp_path / "out" / "STUDY_qq_points.csv").exists()
+    assert not (tmp_path / "out" / "STUDY_qq_points.csv.gz").exists()
 
 
 def test_qq_rejects_manhattan_filter_before_analysis(native_vcf, tmp_path):

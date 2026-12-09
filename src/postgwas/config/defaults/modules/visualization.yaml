@@ -23,7 +23,7 @@ file_format: pdf
 additional_plot_formats: [png, svg]
 output_file: '{dataset_id}_manhattan.{file_format}'
 qq_output_file: '{dataset_id}_qq.{file_format}'
-qq_points_file: '{dataset_id}_qq_points.csv'
+qq_points_file: '{dataset_id}_qq_points.csv.gz'
 qq_height: 5.0
 qq_render_max_points: 50000
 qq_point_color: '#23649D'
@@ -31,8 +31,8 @@ qq_reference_color: '#B5443D'
 qq_point_size: 0.34
 qq_reference_line_width: 0.35
 log_file: '{dataset_id}_visualization.log'
-plot_data_file: '{dataset_id}_visualization_points.tsv'
-plot_data_csv_file: '{dataset_id}_visualization_points.csv'
+save_plot_data: false
+plot_data_csv_file: '{dataset_id}_manhattan_points.csv.gz'
 single_chromosome_height: 7.0
 genomewide_height: 3.5
 png_dpi: 150

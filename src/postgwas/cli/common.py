@@ -2186,6 +2186,16 @@ def get_assoc_plot_parser(add_help=False):
         ),
     )
 
+    flag_group.add_argument(
+        "--save-plot-data",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Keep one gzip-compressed point CSV per selected plot",
+            defaults.save_plot_data,
+        ),
+    )
+
     highlight_group = parser.add_argument_group("Consequence highlighting")
     highlight_group.add_argument(
         "--highlight-terms",

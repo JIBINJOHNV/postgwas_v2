@@ -285,8 +285,9 @@ Use `--point-size 0.08` to make Manhattan dots smaller.
 
 The preset matches coding-sequence consequences. Transcript biotype is a
 separate annotation that can also label intronic or UTR variants as part of a
-protein-coding transcript. The Manhattan CSV records the consequence and which
-plotted variants were highlighted. [Visualization guide](docs/wiki/modules/visualization.md)
+protein-coding transcript. Add `--save-plot-data` to retain one compressed CSV
+per plot. The Manhattan export records the consequence and which plotted
+variants were highlighted. [Visualization guide](docs/wiki/modules/visualization.md)
 
 ### Inspect a workflow or export its YAML
 

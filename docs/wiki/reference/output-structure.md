@@ -76,7 +76,7 @@ The module guide names the required outputs for the selected analysis:
 | FLAMES | Prioritised genes, component evidence, annotation coverage and model/run validation | [FLAMES outputs](../modules/flames.md#outputs) |
 | LDSC heritability | Observed/liability result logs, munged input, and canonical findings | [LDSC outputs](../modules/ldsc.md#outputs) |
 | MiXeR | Native fit/test results, YAML/TSV summaries, and enabled QQ/power diagnostics | [MiXeR outputs](../modules/mixer.md#outputs) |
-| Visualization | Separate Manhattan and QQ figures in PDF, PNG and SVG by default, point audits, and an R transcript in the requested output directory | [Visualization outputs](../modules/visualization.md#outputs) |
+| Visualization | Separate Manhattan and QQ figures in PDF, PNG and SVG by default, an R transcript, and optional gzip-compressed point CSVs with `--save-plot-data` | [Visualization outputs](../modules/visualization.md#outputs) |
 | Pathway enrichment | The needed providers' tables/network outputs and failures separately | [Enrichment outputs](../modules/pathway-enrichment.md#outputs) |
 
 The pathway-enrichment command runs a fixed provider workflow and tolerates

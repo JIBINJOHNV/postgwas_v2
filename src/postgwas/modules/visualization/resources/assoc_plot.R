@@ -54,7 +54,6 @@ parser <- add_option(parser, c('--height'), type = 'double', help = 'inches heig
 parser <- add_option(parser, c('--fontsize'), type = 'integer', help = 'font size [12]', metavar = '<integer>')
 
 parser <- add_option(parser, c('--bcftools'), type = 'character')
-parser <- add_option(parser, c('--plot-data'), type = 'character')
 parser <- add_option(parser, c('--plot-data-csv'), type = 'character')
 parser <- add_option(parser, c('--plot-type'), type = 'character')
 parser <- add_option(parser, c('--qq-points'), type = 'character')
@@ -189,7 +188,7 @@ render_qq <- function() {
   rm(data, stored_lp, values)
   ranks <- seq_len(n)
   points <- data.table(rank = ranks, expected_lp = -log10(ranks / (n + 1)), observed_lp = observed)
-  fwrite(points, args$qq_points)
+  fwrite(points, args$qq_points, compress = 'gzip')
   # Thin only the figure, using log-spaced ranks to resolve the extreme tail.
   # Preserve the highest ranks and the full audit regardless of display budget.
   display <- points
@@ -219,7 +218,7 @@ render_qq <- function() {
 
 if (args$plot_type != 'manhattan') render_qq()
 if (args$plot_type == 'qq') quit(status = 0)
-if (is.null(args$plot_data) || is.null(args$plot_data_csv)) stop('Missing Manhattan point audit destinations')
+if (is.null(args$plot_data_csv)) stop('Missing Manhattan point audit destinations')
 
 if (args$genome == 'GRCh37') {
   # Assembly invariants: https://hgdownload.soe.ucsc.edu/goldenPath/hg19/bigZips/hg19.chrom.sizes
@@ -532,5 +531,4 @@ if (!is.null(args$max_height) && xlim) {
 
 render_plot(p, manhattan_paths, args$height)
 # Preserve the exact plotted values and untransformed LP in both table formats.
-fwrite(df, args$plot_data, sep = '\t', na = 'NA')
-fwrite(df, args$plot_data_csv, sep = ',', na = 'NA')
+fwrite(df, args$plot_data_csv, sep = ',', na = 'NA', compress = 'gzip')

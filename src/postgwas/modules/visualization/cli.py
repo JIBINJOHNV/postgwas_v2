@@ -12,6 +12,11 @@ def get_visualization_pipeline_examples():
             (*selection, "--vcf study.vcf.gz", *output_options),
         ),
         (
+            "Keep the compressed Manhattan and QQ point tables:",
+            command,
+            (*selection, "--vcf study.vcf.gz", "--save-plot-data", *output_options),
+        ),
+        (
             "Create a QQ plot only:",
             command,
             (*selection, "--plot-type qq", "--vcf study.vcf.gz", *output_options),

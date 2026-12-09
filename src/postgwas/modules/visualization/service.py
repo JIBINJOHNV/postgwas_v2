@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 import csv
-from itertools import zip_longest
+import gzip
 import json
 import math
 import os
@@ -42,7 +42,8 @@ _PLOT_OPTIONS = {**_SHARED_PLOT_OPTIONS, **_MANHATTAN_OPTIONS}
 def resolve_plot_inputs(args):
     """Share the read-only direct/pipeline boundary without creating outputs."""
     overrides = explicit_overrides(args, {
-        **_PLOT_OPTIONS, **_CONSEQUENCE_OPTIONS, "threads": "execution.threads", "memory_gb": "execution.memory_gb",
+        **_PLOT_OPTIONS, **_CONSEQUENCE_OPTIONS, "save_plot_data": "save_plot_data",
+        "threads": "execution.threads", "memory_gb": "execution.memory_gb",
     })
     if "coding_terms" in overrides:
         overrides["flag_coding"] = True
@@ -204,30 +205,29 @@ def _validate_plot_image(path, file_format):
         raise ValueError(f"Visualization output is not a valid {file_format.upper()} file")
 
 
-def _validate_point_audits(tsv, csv_path, input_records):
-    with (
-        require_nonempty_file(tsv, "Manhattan TSV audit").open(newline="") as tsv_handle,
-        require_nonempty_file(csv_path, "Manhattan CSV audit").open(newline="") as csv_handle,
-    ):
-        tabular = csv.DictReader(tsv_handle, delimiter="\t")
-        comma_separated = csv.DictReader(csv_handle)
-        if tabular.fieldnames != comma_separated.fieldnames:
-            raise ValueError("Manhattan CSV and TSV point audit headers differ")
+def _validate_manhattan_audit(path, input_records):
+    coordinate_fields = ("pos", "raw_lp", "lp", "chrompos")
+    required_fields = {"chrom", "source_chrom", *coordinate_fields}
+    with gzip.open(require_nonempty_file(path, "Manhattan point audit"), "rt",
+                   encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if not required_fields.issubset(reader.fieldnames or ()):
+            raise ValueError("Missing required Manhattan point audit columns")
         rows = 0
-        for row, csv_row in zip_longest(tabular, comma_separated):
-            if row != csv_row:
-                raise ValueError("Manhattan CSV and TSV point audit records differ")
-            values = [float(row[key]) for key in ("pos", "raw_lp", "lp", "chrompos")]
+        for rows, row in enumerate(reader, 1):
+            if None in row or None in row.values() or not row["chrom"] or not row["source_chrom"]:
+                raise ValueError("Incomplete Manhattan point audit record")
+            values = [float(row[key]) for key in coordinate_fields]
             if not all(math.isfinite(value) and value >= 0 for value in values) or values[0] < 1:
                 raise ValueError("Invalid coordinate or association statistic in Manhattan point audit")
-            rows += 1
     if not rows or rows > input_records:
         raise ValueError("Manhattan point count is empty or exceeds the input record count")
     return rows
 
 
 def _validate_qq_audit(path, input_records):
-    with require_nonempty_file(path, "QQ point audit").open(newline="") as handle:
+    with gzip.open(require_nonempty_file(path, "QQ point audit"), "rt",
+                   encoding="utf-8", newline="") as handle:
         reader = csv.reader(handle)
         if next(reader, None) != ["rank", "expected_lp", "observed_lp"]:
             raise ValueError("Unexpected QQ point audit columns")
@@ -252,22 +252,23 @@ def _validate_qq_audit(path, input_records):
 
 
 def run_visualization(args):
-    """Render a checked plot and retain the exact point data and command."""
+    """Render checked plots and publish compressed point data when requested."""
     configuration, indexed, rscript, runtime, observed_terms = resolve_plot_inputs(args)
     module = configuration.modules.visualization
     file_format = module.file_format
     image_formats = dict.fromkeys((file_format, *module.additional_plot_formats))
     patterns = {"log": module.log_file}
+    point_patterns = {}
     images = {}
     for plot_type in ("manhattan", "qq"):
         if module.plot_type not in ("both", plot_type):
             continue
         if plot_type == "qq":
             pattern = module.qq_output_file
-            patterns["qq_points"] = module.qq_points_file
+            point_patterns["qq_points"] = module.qq_points_file
         else:
             pattern = module.output_file
-            patterns.update(plot_data=module.plot_data_file, plot_data_csv=module.plot_data_csv_file)
+            point_patterns["plot_data_csv"] = module.plot_data_csv_file
         primary = configured_output_path(
             args.output_directory, pattern, reject_symlinks=True,
             dataset_id=args.dataset_id, file_format=file_format,
@@ -276,6 +277,8 @@ def run_visualization(args):
             (plot_type, kind): primary if kind == file_format else primary.with_suffix(f".{kind}")
             for kind in image_formats
         })
+    if module.save_plot_data:
+        patterns.update(point_patterns)
     paths = {
         key: configured_output_path(
             args.output_directory, pattern, reject_symlinks=True, dataset_id=args.dataset_id,
@@ -356,6 +359,12 @@ def run_visualization(args):
             for parent in dict.fromkeys(path.parent for path in artifacts.values())
         }
         staged = {key: staging[path.parent] / path.name for key, path in artifacts.items()}
+        if not module.save_plot_data:
+            temporary_points = Path(stack.enter_context(TemporaryDirectory(dir=Path(args.output_directory).expanduser())))
+            staged.update({
+                key.replace("_", "-"): temporary_points / f"{key}.csv.gz"
+                for key in point_patterns
+            })
         options.update(staged)
         command = [rscript, str(require_nonempty_file(script, "visualization R adapter"))]
         command.extend("--%s=%s" % (key, value) for key, value in options.items() if value is not None)
@@ -376,10 +385,8 @@ def run_visualization(args):
             for key, option in image_options.items():
                 _validate_plot_image(staged[option], key[1])
             fields = []
-            if "plot-data" in staged:
-                rows = _validate_point_audits(
-                    staged["plot-data"], staged["plot-data-csv"], indexed.variant_count,
-                )
+            if "plot-data-csv" in staged:
+                rows = _validate_manhattan_audit(staged["plot-data-csv"], indexed.variant_count)
                 log.write("VALIDATED: %s plotted records; %s excluded by configured filters or missing LP.\n" % (
                     rows, indexed.variant_count - rows,
                 ))
