@@ -90,16 +90,24 @@ def _build_counts(path, imputed_ids):
 
 
 def _reject_counts(path, eligible_ids):
-    counts, identifiers = Counter(), set()
+    imputed, observed, identifiers = Counter(), Counter(), set()
     if path:
         with gzip.open(path, "rt") as stream:
             for row in csv.DictReader(stream, delimiter="\t"):
                 if row["imputed"] == "yes":
                     if row["snp"] not in eligible_ids:
                         raise ValueError("Re-harmonisation rejected an imputed ID absent from its handoff.")
-                    counts[row["reject_reason"]] += 1
+                    imputed[row["reject_reason"]] += 1
                     identifiers.add(row["snp"])
-    return counts, identifiers
+                elif row["imputed"] == "no":
+                    observed[row["reject_reason"]] += 1
+    return imputed, observed, identifiers
+
+
+def _chromosome_total(correlations, column):
+    if column not in correlations.columns or correlations[column].null_count():
+        return None
+    return correlations[column].sum()
 
 
 def _field_distributions(imputed, case_control):
@@ -154,23 +162,23 @@ def _write_pair(output_directory, basename, dataset_id, sections, cards, files):
     file_rows = []
     for label, path in files.items():
         record[f"Report / Output files / {label}"] = str(path)
-        file_rows.append(f'<tr><th scope="row">{escape(label)}</th>'
-                         f'<td>{_path_value(path, html, check_exists=True)}</td></tr>')
+        link = _path_value(path, html, check_exists=not Path(path).is_dir())
+        file_rows.append(f'<tr><th scope="row">{escape(label)}</th><td>{link}</td></tr>')
     header = ('<header class="page-header"><p class="eyebrow">PostGWAS</p>'
-              '<h1>Imputation run report</h1><p class="lede">Imputed variants, LD validation, '
-              'frequency agreement, and final VCF retention.</p></header>')
+              '<h1>Imputation run report</h1><p class="lede">Variant counts from the input GWAS-VCF '
+              'through PRED-LD and re-harmonisation to the final VCFs.</p></header>')
     body = (
         f'<article class="dataset"><header class="dataset-header"><h2>{escape(dataset_id)}</h2></header>'
         f'<p><a class="button" href="{escape(table.name, quote=True)}">Download summary CSV</a></p>'
         f'{_metric_cards(cards)}<nav class="overview-nav" aria-label="Report sections">'
-        f'<ol>{"".join(links)}<li><a href="#output-files">Output files</a></li></ol></nav>'
+        f'<ol>{"".join(links)}<li><a href="#output-files">Input and output files</a></li></ol></nav>'
         f'{"".join(panels)}<section class="overview-panel" id="output-files"><header>'
-        f'<h4>Output files</h4></header><div class="table-wrap"><table class="key-value">'
+        f'<h4>Input and output files</h4></header><div class="table-wrap"><table class="key-value">'
         f'<tbody>{"".join(file_rows)}</tbody></table></div></section></article>'
     )
     document = _document(
         "PostGWAS imputation run report", header, body,
-        provenance="Counts use the consolidated PRED-LD results and saved rejection records. "
+        provenance="Counts come from the indexed input, formatter, PRED-LD outputs, and saved rejection records. "
                    "The final VCFs are checked using their original study variant identifiers.",
         footer="PostGWAS imputation report · see the output links for the underlying evidence.",
     )
@@ -185,11 +193,21 @@ def _write_pair(output_directory, basename, dataset_id, sections, cards, files):
 
 def write_imputation_run_report(
     *, output_directory, basename, dataset_id, input_build, target_builds, combined,
-    correlations, outputs, files, case_control, settings,
+    correlations, outputs, files, case_control, settings, formatter_result=None, input_vcf_records=None,
 ):
     """Publish matching HTML and CSV summaries after the final VCFs are available."""
+    formatter = formatter_result or {}
+    formatter_rows = formatter.get("rows_out")
+    raw_rows = _chromosome_total(correlations, "pred_ld_output_rows")
+    raw_observed = _chromosome_total(correlations, "pred_ld_observed_rows")
+    raw_imputed = _chromosome_total(correlations, "pred_ld_imputed_rows")
+    linked_inputs = _chromosome_total(correlations, "verified_ld_input_variants")
     imputed = combined.filter(pl.col("imputed") == "yes")
+    observed_rows = combined.height - imputed.height
     eligible = imputed.filter(pl.col("af_harmonisation_handoff") == "eligible")
+    handoff_rows = observed_rows + eligible.height
+    before_handoff = imputed.height - eligible.height
+    consolidated_out = raw_imputed - imputed.height if raw_imputed is not None else None
     eligible_ids = dict(eligible.select("snp", pl.col("chr").cast(pl.String)).iter_rows())
     if len(eligible_ids) != eligible.height or None in eligible_ids:
         raise ValueError("Imputation report requires unique study identifiers in the handoff.")
@@ -197,8 +215,13 @@ def write_imputation_run_report(
         raise ValueError("Imputation candidate counts disagree with the chromosome summary.")
     manifest_path = Path(outputs["manifest"])
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    reject_path = manifest["dataset"].get("rejected_variants_file")
-    rejected, rejected_ids = _reject_counts(reject_path, eligible_ids)
+    dataset = manifest["dataset"]
+    reconciliation = dataset.get("reconciliation") or {}
+    rows_read_by_harmonisation = reconciliation.get("rows_read")
+    reject_path = dataset.get("rejected_variants_file")
+    total_rejection_rows = dataset.get("rejected_variants_rows")
+    rejection_counts_available = bool(reject_path) or total_rejection_rows == 0
+    rejected, observed_rejected, rejected_ids = _reject_counts(reject_path, eligible_ids)
     final = {build: _build_counts(Path(outputs[build]), eligible_ids) for build in target_builds}
     primary_total, missing_ids, _, primary_ids = final[input_build]
     accounted = primary_ids | rejected_ids
@@ -220,33 +243,83 @@ def write_imputation_run_report(
     ]
     removals += [(f"During re-harmonisation / {_REMOVAL_LABELS.get(reason, reason)}", count)
                  for reason, count in sorted(rejected.items())]
+    removals += [
+        (f"During re-harmonisation / Observed / {_REMOVAL_LABELS.get(reason, reason)}", count)
+        for reason, count in sorted(observed_rejected.items())
+    ]
     by_chromosome = Counter(eligible_ids.values())
+    formatted_by_chromosome = formatter.get("rows_out_by_chromosome") or {}
     chromosome_rows = []
     for row in sorted(correlations.to_dicts(), key=lambda value: chromosome_sort_key(value["chromosome"])):
         ch = str(row["chromosome"])
         triplet = matches.get(ch, (None, None, None))
         chromosome_rows.append((
-            ch, row["imputed_markers"], by_chromosome[ch], triplet[1], triplet[2],
+            ch, formatted_by_chromosome.get(ch), row.get("pred_ld_output_rows"),
+            row.get("pred_ld_observed_rows"), row.get("pred_ld_imputed_rows"),
+            row["imputed_markers"], row["imputed_markers"] - by_chromosome[ch],
+            by_chromosome[ch], triplet[1], triplet[2],
             row["beta_corr"], row["z_corr"], *(final[build][2][ch] for build in target_builds),
         ))
+    if raw_observed is not None and raw_observed != observed_rows:
+        raise ValueError("Raw PRED-LD observed counts disagree with the combined table.")
+    if raw_rows is not None and raw_observed is not None and raw_imputed is not None:
+        if raw_rows != raw_observed + raw_imputed or consolidated_out < 0:
+            raise ValueError("Raw PRED-LD output counts do not reconcile with the combined table.")
+    if formatter_rows is not None and raw_observed is not None and formatter_rows != raw_observed:
+        raise ValueError("The formatted input count disagrees with the observed rows returned by PRED-LD.")
+    if formatted_by_chromosome and sum(formatted_by_chromosome.values()) != formatter_rows:
+        raise ValueError("The chromosome PRED-LD input counts disagree with the formatter total.")
     status = "COMPLETED WITH WARNINGS" if (
         unknown or overlap or len(matches) != correlations.height
+        or (rows_read_by_harmonisation is not None and rows_read_by_harmonisation != handoff_rows)
         or any(result[1] for result in final.values()) or outputs.get("status") not in (None, "OK")
     ) else "COMPLETED"
     sections = [
         ("Imputation summary", ("Result", "Value"), [
             ("Status", status), ("Input build", input_build), ("Chromosomes completed", correlations.height),
-            ("Observed variants in combined table", combined.height - imputed.height),
+            ("Imputation engine", settings.get("Engine")),
+            ("LD reference mode", settings.get("Reference mode")),
+            ("Input GWAS-VCF records", input_vcf_records),
+            ("Rows supplied to PRED-LD", formatter_rows),
+            ("Total raw PRED-LD output rows", raw_rows),
+            ("Observed rows in raw PRED-LD output", raw_observed),
+            ("Imputed rows in raw PRED-LD output", raw_imputed),
+            ("Imputed rows removed during consolidation", consolidated_out),
+            ("Observed rows in combined table", observed_rows),
             ("Newly imputed candidates", imputed.height),
-            ("Removed before re-harmonisation", imputed.height - eligible.height),
-            ("Sent to re-harmonisation", eligible.height),
-            ("Rejected during re-harmonisation", sum(rejected.values())),
+            ("Total rows in combined table", combined.height),
+            ("Imputed rows removed before re-harmonisation", before_handoff),
+            ("Imputed rows sent to re-harmonisation", eligible.height),
+            ("Observed rows sent to re-harmonisation", observed_rows),
+            ("Total rows sent to re-harmonisation", handoff_rows),
+            ("Rows read by re-harmonisation", rows_read_by_harmonisation),
+            ("Rows ready for re-harmonisation chromosome processing", reconciliation.get("rows_ready_for_chromosomes")),
+            ("Rows exported by re-harmonisation chromosome processing", reconciliation.get("rows_exported")),
+            ("Imputed rows rejected during re-harmonisation",
+             sum(rejected.values()) if rejection_counts_available else None),
+            ("Observed rows rejected during re-harmonisation",
+             sum(observed_rejected.values()) if rejection_counts_available else None),
+            ("Total rejection rows during re-harmonisation", total_rejection_rows),
             ("Input-build VCF records", primary_total),
             ("Input-build records missing a study identifier", missing_ids),
             ("Imputed variants in final input-build VCF", len(primary_ids)),
             ("Handoff IDs without a recorded outcome", unknown),
             ("Handoff IDs both rejected and retained", overlap),
-        ], "Handoff accounting uses unique imputed study identifiers on the input build."),
+        ], "Raw PRED-LD output can include an imputed estimate for an already observed ID. "
+           "Consolidation keeps the observed row in that case. The handoff total includes "
+           "observed rows and eligible imputed rows. Rejection counts are unavailable "
+           "when no re-harmonisation rejection audit was recorded."),
+        ("PRED-LD input preparation", ("Result", "Value"), [
+            ("Rows read by the formatter", formatter.get("rows_in")),
+            ("Rows excluded by the formatter", formatter.get("rows_excluded")),
+            ("Rows excluded for missing or invalid IDs", formatter.get("identifier_missing_rows_excluded")),
+            ("Rows excluded when resolving duplicate IDs", formatter.get("identifier_duplicate_rows_excluded")),
+            ("Rows on unconfigured chromosomes", formatter.get("rows_excluded_unconfigured_chromosome")),
+            ("Rows excluded by PRED-LD input field checks", formatter.get("schema_rows_excluded")),
+            ("PRED-LD chromosome input files", len(formatter["files"]) if "files" in formatter else None),
+            ("Input variants with verified LD links to new candidates", linked_inputs),
+        ], "The formatter supplies one summary statistics table per chromosome. The last count "
+           "counts each input ID once per chromosome across verified links to new candidates."),
         ("Step 2 TOP-LD validation", ("Result", "Value"), [
             ("Chromosomes with link counts", len(matches)), ("LD links checked", checked if matches else None),
             ("LD links accepted", passed if matches else None), ("LD links rejected", excluded if matches else None),
@@ -264,8 +337,11 @@ def write_imputation_run_report(
          _field_distributions(imputed, case_control),
          "These distributions describe the available estimates across newly imputed candidates."),
         ("Removed variants", ("Stage and reason", "Value"), removals,
-         "The combined imputation table retains candidates removed before re-harmonisation."),
-        ("Chromosome results", ("Chromosome", "Imputed candidates", "Sent to re-harmonisation",
+         "Rows removed before re-harmonisation remain in the combined imputation table. "
+         "Re-harmonisation counts are rejection rows."),
+        ("Chromosome results", ("Chromosome", "PRED-LD input rows", "Raw PRED-LD output rows",
+                                "Raw observed rows", "Raw imputed rows", "New imputed candidates",
+                                "Imputed rows removed before re-harmonisation", "Imputed rows sent to re-harmonisation",
                                 "LD links checked", "LD links rejected", "Beta correlation", "Z correlation",
                                 *(f"{build} final imputed records" for build in target_builds)),
          chromosome_rows, "Chromosome refers to the input build. Correlations describe overlapping associations."),
@@ -278,8 +354,11 @@ def write_imputation_run_report(
                                  manifest.get("versions", {}).items()),
         ], ""),
     ]
-    cards = [("Status", status, "status"), ("Newly imputed candidates", imputed.height, ""),
-             ("Removed before re-harmonisation", imputed.height - eligible.height, ""),
+    cards = [("Status", status, "status"), ("Input GWAS-VCF records", input_vcf_records, ""),
+             ("Rows supplied to PRED-LD", formatter_rows, ""), ("Raw PRED-LD output rows", raw_rows, ""),
+             ("Newly imputed candidates", imputed.height, ""),
+             ("Imputed rows removed before re-harmonisation", before_handoff, ""),
+             ("Total rows sent to re-harmonisation", handoff_rows, ""),
              (f"Final {input_build} imputed variants", len(primary_ids), "")]
     files = {**files, "Re-harmonisation manifest": manifest_path,
              **{f"Final {build} GWAS-VCF": outputs[build] for build in target_builds}}

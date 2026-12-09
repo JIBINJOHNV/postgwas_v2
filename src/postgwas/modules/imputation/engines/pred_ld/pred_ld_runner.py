@@ -165,6 +165,8 @@ def pred_ld_report_sources(directory: Path, dataset_id: str) -> dict[str, Path]:
         "PRED-LD run log": directory / f"{dataset_id}_predld_combined.log",
         "Combined imputation table": directory / f"{dataset_id}_PREDLD_allchr.tsv.gz",
         "Chromosome correlations": directory / f"{dataset_id}_PREDLD_correlations.tsv",
+        "Raw PRED-LD output": directory / f"{dataset_id}_imputation_results.txt.gz",
+        "TOP-LD link archive": directory / f"{dataset_id}_LD_info_TOP_LD.txt.gz",
     }
 
 
@@ -767,10 +769,8 @@ def process_pred_ld_results_all_parallel(
             # -------------------------------------------------------------
             # IMPUTED SNPs (initial cleaning)
             # -------------------------------------------------------------
-            imputed = (
-                data_df.filter(pl.col("imputed") == 1)
-                .filter(~pl.col("snp").is_in(nonimp["snp"]))
-            )
+            raw_imputed = data_df.filter(pl.col("imputed") == 1)
+            imputed = raw_imputed.filter(~pl.col("snp").is_in(nonimp["snp"]))
             imputed = safe_drop(imputed, ["NC", "SS", "AF", "LP", "SI"])
 
             # =================================================================
@@ -859,6 +859,12 @@ def process_pred_ld_results_all_parallel(
 
             summary = {
                 "chromosome": chr_id,
+                "pred_ld_output_rows": data_df.height,
+                "pred_ld_observed_rows": nonimp.height,
+                "pred_ld_imputed_rows": raw_imputed.height,
+                "verified_ld_input_variants": linked.select(
+                    pl.col("rsID1").filter(pl.col("ld_pair_verified")).n_unique()
+                ).item(),
                 "imputed_markers": imputed.height,
                 "n_dups_imputed": imputed_dups.height,
                 "n_dups_nonimputed": nonimp_dups.height,
@@ -1005,11 +1011,11 @@ def process_pred_ld_results_all_parallel(
     information_sources = sorted(folder_path.glob("LD_info_TOP_LD_chr*.txt"))
     archive_text_files(
         imputation_sources,
-        output_folder / f"{output_prefix}_imputation_results.txt.gz",
+        sources["Raw PRED-LD output"],
     )
     archive_text_files(
         information_sources,
-        output_folder / f"{output_prefix}_LD_info_TOP_LD.txt.gz",
+        sources["TOP-LD link archive"],
     )
     for source in (*imputation_sources, *information_sources):
         source.unlink()

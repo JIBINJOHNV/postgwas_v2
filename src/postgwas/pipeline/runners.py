@@ -1140,7 +1140,8 @@ def run_imputation_runner(args, ctx):
     if "formatter" not in ctx or "pred_ld" not in ctx["formatter"] or not ctx["formatter"]["pred_ld"]:
         raise ValueError("Imputation requires the 'pred_ld' format from formatter.")
 
-    pred_ld_folder = ctx["formatter"]["pred_ld"].get("pred_ld_folder")
+    formatter_result = ctx["formatter"]["pred_ld"]
+    pred_ld_folder = formatter_result.get("pred_ld_folder")
     if not pred_ld_folder:
         raise ValueError("Formatter did not return a valid 'pred_ld_folder' path.")
 
@@ -1169,6 +1170,8 @@ def run_imputation_runner(args, ctx):
         outputs = run_imputation(
             args,
             pipeline_resources=resources,
+            formatter_result=formatter_result,
+            input_vcf_records=getattr(indexed_input, "variant_count", None),
         )
         output_build = (
             indexed_input.genome_build

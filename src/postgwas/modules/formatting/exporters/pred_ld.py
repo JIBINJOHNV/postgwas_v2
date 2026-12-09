@@ -77,9 +77,11 @@ def export_pred_ld(frame, output_directory, dataset_id, config, *, overwrite):
     )
     partition_output_column = schema.columns[partition_column]
     files = []
+    rows_by_chromosome = {}
     for chromosome in config.chromosomes:
+        partition = output.filter(pl.col(partition_output_column) == str(chromosome))
         path = write_dataframe_table(
-            output.filter(pl.col(partition_output_column) == str(chromosome)),
+            partition,
             configured_output_path(
                 folder,
                 schema.partition_file,
@@ -91,11 +93,13 @@ def export_pred_ld(frame, output_directory, dataset_id, config, *, overwrite):
             error_type=FormattingError,
         )
         files.append(path)
+        rows_by_chromosome[str(chromosome)] = partition.height
     return {
         "pred_ld_folder": str(folder),
         "files": files,
         "rows_in": frame.height,
         "rows_out": output.height,
+        "rows_out_by_chromosome": rows_by_chromosome,
         "rows_excluded": excluded,
         "rows_excluded_unconfigured_chromosome": excluded_chromosome_rows,
         "excluded_chromosomes": excluded_chromosomes,

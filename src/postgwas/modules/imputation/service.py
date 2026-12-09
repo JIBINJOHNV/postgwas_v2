@@ -408,7 +408,10 @@ def _restore_argument(args, name: str, existed: bool, value) -> None:
         delattr(args, name)
 
 
-def run_imputation(args, *, pipeline_resources: PredLDPipelineResources):
+def run_imputation(
+    args, *, pipeline_resources: PredLDPipelineResources,
+    formatter_result: Mapping[str, Any] | None = None, input_vcf_records: int | None = None,
+):
     """Impute the pipeline-formatted inputs and re-harmonise the result."""
     resources = pipeline_resources
     configuration = _imputation_pipeline_execution_configuration(args, resources)
@@ -506,6 +509,9 @@ def run_imputation(args, *, pipeline_resources: PredLDPipelineResources):
     with Path(sample_sheet_path).open(encoding="utf-8", newline="") as stream:
         sample = next(csv.DictReader(stream))
     files = pred_ld_report_sources(output_directory, dataset_id)
+    if getattr(args, "vcf", None):
+        files["Input GWAS-VCF"] = Path(args.vcf)
+    files["PRED-LD input summary statistics"] = input_directory
     files["Re-harmonisation handoff"] = Path(sample["input_file"])
     files["Generated sample sheet"] = Path(sample_sheet_path)
     signed_reference = resources.signed_frequency_reference
@@ -536,6 +542,8 @@ def run_imputation(args, *, pipeline_resources: PredLDPipelineResources):
                 "INFO method": module.info_score.method,
                 "Correlation method": pred_ld.correlation_method,
             },
+            formatter_result=formatter_result,
+            input_vcf_records=input_vcf_records,
         )
     outputs.update(reports)
     return outputs

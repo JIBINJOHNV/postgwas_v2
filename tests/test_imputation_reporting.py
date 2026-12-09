@@ -11,8 +11,11 @@ from postgwas.modules.imputation.reporting import write_imputation_run_report
 
 
 @pytest.mark.parametrize("case_control", [True, False])
-def test_report_reconciles_final_study_ids_and_uses_matching_filenames(tmp_path, case_control):
-    combined = pl.DataFrame({
+@pytest.mark.parametrize("harmonisation_rows_read", [4, 3, None])
+def test_report_reconciles_final_study_ids_and_uses_matching_filenames(
+    tmp_path, case_control, harmonisation_rows_read,
+):
+    combined = pl.concat([pl.DataFrame({
         "chr": ["22"] * 5, "snp": ["observed", "kept", "rejected", "removed", "no_frequency"],
         "imputed": ["no", "yes", "yes", "yes", "yes"],
         "af_harmonisation_handoff": [
@@ -26,15 +29,25 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(tmp_path,
         "af_positive_links": [None, 2, 2, 2, 0], "af_negative_links": [None, 1, 1, 0, 0],
         "info_score_input_variants": [None, 3, 3, 2, 0],
         "sample_count_input_variants": [None, 3, 3, 2, 0],
-    })
+    }), pl.DataFrame({
+        "chr": ["22"], "snp": ["observed_removed"], "imputed": ["no"],
+    })], how="diagonal")
     correlation = pl.DataFrame({
         "chromosome": ["22"], "imputed_markers": [4], "beta_corr": [.92], "z_corr": [.93],
+        "pred_ld_output_rows": [7], "pred_ld_observed_rows": [2], "pred_ld_imputed_rows": [5],
+        "verified_ld_input_variants": [2],
     })
     rejected = tmp_path / "rejected.tsv.gz"
     with gzip.open(rejected, "wt") as stream:
-        stream.write("snp\timputed\treject_reason\nrejected\tyes\treference_unmatched\n")
+        stream.write("snp\timputed\treject_reason\nrejected\tyes\treference_unmatched\n"
+                     "observed_removed\tno\tregion_excluded_by_user\n")
     manifest = tmp_path / "manifest.json"
-    manifest.write_text(json.dumps({"dataset": {"rejected_variants_file": str(rejected)}}))
+    manifest.write_text(json.dumps({
+        "dataset": {
+            "rejected_variants_file": str(rejected), "rejected_variants_rows": 2,
+            "reconciliation": {"rows_read": harmonisation_rows_read},
+        },
+    }))
     outputs = {"manifest": manifest, "status": "OK"}
     for build in ("GRCh38", "GRCh37"):
         vcf = tmp_path / f"{build}.vcf.gz"
@@ -46,12 +59,22 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(tmp_path,
                 stream.write("22\t2\trs2\tC\tA\t.\tPASS\t.\tES:ID\t0.2:kept\n")
     log = tmp_path / "engine.log"
     log.write_text("TOP-LD chr22 exact allele links: kept 19 of 22; rejected 3.\n")
+    formatted_input = tmp_path / "formatter" / "pred_ld"
+    formatted_input.mkdir(parents=True)
+    formatter_result = {
+        "rows_in": 4, "rows_out": 2, "rows_excluded": 2,
+        "identifier_missing_rows_excluded": 1, "identifier_duplicate_rows_excluded": 0,
+        "rows_excluded_unconfigured_chromosome": 0, "schema_rows_excluded": 1,
+        "rows_out_by_chromosome": {"22": 2}, "files": [tmp_path / "chr22.tsv"],
+    }
 
     reports = write_imputation_run_report(
         output_directory=tmp_path, basename="imputation_run_report", dataset_id="STUDY",
         input_build="GRCh38", target_builds=("GRCh38", "GRCh37"), combined=combined,
-        correlations=correlation, outputs=outputs, files={"PRED-LD run log": log},
-        case_control=case_control, settings={"AF method": "mean"},
+        correlations=correlation, outputs=outputs,
+        files={"PRED-LD run log": log, "PRED-LD input summary statistics": formatted_input},
+        case_control=case_control, settings={"AF method": "mean", "Engine": "pred_ld", "Reference mode": "TOP_LD"},
+        formatter_result=formatter_result, input_vcf_records=4,
     )
     assert set(reports.values()) == {
         str(tmp_path / "imputation_run_report.html"), str(tmp_path / "imputation_run_report.csv"),
@@ -59,8 +82,30 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(tmp_path,
     with (tmp_path / "imputation_run_report.csv").open() as stream:
         row, = list(csv.DictReader(stream))
     prefix = "Report / Imputation summary / "
-    assert row[prefix + "Status"] == "COMPLETED"
-    assert row[prefix + "Removed before re-harmonisation"] == "2"
+    status = "COMPLETED WITH WARNINGS" if harmonisation_rows_read == 3 else "COMPLETED"
+    assert row[prefix + "Status"] == status
+    assert row[prefix + "Rows read by re-harmonisation"] == (
+        "" if harmonisation_rows_read is None else str(harmonisation_rows_read)
+    )
+    counts = {
+        "Input GWAS-VCF records": 4, "Rows supplied to PRED-LD": 2,
+        "Total raw PRED-LD output rows": 7, "Observed rows in raw PRED-LD output": 2,
+        "Imputed rows in raw PRED-LD output": 5, "Imputed rows removed during consolidation": 1,
+        "Newly imputed candidates": 4, "Total rows in combined table": 6,
+        "Imputed rows removed before re-harmonisation": 2,
+        "Imputed rows sent to re-harmonisation": 2, "Observed rows sent to re-harmonisation": 2,
+        "Total rows sent to re-harmonisation": 4, "Imputed rows rejected during re-harmonisation": 1,
+        "Observed rows rejected during re-harmonisation": 1, "Total rejection rows during re-harmonisation": 2,
+    }
+    assert {label: row[prefix + label] for label in counts} == {
+        label: str(number) for label, number in counts.items()
+    }
+    assert row[prefix + "Imputation engine"] == "pred_ld"
+    assert row[prefix + "LD reference mode"] == "TOP_LD"
+    assert row["Report / PRED-LD input preparation / Rows excluded by the formatter"] == "2"
+    assert row["Report / PRED-LD input preparation / Input variants with verified LD links to new candidates"] == "2"
+    assert row["Report / Chromosome results / 22 / PRED-LD input rows"] == "2"
+    assert row["Report / Chromosome results / 22 / Raw PRED-LD output rows"] == "7"
     assert row[prefix + "Handoff IDs without a recorded outcome"] == "0"
     assert row["Report / Final VCF counts / GRCh38 / Unique imputed variants"] == "1"
     assert row["Report / Final VCF counts / GRCh37 / Unique imputed variants"] == "0"
@@ -69,5 +114,7 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(tmp_path,
     assert ("Report / Estimated fields / Estimated case count / Median" in row) is case_control
     html = (tmp_path / "imputation_run_report.html").read_text()
     assert 'href="imputation_run_report.csv"' in html
+    assert 'href="formatter/pred_ld"' in html
     assert 'class="overview-panel"' in html
     assert 'id="postgwas-table-interactivity-style"' in html
+    assert html.index("Total rows sent to re-harmonisation") < html.index('aria-label="Report sections"')
