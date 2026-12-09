@@ -314,3 +314,24 @@ def test_failed_download_preserves_existing_output_and_remains_uncached(tmp_path
     assert result.returncode == 1
     assert output.read_bytes() == b"previous valid file"
     assert not list(cache.iterdir())
+
+
+@pytest.mark.parametrize("plugins,missing", [("liftover", "split-vep"), ("liftover\nsplit-vep", None)])
+def test_bcftools_verification_checks_plugins_inside_target_environment(tmp_path, plugins, missing):
+    binary = tmp_path / "bin" / "bcftools"
+    binary.parent.mkdir()
+    binary.write_text(
+        "#!/bin/bash\n"
+        '[[ "$*" == "plugin -l" && -z "${BCFTOOLS_PLUGINS+x}" ]] || exit 2\n'
+        'printf "%s\\n" "$TEST_BCFTOOLS_PLUGINS"\n'
+    )
+    binary.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; postgwas_verify_bcftools_plugins "$2"',
+         "verify", str(SETUP / "recipes/bcftools.sh"), str(tmp_path)],
+        env={**os.environ, "BCFTOOLS_PLUGINS": "/unrelated", "TEST_BCFTOOLS_PLUGINS": plugins},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == (1 if missing else 0)
+    if missing:
+        assert f"cannot load the {missing} plugin" in result.stderr

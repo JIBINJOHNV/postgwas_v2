@@ -8,6 +8,7 @@ script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repository_root="$(cd "$script_directory/../.." && pwd -P)"
 # shellcheck source=tools/setup/software_versions.env
 source "$script_directory/software_versions.env"
+source "$script_directory/recipes/bcftools.sh"
 
 fail() {
     printf 'ERROR: %s\n' "$1" >&2
@@ -130,7 +131,7 @@ Rscript -e \
 bcftools_version="$(bcftools --version-only)"
 bcftools_version="${bcftools_version%%+*}"
 [[ "$bcftools_version" == "$POSTGWAS_BCFTOOLS_VERSION" ]]
-bcftools plugin -l | grep -qx liftover
+postgwas_verify_bcftools_plugins "$install_prefix"
 tabix --version >/dev/null 2>&1
 plink --version >/dev/null
 plink2_version="$(plink2 --version 2>&1)"

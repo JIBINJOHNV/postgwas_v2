@@ -306,8 +306,6 @@ POSTGWAS_INSTALL_JOBS="$build_jobs" \
 printf 'Verifying installation\n'
 run_target_python -I -m pip --isolated check
 "$environment_manager" run -n "$environment_name" postgwas --help >/dev/null
-"$environment_manager" run -n "$environment_name" \
-    bcftools plugin -l | grep -qx liftover
 
 shared_commands=(python Rscript bcftools tabix bedtools pigz plink scdrs)
 for executable in "${shared_commands[@]}"; do

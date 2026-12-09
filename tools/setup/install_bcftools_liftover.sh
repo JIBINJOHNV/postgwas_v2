@@ -64,10 +64,15 @@ verify_sha256() {
 }
 
 
+plugin_outputs=()
+for plugin in "${postgwas_bcftools_plugins[@]}"; do
+    plugin_outputs+=(--output "$install_prefix/libexec/bcftools/$plugin.so")
+done
+
 postgwas_component bcftools \
     --input "$script_directory/install_bcftools_liftover.sh" \
     --input "$install_prefix/conda-meta/*.json" \
     --value "$bcftools_version:$score_revision:$bcftools_sha256:$liftover_sha256" \
     --output "$install_prefix/bin/bcftools" \
-    --output "$install_prefix/libexec/bcftools/liftover.so" \
+    "${plugin_outputs[@]}" \
     -- build_bcftools

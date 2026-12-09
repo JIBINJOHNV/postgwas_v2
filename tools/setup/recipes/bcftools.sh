@@ -1,4 +1,19 @@
-# Native build recipe; sourced by the installer.
+# Native build recipe and plugin checks shared by the installers.
+postgwas_bcftools_plugins=(liftover split-vep)
+
+postgwas_verify_bcftools_plugins() (
+    local prefix="$1" available plugin
+    # Check the selected executable's built-in plugin directory.
+    unset BCFTOOLS_PLUGINS
+    available="$("$prefix/bin/bcftools" plugin -l)" || return
+    for plugin in "${postgwas_bcftools_plugins[@]}"; do
+        if ! grep -qxF "$plugin" <<< "$available"; then
+            printf 'ERROR: bcftools in %s cannot load the %s plugin.\n' "$prefix" "$plugin" >&2
+            return 1
+        fi
+    done
+)
+
 build_bcftools() {
     build_directory="$(mktemp -d "${TMPDIR:-/tmp}/postgwas-liftover.XXXXXX")"
     cleanup() {
@@ -17,22 +32,26 @@ build_bcftools() {
     cd "$source_directory"
     ./configure --prefix="$install_prefix" --with-htslib="$install_prefix"
     make -j "$build_jobs" bcftools
-    make plugins/liftover.so
+    local plugin plugin_targets=()
+    for plugin in "${postgwas_bcftools_plugins[@]}"; do
+        plugin_targets+=("plugins/$plugin.so")
+    done
+    make -j "$build_jobs" "${plugin_targets[@]}"
     install -d "$install_prefix/bin" "$install_prefix/share/man/man1"
     install -m 755 bcftools "$install_prefix/bin/bcftools"
     install -m 755 misc/* "$install_prefix/bin/"
     install -m 644 doc/bcftools.1 "$install_prefix/share/man/man1/bcftools.1"
     install -d "$install_prefix/libexec/bcftools"
-    install -m 755 plugins/liftover.so "$install_prefix/libexec/bcftools/liftover.so"
+    install -m 755 "${plugin_targets[@]}" "$install_prefix/libexec/bcftools/"
 
-    installed_bcftools_version="$(bcftools --version-only)"
+    installed_bcftools_version="$("$install_prefix/bin/bcftools" --version-only)"
     installed_bcftools_version="${installed_bcftools_version%%+*}"
     if [[ "$installed_bcftools_version" != "$bcftools_version" ]]; then
         printf 'ERROR: installed bcftools version does not match %s.\n' \
             "$bcftools_version" >&2
         exit 1
     fi
-    bcftools plugin -l | grep -qx liftover
-    printf 'Installed bcftools %s and its liftover plugin in %s\n' \
+    postgwas_verify_bcftools_plugins "$install_prefix"
+    printf 'Installed bcftools %s with liftover and split-vep in %s\n' \
         "$bcftools_version" "$install_prefix"
 }

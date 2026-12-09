@@ -20,6 +20,21 @@ same PostGWAS installation. Verify the selected executable with `command -v
 bcftools` and check for `liftover` with `bcftools plugin -l` in the analysis
 environment. The startup error is also written to the canonical log.
 
+## Visualization cannot load split-vep
+
+Consequence highlighting requires the `split-vep` plugin in the same Conda
+environment as `bcftools`. The PostGWAS installer builds and verifies both
+`split-vep` and `liftover`. In an older installation, activate the PostGWAS
+environment and run the bcftools installer from an updated checkout:
+
+```bash
+conda activate postgwas
+bash tools/setup/install_bcftools_liftover.sh
+bcftools plugin -l
+```
+
+The plugin list should include `liftover` and `split-vep`.
+
 ## Harmonisation stops during startup validation
 
 If a required option or a shared reference is missing, the startup message
