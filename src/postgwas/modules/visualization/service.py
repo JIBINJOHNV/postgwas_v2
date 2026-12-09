@@ -29,10 +29,12 @@ _MANHATTAN_OPTIONS = {
     "max_height": "maximum_height",
     "spacing": "chromosome_spacing",
     "allelic_shift": "allelic_shift",
+    "point_size": "manhattan_point_size_override",
 }
 _CONSEQUENCE_OPTIONS = {
     "consequence_info_field": "consequence_info_field",
     "highlight_terms": "coding_terms",
+    "highlight_min_lp": "highlight_min_lp",
 }
 _PLOT_OPTIONS = {**_SHARED_PLOT_OPTIONS, **_MANHATTAN_OPTIONS}
 
@@ -57,8 +59,13 @@ def resolve_plot_inputs(args):
         )
         if flags:
             raise ValueError(f"Use --plot-type manhattan or both with {flags}")
-    if "consequence_info_field" in overrides and not module.flag_coding:
-        raise ValueError("Use --highlight-terms with --consequence-info-field")
+    if not module.flag_coding:
+        flags = ", ".join(
+            "--" + name.replace("_", "-")
+            for name in ("consequence_info_field", "highlight_min_lp") if hasattr(args, name)
+        )
+        if flags:
+            raise ValueError(f"Use --highlight-terms with {flags}")
     bcftools = resolve_executable(configuration.resources.executables.bcftools, "bcftools")
     rscript = resolve_executable(configuration.resources.executables.rscript, "Rscript")
     script = require_nonempty_file(Path(__file__).parent / "resources" / "assoc_plot.R", "visualization R adapter")
@@ -316,13 +323,16 @@ def run_visualization(args):
         "qq-reference-line-width": module.qq_reference_line_width,
     }
     if module.plot_type != "qq":
+        size = module.manhattan_point_size_override or module.manhattan_point_size
+        scale = size / module.manhattan_point_size
         options.update({
             "manhattan-axis-line-width": module.manhattan_axis_line_width,
-            "manhattan-point-size": module.manhattan_point_size,
-            "manhattan-point-stroke": module.manhattan_point_stroke,
-            "manhattan-coding-point-size": module.manhattan_coding_point_size,
+            "manhattan-point-size": size,
+            "manhattan-point-stroke": module.manhattan_point_stroke * scale,
+            "manhattan-coding-point-size": module.manhattan_coding_point_size * scale,
+            "highlight-min-lp": module.effective_highlight_min_lp if module.flag_coding else None,
         })
-    options.update({key.replace("_", "-"): getattr(module, value) for key, value in _PLOT_OPTIONS.items() if key != "allelic_shift"})
+    options.update({key.replace("_", "-"): getattr(module, value) for key, value in _PLOT_OPTIONS.items() if key not in {"allelic_shift", "point_size"}})
     for path in destinations:
         path.parent.mkdir(parents=True, exist_ok=True)
     output = images[("qq" if module.plot_type == "qq" else "manhattan", file_format)]

@@ -23,6 +23,7 @@ from postgwas.core.input_validation import (
 from postgwas.core.io.reports import write_yaml_report
 from postgwas.core.paths import configured_output_path, validate_filename_component
 from postgwas.core.ui import print_screen_block
+from postgwas.core.ui.progress import write_screen_log_block
 from postgwas.core.ui.screen import SUMMARY_CARD_LABEL_WIDTH, screen_field, screen_line, screen_table
 
 
@@ -641,6 +642,8 @@ class FileValidationDisplay:
         self.displayed_paths = set()
         self.seen = set()
         self.report_path_displayed = False
+        self.audit_path = compact_report_path
+        self.problem_audit_path_displayed = False
         self.validation_bundles = {}
         self.compact_report_path = compact_report_path
         session.display = self
@@ -798,6 +801,34 @@ class FileValidationDisplay:
             self._new((identity, "status"), record.status)
         self.displayed_paths.add(group.path)
 
+    def _publish(self, block, records):
+        if not write_screen_log_block(block):
+            print_screen_block(block)
+            return
+
+        problems = []
+        for record in records:
+            if record.status not in {"failed", "blocked", "warning"}:
+                continue
+            paths = (record.path,) if record.path else record.metrics.get("paths", ())
+            subject = ", ".join(map(str, paths)) if paths else record.role
+            reason = record.message or ", ".join(record.checks) or record.role
+            reason = reason.strip().splitlines()[0] if reason.strip() else record.role
+            if self._new(("terminal_validation_problem", subject, record.status), reason):
+                problems.append(screen_field(
+                    _STATUS_KIND[record.status], record.status.capitalize(),
+                    f"{subject} — {reason}" if subject != reason else reason,
+                    indent=6, label_width=16, path_value=bool(paths),
+                ))
+        if problems:
+            if self.audit_path is not None and not self.problem_audit_path_displayed:
+                problems.append(screen_field(
+                    "info", "Validation audit", str(self.audit_path),
+                    indent=6, label_width=16, path_value=True,
+                ))
+                self.problem_audit_path_displayed = True
+            print_screen_block("\n".join(problems))
+
     def _flush_compact(self, groups):
         fields = []
         if groups and self._new("compact_file_totals", True):
@@ -841,11 +872,14 @@ class FileValidationDisplay:
                     indent=6, label_width=16, path_value=True,
                 ))
                 self.report_path_displayed = True
-            print_screen_block("\n".join(("", screen_line("analysis", "File validation", indent=2), *fields)))
+            self._publish("\n".join(("", screen_line("analysis", "File validation", indent=2), *fields)),
+                          self.session.records)
 
     def flush(self, *, report_path=None):
         if os.getpid() != self.owner_pid:
             return
+        if report_path is not None:
+            self.audit_path = report_path
         groups, requirements = group_file_validations(self.session.records)
         for group in groups:
             self.file_numbers.setdefault(group.path, len(self.file_numbers) + 1)
@@ -940,7 +974,7 @@ class FileValidationDisplay:
             if self._new("requirement", value):
                 pending.append(record)
         if pending or pending_bundles or resource_rows:
-            print_screen_block(render_file_validation(
+            self._publish(render_file_validation(
                 pending, self.configuration,
                 report_path=report_path if not self.report_path_displayed else None,
                 file_numbers=self.file_numbers, updated_paths=updated,
@@ -954,7 +988,7 @@ class FileValidationDisplay:
                 ),
                 resource_rows=resource_rows,
                 exact_problem_paths=exact_problem_paths,
-            ))
+            ), pending)
             if report_path is not None:
                 self.report_path_displayed = True
 
@@ -1067,7 +1101,6 @@ def run_with_file_validation(operation, *, command, configuration, output_direct
                 if session.records:
                     if failure is not None:
                         record_file_validation(None, "Command execution", status="failed", message=str(failure))
-                    display.flush()
                     write_validation_audit({
                         "report_kind": _DIRECT_REPORT_KIND,
                         "phase": "direct_execution", "command": command,
@@ -1075,9 +1108,12 @@ def run_with_file_validation(operation, *, command, configuration, output_direct
                         "error": None if failure is None else "%s: %s" % (type(failure).__name__, failure),
                         "interpretation": "Only observed checks are reported; no pipeline-only requirements or additional scans were imposed.",
                     }, session.records, destination)
+                    display.flush(report_path=destination)
                     if not display.report_path_displayed:
-                        print_screen_block(screen_field("info", "Full validation audit", str(destination), indent=6,
-                                                        label_width=SUMMARY_CARD_LABEL_WIDTH, path_value=True))
+                        field = screen_field("info", "Full validation audit", str(destination), indent=6,
+                                             label_width=SUMMARY_CARD_LABEL_WIDTH, path_value=True)
+                        if not write_screen_log_block(field):
+                            print_screen_block(field)
             except Exception as report_error:
                 if failure is None:
                     raise

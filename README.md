@@ -278,6 +278,11 @@ postgwas pipeline \
   compatible VCF with `INFO/CSQ`, add `--consequence-info-field CSQ` and use that
   annotation's term names. Omit `--highlight-terms` to leave highlighting off.
 
+By default, highlights require genome-wide significance (`P ≤ 5 × 10⁻⁸`).
+Add `--highlight-min-lp 5` to use `P ≤ 1 × 10⁻⁵`, or use
+`--highlight-min-lp 0` to highlight every matching variant shown in the plot.
+Use `--point-size 0.08` to make Manhattan dots smaller.
+
 The preset matches coding-sequence consequences. Transcript biotype is a
 separate annotation that can also label intronic or UTR variants as part of a
 protein-coding transcript. The Manhattan CSV records the consequence and which

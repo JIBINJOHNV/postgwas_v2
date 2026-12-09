@@ -2208,6 +2208,26 @@ def get_assoc_plot_parser(add_help=False):
             defaults.consequence_info_field,
         ),
     )
+    highlight_group.add_argument(
+        "--highlight-min-lp",
+        type=float,
+        metavar="VALUE",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Minimum original −log₁₀(P) for red highlights. Uses the genome-wide threshold by default",
+            f"{defaults.effective_highlight_min_lp:.7g}",
+        ),
+    )
+    parser.add_argument_group("Plot appearance").add_argument(
+        "--point-size",
+        type=float,
+        metavar="SIZE",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Manhattan dot size. Highlighted dots scale proportionally",
+            defaults.manhattan_point_size_override or defaults.manhattan_point_size,
+        ),
+    )
     # ------------------------------------------------------------
     # NUMERIC OPTIONS
     # ------------------------------------------------------------

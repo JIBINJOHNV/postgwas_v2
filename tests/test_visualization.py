@@ -223,6 +223,7 @@ def test_successful_external_exit_without_outputs_is_failure(native_vcf, tmp_pat
     {"maximum_height": 1}, {"allelic_shift": True, "minimum_af": 0.1},
     {"pvalue_field": "LP;invalid"}, {"png_dpi": 0},
     {"axis_label_rows": 0}, {"axis_label_angle": 91},
+    {"highlight_min_lp": -1}, {"manhattan_point_size_override": 0},
     {"axis_label_font_size": 0}, {"caption_font_size": 0},
     {"y_axis_tick_font_size": 0}, {"extreme_lp_threshold": 15, "extreme_lp_break": 15},
     {"extreme_lp_break": 0}, {"extreme_upper_scale_ratio": 1.1}, {"extreme_lp_gap_fraction": 1},
@@ -340,7 +341,7 @@ def test_native_coding_highlight_keeps_unannotated_sites(native_vcf, tmp_path):
     pysam.tabix_index(str(compressed), preset="vcf")
     config = tmp_path / "annotated.yaml"
     config.write_text(yaml.safe_dump({
-        "modules": {"visualization": {"flag_coding": True, "consequence_info_field": "CSQ"}},
+        "modules": {"visualization": {"flag_coding": True, "consequence_info_field": "CSQ", "highlight_min_lp": 0}},
         "resources": {"executables": {"bcftools": bcftools}},
     }))
     result = service.run_visualization(plot_args(tmp_path, compressed, run_config=str(config)))
@@ -458,6 +459,10 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     first = subprocess.run(command, capture_output=True, text=True)
     assert first.returncode == 0, first.stdout + first.stderr
     assert image.read_bytes().startswith(b"%PDF-")
+    assert "File validation" not in first.stdout
+    assert "Generated-input checks" not in first.stdout
+    screen_log = (output / "run_metadata" / "screen.log").read_text()
+    assert "File validation" in screen_log and "Generated-input checks" in screen_log
     points = output / "STUDY_visualization_points.tsv"
     assert pd.read_csv(points, sep="\t").pos.tolist() == [100, 200]
     assert not (output / "01_visualization").exists()
@@ -599,6 +604,9 @@ def test_qq_rejects_manhattan_filter_before_analysis(native_vcf, tmp_path):
 @pytest.mark.parametrize(
     ("options", "message"),
     [
+        (["--highlight-min-lp", "5"], "Use --highlight-terms with --highlight-min-lp"),
+        (["--plot-type", "qq", "--point-size", "0.08"],
+         "Use --plot-type manhattan or both with --point-size"),
         (["--consequence-info-field", "BCSQ"],
          "Use --highlight-terms with --consequence-info-field"),
         (["--plot-type", "qq", "--highlight-terms", "missense"],
@@ -633,7 +641,7 @@ def test_exact_highlight_terms_use_full_vcf_and_are_case_insensitive(native_vcf,
         "modules": {"visualization": {}},
         "resources": {"executables": {"bcftools": bcftools}},
     }))
-    args = plot_args(tmp_path, vcf, run_config=str(config), highlight_terms=["INTRON", "synonymous"])
+    args = plot_args(tmp_path, vcf, run_config=str(config), highlight_terms=["INTRON", "synonymous"], highlight_min_lp=0)
 
     result = service.run_visualization(args)
     points = pd.read_csv(result["plot_data_csv"])
@@ -659,3 +667,47 @@ def test_coding_highlight_preset_expands_only_observed_coding_terms():
         service._resolve_highlight_terms(["coding"], ("intron",), preset, "BCSQ")
     with pytest.raises(ValueError, match="absent.*splice_acceptor"):
         service._resolve_highlight_terms(["coding", "splice_acceptor"], observed, preset, "BCSQ")
+
+
+
+def test_highlight_cutoff_uses_original_lp_and_point_size_only_changes_style(native_vcf, tmp_path):
+    import pysam
+
+    bcftools = os.environ.get("POSTGWAS_TEST_SPLIT_VEP_BCFTOOLS")
+    if not bcftools:
+        pytest.skip("A split-vep-enabled bcftools is required")
+    with gzip.open(native_vcf, "rt") as source:
+        content = source.read().split("#CHROM", 1)[0]
+    raw = tmp_path / "threshold.vcf"
+    raw.write_text(
+        content
+        + '##INFO=<ID=BCSQ,Number=.,Type=String,Description="Format: Consequence|gene">\n'
+        + "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSTUDY\n"
+        + "".join(
+            f"5\t{pos}\t.\tA\tG\t.\tPASS\tBCSQ=missense|GENE\tLP\t{lp}\n"
+            for pos, lp in enumerate((4, 5, 5.1, 8, 400), start=100)
+        )
+    )
+    vcf = pysam.tabix_index(str(raw), preset="vcf")
+    config = tmp_path / "tools.yaml"
+    config.write_text(yaml.safe_dump({
+        "modules": {"visualization": {}},
+        "resources": {"executables": {"bcftools": bcftools}},
+    }))
+    args = plot_args(tmp_path, vcf, run_config=str(config), highlight_terms=["missense"])
+    result = service.run_visualization(args)
+    defaults = pd.read_csv(result["plot_data_csv"])
+    assert defaults["coding"].tolist() == [False, False, False, True, True]
+
+    args.highlight_min_lp = 5
+    result = service.run_visualization(args)
+    custom = pd.read_csv(result["plot_data_csv"])
+    assert custom["coding"].tolist() == [False, True, True, True, True]
+    assert custom["raw_lp"].tolist() == pytest.approx([4, 5, 5.1, 8, 400])
+
+    args.point_size = 0.08
+    result = service.run_visualization(args)
+    pd.testing.assert_frame_equal(pd.read_csv(result["plot_data_csv"]), custom)
+    log = Path(result["log"]).read_text()
+    assert "--manhattan-point-size=0.08" in log
+    assert float(log.split("--manhattan-coding-point-size=", 1)[1].split()[0]) == pytest.approx(0.224)

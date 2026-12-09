@@ -807,6 +807,17 @@ def print_screen_block(block: str | Text, *, console: Console | None = None) -> 
         (console or Console()).print(rendered, soft_wrap=True)
 
 
+def write_screen_log_block(block: str | Text) -> bool:
+    """Write diagnostic detail to the durable transcript without displaying it."""
+    from postgwas.core.screen_logging import progress_summary_console
+
+    summary = progress_summary_console()
+    if summary is None:
+        return False
+    summary.print(style_screen_block(block), soft_wrap=True)
+    return True
+
+
 def print_screen_message(
     kind: str, message: str, *, stderr: bool = False, console: Console | None = None,
 ) -> None:

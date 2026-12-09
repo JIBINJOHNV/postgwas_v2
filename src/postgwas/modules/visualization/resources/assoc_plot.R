@@ -79,6 +79,7 @@ parser <- add_option(parser, c('--as-field'), type = 'character')
 parser <- add_option(parser, c('--consequence-field'), type = 'character')
 parser <- add_option(parser, c('--consequence-info-field'), type = 'character')
 parser <- add_option(parser, c('--coding-terms'), type = 'character')
+parser <- add_option(parser, c('--highlight-min-lp'), type = 'double')
 parser <- add_option(parser, c('--exact-highlight-terms'), action = 'store_true', default = FALSE)
 parser <- add_option(parser, c('--chromosome-label-policy'), type = 'character')
 parser <- add_option(parser, c('--chromosome-prefix'), type = 'character')
@@ -113,7 +114,7 @@ write(runtime_version, stderr())
 
 # The Python boundary supplies schema-validated canonical values.
 required_options <- c('nauto', 'min_af', 'min_lp', 'loglog_pval', 'spacing', 'width', 'fontsize', 'bcftools', 'plot_type', 'threads', 'significance', 'suggestive', 'single_height', 'genome_height', 'dpi', 'lp_field', 'af_field', 'as_field', 'consequence_field', 'coding_terms')
-if (args$csq) required_options <- c(required_options, 'consequence_info_field')
+if (args$csq) required_options <- c(required_options, 'consequence_info_field', 'highlight_min_lp')
 if (!is.null(args$plot_type) && args$plot_type != 'qq') {
   required_options <- c(required_options, 'manhattan_axis_line_width', 'manhattan_point_size',
                         'manhattan_point_stroke', 'manhattan_coding_point_size')
@@ -503,6 +504,10 @@ if (args$csq) {
       df$coding <- df$coding | grepl(annotation, df$consequence, fixed = TRUE)
     }
   }
+  consequence_matches <- sum(df$coding)
+  df$coding <- df$coding & df$raw_lp >= args$highlight_min_lp
+  write(sprintf('Highlight cutoff (original LP): %.16g; consequence matches: %d',
+                args$highlight_min_lp, consequence_matches), stderr())
   write(sprintf('Highlighted consequence records: %d of %d', sum(df$coding), nrow(df)), stderr())
   p <- p + geom_point(data = df[df$coding, ], size = args$manhattan_coding_point_size,
                       stroke = args$manhattan_point_stroke, color = 'red')

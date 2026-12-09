@@ -1,3 +1,4 @@
+import math
 from typing import Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
@@ -29,6 +30,7 @@ class VisualizationConfig(ModuleConfig):
     font_size: int = Field(gt=0)
     allelic_shift: bool
     flag_coding: bool
+    highlight_min_lp: float | None = Field(ge=0)
     file_format: Literal["pdf", "png"]
     additional_plot_formats: list[Literal["png", "svg"]]
     output_file: str = Field(min_length=1)
@@ -63,10 +65,17 @@ class VisualizationConfig(ModuleConfig):
     axis_tick_length_pt: float = Field(ge=0)
     manhattan_axis_line_width: float = Field(gt=0)
     manhattan_point_size: float = Field(gt=0)
+    manhattan_point_size_override: float | None = Field(gt=0)
     manhattan_point_stroke: float = Field(ge=0)
     manhattan_coding_point_size: float = Field(gt=0)
     caption_font_size: float = Field(gt=0)
     caption_template: str
+
+    @property
+    def effective_highlight_min_lp(self) -> float:
+        if self.highlight_min_lp is not None:
+            return self.highlight_min_lp
+        return -math.log10(self.significance_threshold)
 
     @field_validator("plot_type", mode="before")
     @classmethod

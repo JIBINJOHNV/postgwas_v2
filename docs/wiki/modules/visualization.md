@@ -140,6 +140,13 @@ lists the observed terms if any requested term is absent. The Manhattan filters
 still determine whether a matching variant appears in the plot. The CSV
 retains the highlight indicator in its `coding` column.
 
+Highlights also require genome-wide significance by default
+(`P ≤ 5 × 10⁻⁸`). Set `--highlight-min-lp 5` to highlight matching points at
+`P ≤ 1 × 10⁻⁵`, or use `--highlight-min-lp 0` to highlight every matching
+point that passes the plot filters. The cutoff uses the original
+`−log₁₀(P)` before any axis compression. Use `--point-size 0.08` to make
+Manhattan dots smaller. Highlighted dots scale proportionally.
+
 #### Allelic-shift associations
 
 ```console

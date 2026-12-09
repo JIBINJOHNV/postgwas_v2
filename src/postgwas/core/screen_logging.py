@@ -289,7 +289,11 @@ def _record_screen_streams(settings: ScreenSettings | None) -> Iterator[None]:
     try:
         _PROGRESS_DISPLAY_CONSOLE = None
         _PROGRESS_DISPLAY_STREAM = None
-        _PROGRESS_SUMMARY_CONSOLE = None
+        _PROGRESS_SUMMARY_CONSOLE = Console(
+            file=_LockedTranscriptStream(log_fd, log_lock),
+            force_terminal=False,
+            color_system=None,
+        )
         if settings.show_screen and os.isatty(original_fds[0]):
             _PROGRESS_DISPLAY_STREAM = os.fdopen(
                 os.dup(original_fds[0]),
@@ -304,11 +308,6 @@ def _record_screen_streams(settings: ScreenSettings | None) -> Iterator[None]:
                 color_system=(None if terminal_settings().terminal_style.color == "never" else "auto"),
                 highlight=False,
                 markup=False,
-            )
-            _PROGRESS_SUMMARY_CONSOLE = Console(
-                file=_LockedTranscriptStream(log_fd, log_lock),
-                force_terminal=False,
-                color_system=None,
             )
         stream_descriptors = zip((1, 2), pipes, stop_pipes, original_fds)
         for (

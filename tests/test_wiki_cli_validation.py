@@ -743,6 +743,8 @@ def test_visualization_help_examples_show_cli_only_consequence_selection(validat
     assert "missense synonymous non_coding" in options
     assert "available values" in options
     assert "--highlight-terms coding" in help_text
+    assert "--highlight-min-lp" in options and "(Default: 7.30103)" in options
+    assert "--point-size" in help_text and "(Default: 0.1)" in help_text
     assert "--consequence-info-field BCSQ" in example
     assert "--highlight-terms missense" in example
     assert "--run-config" not in example

@@ -51,6 +51,7 @@ from postgwas.core.ui import (
     print_screen_message,
     StageProgress,
 )
+from postgwas.core.ui.progress import write_screen_log_block
 from postgwas.core.ui.screen import (
     SUMMARY_CARD_LABEL_WIDTH,
     screen_field,
@@ -350,7 +351,7 @@ def _print_pipeline_preflight_summary(input_vcf_evidence, evidence, modules):
 
     resource_preflights = sum(has_resources(item) for item in validated)
     deferred_checks = sum(len(item.deferred_checks) for item in validated)
-    print_screen_block("\n".join((
+    details = "\n".join((
         "",
         screen_line("analysis", "Pipeline readiness", indent=2),
         screen_field(
@@ -369,7 +370,9 @@ def _print_pipeline_preflight_summary(input_vcf_evidence, evidence, modules):
             indent=6, label_width=SUMMARY_CARD_LABEL_WIDTH,
         ),
         "",
-    )))
+    ))
+    if not write_screen_log_block(details):
+        print_screen_block(details)
 
 # =====================================================================
 # IMPORT ORCHESTRATOR
