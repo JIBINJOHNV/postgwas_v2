@@ -178,3 +178,10 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(
     assert 'class="overview-panel"' in html
     assert 'id="postgwas-table-interactivity-style"' in html
     assert html.index("Total rows sent to re-harmonisation") < html.index('aria-label="Report sections"')
+    header = html.split('aria-label="Report sections"', 1)[0]
+    for label, value in (
+        ("Imputed rows also present in the input", "1"),
+        ("β correlation range across chromosomes", "0.9200 to 0.9200"),
+        ("Z-score correlation range across chromosomes", "0.9300 to 0.9300"),
+    ):
+        assert f'{label}</div><div class="metric-value">{value}</div>' in header

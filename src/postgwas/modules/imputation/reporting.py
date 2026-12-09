@@ -139,6 +139,12 @@ def _chromosome_total(correlations, column):
     return correlations[column].sum()
 
 
+def _correlation_range(values):
+    if values.len() == values.null_count():
+        return None
+    return f"{values.min():.4f} to {values.max():.4f}"
+
+
 def _overlap_sections(correlations, settings):
     if "overlap_minimum_af_pairs" not in correlations.columns:
         return []
@@ -152,12 +158,6 @@ def _overlap_sections(correlations, settings):
          "overlap_palindromic_maf_beta_corr", "overlap_palindromic_maf_z_corr"),
     )
 
-    def correlation_range(column):
-        values = correlations[column]
-        if values.len() == values.null_count():
-            return None
-        return f"{values.min():.4f} to {values.max():.4f}"
-
     total = _chromosome_total(correlations, "overlap_pairs")
     missing = _chromosome_total(correlations, "overlap_pairs_missing_af")
     summary = []
@@ -165,7 +165,8 @@ def _overlap_sections(correlations, settings):
     chromosomes = sorted(correlations.to_dicts(), key=lambda row: chromosome_sort_key(row["chromosome"]))
     for label, count, beta, z in cases:
         retained = _chromosome_total(correlations, count)
-        summary.append((label, retained, total - retained, correlation_range(beta), correlation_range(z)))
+        summary.append((label, retained, total - retained,
+                        _correlation_range(correlations[beta]), _correlation_range(correlations[z])))
         details.extend((f'{row["chromosome"]} / {label}', row[count], row[beta], row[z]) for row in chromosomes)
 
     method = settings["Correlation method"].title()
@@ -442,6 +443,9 @@ def write_imputation_run_report(
     ]
     cards = [("Status", status, "status"), ("Input GWAS-VCF records", input_vcf_records, ""),
              ("Rows supplied to PRED-LD", formatter_rows, ""), ("Raw PRED-LD output rows", raw_rows, ""),
+             ("Imputed rows also present in the input", consolidated_out, ""),
+             ("β correlation range across chromosomes", _correlation_range(correlations["beta_corr"]), ""),
+             ("Z-score correlation range across chromosomes", _correlation_range(correlations["z_corr"]), ""),
              ("Newly imputed variants", imputed.height, ""),
              ("Imputed rows removed before re-harmonisation", before_handoff, ""),
              ("Total rows sent to re-harmonisation", handoff_rows, ""),
