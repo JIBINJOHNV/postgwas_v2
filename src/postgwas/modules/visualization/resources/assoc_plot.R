@@ -37,7 +37,6 @@ parser <- OptionParser('usage: assoc_plot.R [options] --genome <GRCh37|GRCh38> -
 parser <- add_option(parser, c('--genome'), type = 'character', help = 'genome assembly (e.g. GRCh38)', metavar = '<assembly>')
 parser <- add_option(parser, c('--nauto'), type = 'integer', help = 'number of autosomes', metavar = '<integer>')
 parser <- add_option(parser, c('--vcf'), type = 'character', help = 'input VCF file', metavar = '<file.vcf>')
-parser <- add_option(parser, c('--pheno'), type = 'character', help = 'phenotype to select from GWAS-VCF file', metavar = '<string>')
 parser <- add_option(parser, c('--as'), action = 'store_true', default = FALSE, help = 'input VCF file has allelic shift information')
 parser <- add_option(parser, c('--csq'), action = 'store_true', default = FALSE, help = 'whether coding variant should be flagged as red')
 parser <- add_option(parser, c('--tbx'), type = 'character', help = 'input REGENIE/PLINK summary statistics', metavar = '<file.gz>')
@@ -80,6 +79,7 @@ parser <- add_option(parser, c('--as-field'), type = 'character')
 parser <- add_option(parser, c('--consequence-field'), type = 'character')
 parser <- add_option(parser, c('--consequence-info-field'), type = 'character')
 parser <- add_option(parser, c('--coding-terms'), type = 'character')
+parser <- add_option(parser, c('--exact-highlight-terms'), action = 'store_true', default = FALSE)
 parser <- add_option(parser, c('--chromosome-label-policy'), type = 'character')
 parser <- add_option(parser, c('--chromosome-prefix'), type = 'character')
 parser <- add_option(parser, c('--axis-label-rows'), type = 'integer')
@@ -88,6 +88,10 @@ parser <- add_option(parser, c('--axis-label-fontsize'), type = 'double')
 parser <- add_option(parser, c('--y-axis-tick-fontsize'), type = 'double')
 parser <- add_option(parser, c('--y-axis-title-fontsize'), type = 'double')
 parser <- add_option(parser, c('--axis-tick-length-pt'), type = 'double')
+parser <- add_option(parser, c('--manhattan-axis-line-width'), type = 'double')
+parser <- add_option(parser, c('--manhattan-point-size'), type = 'double')
+parser <- add_option(parser, c('--manhattan-point-stroke'), type = 'double')
+parser <- add_option(parser, c('--manhattan-coding-point-size'), type = 'double')
 parser <- add_option(parser, c('--extreme-lp-threshold'), type = 'double')
 parser <- add_option(parser, c('--extreme-lp-break'), type = 'double')
 parser <- add_option(parser, c('--extreme-lp-gap-fraction'), type = 'double')
@@ -108,7 +112,12 @@ if (args$check_runtime) {
 write(runtime_version, stderr())
 
 # The Python boundary supplies schema-validated canonical values.
-required_options <- c('nauto', 'min_af', 'min_lp', 'loglog_pval', 'spacing', 'width', 'fontsize', 'bcftools', 'plot_type', 'threads', 'significance', 'suggestive', 'single_height', 'genome_height', 'dpi', 'lp_field', 'af_field', 'as_field', 'consequence_field', 'consequence_info_field', 'coding_terms')
+required_options <- c('nauto', 'min_af', 'min_lp', 'loglog_pval', 'spacing', 'width', 'fontsize', 'bcftools', 'plot_type', 'threads', 'significance', 'suggestive', 'single_height', 'genome_height', 'dpi', 'lp_field', 'af_field', 'as_field', 'consequence_field', 'coding_terms')
+if (args$csq) required_options <- c(required_options, 'consequence_info_field')
+if (!is.null(args$plot_type) && args$plot_type != 'qq') {
+  required_options <- c(required_options, 'manhattan_axis_line_width', 'manhattan_point_size',
+                        'manhattan_point_stroke', 'manhattan_coding_point_size')
+}
 missing_options <- required_options[vapply(required_options, function(x) is.null(args[[x]]), logical(1))]
 if (is.null(args$chromosome_label_policy) || is.null(args$chromosome_prefix)) stop('Missing resolved chromosome label policy or prefix')
 if (any(vapply(c('axis_label_rows', 'axis_label_angle', 'axis_label_fontsize', 'y_axis_tick_fontsize', 'y_axis_title_fontsize', 'axis_tick_length_pt', 'extreme_lp_gap_fraction', 'extreme_upper_scale_ratio', 'caption_fontsize', 'caption_template', 'input_records'), function(x) is.null(args[[x]]), logical(1)))) stop('Missing resolved axis or caption settings')
@@ -121,7 +130,6 @@ write(paste('assoc_plot.R', assoc_plot_version, 'http://github.com/freeseek/scor
 if (is.null(args$genome) || !args$genome %in% c('GRCh37', 'GRCh38')) {print_help(parser); stop('--genome accepts only GRCh37 or GRCh38')}
 if (is.null(args$vcf) && is.null(args$tbx)) {print_help(parser); stop('either --vcf or --tbx is required')}
 if (!is.null(args$vcf) && !is.null(args$tbx)) {print_help(parser); stop('cannot use --vcf and --tbx at the same time')}
-if (is.null(args$vcf) && !is.null(args$pheno))  {print_help(parser); stop('--pheno requires --vcf')}
 if (is.null(args$vcf) && args$as) {print_help(parser); stop('--as requires --vcf')}
 if (args$as && args$min_af > 0) {print_help(parser); stop('--as cannot be used with --min-af')}
 if (is.null(args$vcf) && is.null(args$as_vcf) && args$csq)  {print_help(parser); stop('--csq requires --vcf')}
@@ -242,14 +250,13 @@ if ( !is.null(args$vcf) ) {
     opt_filter <- paste0(opt_filter, '\'')
   } else opt_filter <- ''
   if (!is.null(args$region)) opt_regions <- paste0(' --regions ', shQuote(args$region)) else opt_regions <- ''
-  if (!is.null(args$pheno)) opt_samples <- paste0(' --samples ', shQuote(args$pheno)) else opt_samples <- ''
   if (args$csq) {
     fmt <- paste0(fmt, '\\t%', args$consequence_field)
     names <- c(names, 'consequence')
     # --keep-sites preserves records without annotations; only colouring changes.
     cmd <- paste0(shQuote(args$bcftools), ' +split-vep --annotation ', shQuote(args$consequence_info_field), ' --keep-sites --format ', shQuote(paste0(fmt, '\\n')), opt_filter, opt_regions, ' ', shQuote(args$vcf))
   } else {
-    cmd <- paste0(shQuote(args$bcftools), ' query --format ', shQuote(paste0(fmt, '\\n')), opt_filter, opt_regions, opt_samples, ' ', shQuote(args$vcf))
+    cmd <- paste0(shQuote(args$bcftools), ' query --format ', shQuote(paste0(fmt, '\\n')), opt_filter, opt_regions, ' ', shQuote(args$vcf))
   }
 } else {
   if ( !is.null(args$region) ) {
@@ -399,7 +406,7 @@ if (length(unique(df$chrom)) == 1) {
   p <- ggplot(df, aes(x = pos/1e6, y = lp)) +
     geom_hline(yintercept = significance_y, color = 'red', lty = 'longdash',linewidth = 0.3) +
     geom_hline(yintercept = suggestive_y, color = 'gray30', lty = 'longdash',linewidth = 0.4) +
-    geom_point(size = 1/8) +
+    geom_point(size = args$manhattan_point_size, stroke = args$manhattan_point_stroke) +
     scale_x_continuous(paste('Chromosome', unique(df$chrom), '(Mbp position)'), expand = c(.01,.01)) +
     scale_y_continuous(y_label, breaks = tick_pos, labels = tick_lab, expand = c(.01,.01)) +
     theme_bw(base_size = args$fontsize)
@@ -417,7 +424,7 @@ if (length(unique(df$chrom)) == 1) {
   p <- ggplot(df, aes(x = chrompos/1e6, y = lp, color = as.numeric(chrom)%%2 == 1)) +
     geom_hline(yintercept = significance_y, color = 'red', lty = 'longdash',linewidth = 0.3) +
     geom_hline(yintercept = suggestive_y, color = 'gray30', lty = 'longdash',linewidth = 0.4) +
-    geom_point(size = 1/8) +
+    geom_point(size = args$manhattan_point_size, stroke = args$manhattan_point_stroke) +
     scale_x_continuous(NULL, breaks = axis_centres, labels = axis_chromosomes,
                        limits = axis_limits, expand = c(.01, .01),
                        guide = guide_axis(angle = args$axis_label_angle,
@@ -434,8 +441,8 @@ p <- p + theme(
   axis.title.y = element_text(size = args$y_axis_title_fontsize),
   axis.ticks.length = grid::unit(args$axis_tick_length_pt, 'pt'),
   panel.border = element_blank(),
-  axis.line.x = element_line(colour = 'black'),
-  axis.line.y = element_line(colour = 'black')
+  axis.line = element_line(colour = 'black', linewidth = args$manhattan_axis_line_width),
+  axis.ticks = element_line(linewidth = args$manhattan_axis_line_width)
 )
 if (compress_extreme && display_break > args$min_lp) {
   # Compact, spine-centred break marks follow Christophersen et al., Fig. 2.
@@ -446,12 +453,16 @@ if (compress_extreme && display_break > args$min_lp) {
   top <- grid::unit(1, 'npc')
   # With a data gap the ends follow its two limits. A fixed break uses physical padding.
   gap <- if (omitted_range) grid::unit(0, 'pt') else 1.4 * mark
-  lower_axis <- grid::segmentsGrob(x0 = axis_x, x1 = axis_x, y0 = bottom, y1 = top - gap)
-  upper_axis <- grid::segmentsGrob(x0 = axis_x, x1 = axis_x, y0 = bottom + gap, y1 = top)
+  # Match the grid line widths produced by ggplot2 for the intact axes.
+  axis_pen <- grid::gpar(col = 'black', lwd = args$manhattan_axis_line_width * ggplot2::.pt)
+  lower_axis <- grid::segmentsGrob(x0 = axis_x, x1 = axis_x, y0 = bottom, y1 = top - gap,
+                                   gp = axis_pen)
+  upper_axis <- grid::segmentsGrob(x0 = axis_x, x1 = axis_x, y0 = bottom + gap, y1 = top,
+                                   gp = axis_pen)
   slash_at <- function(y) {
     grid::grobTree(grid::segmentsGrob(
       x0 = axis_x, x1 = axis_x + 2 * mark, y0 = y, y1 = y + mark,
-      gp = grid::gpar(col = 'black'), vp = grid::viewport(clip = 'off')
+      gp = axis_pen, vp = grid::viewport(clip = 'off')
     ))
   }
   p <- p + theme(axis.line.y = element_blank()) +
@@ -478,11 +489,23 @@ if (nzchar(caption)) {
 
 # this errors out when df is empty
 if (args$csq) {
-  df$coding <- FALSE
-  for (annotation in strsplit(args$coding_terms, ',', fixed = TRUE)[[1]]) {
-    df$coding <- df$coding | grepl(annotation, df$consequence, fixed = TRUE)
+  highlight_terms <- strsplit(args$coding_terms, ',', fixed = TRUE)[[1]]
+  if (args$exact_highlight_terms) {
+    annotations <- unique(df$consequence)
+    tokens <- strsplit(tolower(annotations), '[,&[:space:]]+')
+    requested <- tolower(highlight_terms)
+    matches <- vapply(tokens, function(values) any(sub('^\\*+', '', values) %in% requested),
+                      logical(1))
+    df$coding <- matches[match(df$consequence, annotations)]
+  } else {
+    df$coding <- FALSE
+    for (annotation in highlight_terms) {
+      df$coding <- df$coding | grepl(annotation, df$consequence, fixed = TRUE)
+    }
   }
-  p <- p + geom_point(data = df[df$coding, ], size = 1/3, color = 'red')
+  write(sprintf('Highlighted consequence records: %d of %d', sum(df$coding), nrow(df)), stderr())
+  p <- p + geom_point(data = df[df$coding, ], size = args$manhattan_coding_point_size,
+                      stroke = args$manhattan_point_stroke, color = 'red')
 }
 
 xlim <- FALSE

@@ -7,10 +7,11 @@ from itertools import zip_longest
 import json
 import math
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 
 from postgwas.config import load_run_configuration_for_module
 from postgwas.config.cli_overrides import explicit_overrides
@@ -27,48 +28,22 @@ _MANHATTAN_OPTIONS = {
     "min_lp": "minimum_neglog10_p", "loglog_pval": "loglog_pvalue",
     "max_height": "maximum_height",
     "spacing": "chromosome_spacing",
-    "allelic_shift": "allelic_shift", "csq": "flag_coding",
+    "allelic_shift": "allelic_shift",
+}
+_CONSEQUENCE_OPTIONS = {
+    "consequence_info_field": "consequence_info_field",
+    "highlight_terms": "coding_terms",
 }
 _PLOT_OPTIONS = {**_SHARED_PLOT_OPTIONS, **_MANHATTAN_OPTIONS}
-
-
-def _plot_output_path(args, module):
-    requested_root = Path(args.output_directory).expanduser().absolute()
-    root = requested_root.resolve()
-    explicit = getattr(args, module.file_format, None)
-    if not explicit:
-        return configured_output_path(
-            root, module.qq_output_file if module.plot_type == "qq" else module.output_file,
-            reject_symlinks=True,
-            dataset_id=args.dataset_id, file_format=module.file_format,
-        )
-
-    path = Path(explicit).expanduser()
-    try:
-        relative = path
-        if path.is_absolute():
-            base = requested_root if path.is_relative_to(requested_root) else root
-            relative = path.relative_to(base)
-        output = configured_output_path(root, "{image}", image=relative, reject_symlinks=True)
-        if output == root:
-            raise ValueError("the path names the output directory itself")
-    except ValueError as exc:
-        raise ValueError(
-            f"--{module.file_format} must name an image inside the visualization output directory "
-            f"{root}: {exc}"
-        ) from exc
-    return output
 
 
 def resolve_plot_inputs(args):
     """Share the read-only direct/pipeline boundary without creating outputs."""
     overrides = explicit_overrides(args, {
-        **_PLOT_OPTIONS, "threads": "execution.threads", "memory_gb": "execution.memory_gb",
+        **_PLOT_OPTIONS, **_CONSEQUENCE_OPTIONS, "threads": "execution.threads", "memory_gb": "execution.memory_gb",
     })
-    if getattr(args, "pdf", None) and getattr(args, "png", None):
-        raise ValueError("--pdf and --png are mutually exclusive")
-    if getattr(args, "pdf", None) or getattr(args, "png", None):
-        overrides["file_format"] = "png" if getattr(args, "png", None) else "pdf"
+    if "coding_terms" in overrides:
+        overrides["flag_coding"] = True
     configuration = load_run_configuration_for_module(
         "visualization", getattr(args, "run_config", None),
         module_overrides=overrides,
@@ -77,20 +52,19 @@ def resolve_plot_inputs(args):
     if module.plot_type == "qq":
         flags = ", ".join(
             "--" + name.replace("_", "-")
-            for name, key in _MANHATTAN_OPTIONS.items() if key in overrides
+            for name in (*_MANHATTAN_OPTIONS, *_CONSEQUENCE_OPTIONS)
+            if hasattr(args, name)
         )
         if flags:
             raise ValueError(f"Use --plot-type manhattan or both with {flags}")
-    if getattr(args, module.file_format, None):
-        _plot_output_path(args, module)
+    if "consequence_info_field" in overrides and not module.flag_coding:
+        raise ValueError("Use --highlight-terms with --consequence-info-field")
     bcftools = resolve_executable(configuration.resources.executables.bcftools, "bcftools")
     rscript = resolve_executable(configuration.resources.executables.rscript, "Rscript")
     script = require_nonempty_file(Path(__file__).parent / "resources" / "assoc_plot.R", "visualization R adapter")
     required = ["INFO/" + module.allelic_shift_field if module.allelic_shift else "FORMAT/" + module.pvalue_field]
     if module.plot_type != "qq" and module.minimum_af > 0:
         required.append("FORMAT/" + module.frequency_field)
-    if module.plot_type != "qq" and module.flag_coding:
-        required.append("INFO/" + module.consequence_info_field)
     contract = configuration.modules.formatting.input_contract
     indexed = validate_indexed_vcf(
         args.vcf, args.dataset_id, bcftools,
@@ -100,14 +74,9 @@ def resolve_plot_inputs(args):
         provenance_headers=contract.provenance_headers.model_dump(),
         expected_genome_build=getattr(args, "genome_build", None),
     )
-    pheno = getattr(args, "pheno", None)
-    if pheno and pheno != indexed.sample:
-        raise ValueError("--pheno %r does not match the VCF sample %r" % (pheno, indexed.sample))
     for field in required:
         category, tag = field.split("/", 1)
         definition = declared_vcf_tag_definitions(indexed.header, category)[tag]
-        if field == "INFO/" + module.consequence_info_field:
-            continue
         # One LP/AF per association; AS is the two-count binomial input.
         expected_numbers = {"2"} if field == "INFO/" + module.allelic_shift_field else {"1", "A"}
         if definition.get("number") not in expected_numbers or definition.get("type") not in {"Float", "Integer"}:
@@ -128,7 +97,14 @@ def resolve_plot_inputs(args):
         )
     except subprocess.CalledProcessError as exc:
         raise RuntimeError("Visualization R runtime check failed; verify the configured Rscript and compatible R libraries: %s" % exc.stdout) from exc
+    observed_terms = ()
     if module.plot_type != "qq" and module.flag_coding:
+        info_tags = declared_vcf_tag_definitions(indexed.header, "INFO")
+        if module.consequence_info_field not in info_tags:
+            raise ValueError(
+                f"Cannot highlight consequences. VCF has no INFO/{module.consequence_info_field} annotation. "
+                f"Declared INFO tags: {', '.join(sorted(info_tags)) or 'none'}."
+            )
         try:
             columns = validate_once(
                 (bcftools, indexed.vcf),
@@ -144,7 +120,65 @@ def resolve_plot_inputs(args):
             raise RuntimeError("Coding highlighting requires a working bcftools split-vep plugin and structured consequence header: %s" % exc.stderr) from exc
         if module.consequence_field not in columns.split():
             raise ValueError("Configured consequence field is absent from the split-vep annotation header: %s" % module.consequence_field)
-    return configuration, indexed, rscript, runtime
+        if "coding_terms" in overrides:
+            observed_terms = validate_once(
+                (bcftools, indexed.vcf, *(entry[0] for entry in indexed.index_identities)),
+                {"validator": "visualization_consequence_inventory",
+                 "annotation": module.consequence_info_field, "field": module.consequence_field,
+                 "plugins": os.environ.get("BCFTOOLS_PLUGINS")},
+                lambda: _observed_consequence_terms(indexed, module),
+            )
+            module.coding_terms = _resolve_highlight_terms(
+                module.coding_terms, observed_terms, module.coding_preset_terms,
+                module.consequence_info_field,
+            )
+    return configuration, indexed, rscript, runtime, observed_terms
+
+
+def _resolve_highlight_terms(requested, observed, coding_preset, info_tag):
+    observed_by_name = {term.lower(): term for term in observed}
+    explicit = {term.lower(): term for term in requested if term.lower() != "coding"}
+    missing = explicit.keys() - observed_by_name.keys()
+    if missing:
+        raise ValueError(
+            f"Cannot highlight terms absent from INFO/{info_tag}: "
+            f"{', '.join(explicit[key] for key in explicit if key in missing)}. "
+            f"Available terms: {', '.join(observed) or 'none'}."
+        )
+    selected = dict.fromkeys(explicit)
+    if any(term.lower() == "coding" for term in requested):
+        coding = [term.lower() for term in coding_preset if term.lower() in observed_by_name]
+        if not coding:
+            raise ValueError(
+                f"Cannot highlight the coding preset. INFO/{info_tag} has no matching terms. "
+                f"Available terms: {', '.join(observed) or 'none'}."
+            )
+        selected.update(dict.fromkeys(coding))
+    return [observed_by_name[key] for key in selected]
+
+
+def _observed_consequence_terms(indexed, module):
+    """Read the full VCF consequence vocabulary without retaining per-variant data."""
+    command = [
+        indexed.bcftools, "+split-vep", "--annotation", module.consequence_info_field,
+        "--format", f"%{module.consequence_field}\\n", str(indexed.vcf),
+    ]
+    terms = set()
+    with TemporaryFile() as errors, subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=errors, text=True,
+    ) as process:
+        for line in process.stdout:
+            for value in re.split(r"[,\s&]+", line.strip()):
+                term = value.lstrip("*")
+                if term and term != ".":
+                    terms.add(term)
+        if process.wait():
+            errors.seek(max(0, errors.tell() - 4096))
+            raise RuntimeError(
+                f"Could not list consequences from INFO/{module.consequence_info_field}: "
+                f"{errors.read().decode(errors='replace').strip()}"
+            )
+    return tuple(sorted(terms, key=lambda term: (term.lower(), term)))
 
 
 def _validate_plot_image(path, file_format):
@@ -212,10 +246,9 @@ def _validate_qq_audit(path, input_records):
 
 def run_visualization(args):
     """Render a checked plot and retain the exact point data and command."""
-    configuration, indexed, rscript, runtime = resolve_plot_inputs(args)
+    configuration, indexed, rscript, runtime, observed_terms = resolve_plot_inputs(args)
     module = configuration.modules.visualization
     file_format = module.file_format
-    output = _plot_output_path(args, module)
     image_formats = dict.fromkeys((file_format, *module.additional_plot_formats))
     patterns = {"log": module.log_file}
     images = {}
@@ -223,14 +256,15 @@ def run_visualization(args):
         if module.plot_type not in ("both", plot_type):
             continue
         if plot_type == "qq":
-            primary = output if module.plot_type == "qq" else configured_output_path(
-                args.output_directory, module.qq_output_file, reject_symlinks=True,
-                dataset_id=args.dataset_id, file_format=file_format,
-            )
+            pattern = module.qq_output_file
             patterns["qq_points"] = module.qq_points_file
         else:
-            primary = output
+            pattern = module.output_file
             patterns.update(plot_data=module.plot_data_file, plot_data_csv=module.plot_data_csv_file)
+        primary = configured_output_path(
+            args.output_directory, pattern, reject_symlinks=True,
+            dataset_id=args.dataset_id, file_format=file_format,
+        )
         images.update({
             (plot_type, kind): primary if kind == file_format else primary.with_suffix(f".{kind}")
             for kind in image_formats
@@ -250,7 +284,7 @@ def run_visualization(args):
     script = Path(__file__).parent / "resources" / "assoc_plot.R"
     options = {
         "vcf": indexed.vcf, "genome": indexed.genome_build,
-        "pheno": indexed.sample, "bcftools": indexed.bcftools,
+        "bcftools": indexed.bcftools,
         "threads": configuration.execution.threads,
         "significance": module.significance_threshold, "suggestive": module.suggestive_threshold,
         "single-height": module.single_chromosome_height, "genome-height": module.genomewide_height,
@@ -281,9 +315,17 @@ def run_visualization(args):
         "qq-point-size": module.qq_point_size,
         "qq-reference-line-width": module.qq_reference_line_width,
     }
-    options.update({key.replace("_", "-"): getattr(module, value) for key, value in _PLOT_OPTIONS.items() if key not in {"allelic_shift", "csq"}})
+    if module.plot_type != "qq":
+        options.update({
+            "manhattan-axis-line-width": module.manhattan_axis_line_width,
+            "manhattan-point-size": module.manhattan_point_size,
+            "manhattan-point-stroke": module.manhattan_point_stroke,
+            "manhattan-coding-point-size": module.manhattan_coding_point_size,
+        })
+    options.update({key.replace("_", "-"): getattr(module, value) for key, value in _PLOT_OPTIONS.items() if key != "allelic_shift"})
     for path in destinations:
         path.parent.mkdir(parents=True, exist_ok=True)
+    output = images[("qq" if module.plot_type == "qq" else "manhattan", file_format)]
     title = {"both": "Manhattan and QQ plots", "manhattan": "Manhattan plot", "qq": "QQ plot"}[module.plot_type]
     print_screen_block("\n".join((
         screen_line("analysis", f"Generating {title}"),
@@ -311,6 +353,9 @@ def run_visualization(args):
             command.append("--as")
         if module.plot_type != "qq" and module.flag_coding:
             command.append("--csq")
+        if observed_terms:
+            command.append("--exact-highlight-terms")
+            log.write("AVAILABLE CONSEQUENCE TERMS: " + ", ".join(observed_terms) + "\n")
         log.write("RESOLVED CONFIGURATION:\n" + json.dumps(module.model_dump(mode="json"), indent=2) + "\n")
         log.write("INPUT RECORDS: %s\nCOMMAND: %s\n" % (indexed.variant_count, shlex.join(command)))
         log.write("RUNTIME: %s\n" % runtime)

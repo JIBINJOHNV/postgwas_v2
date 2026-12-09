@@ -22,14 +22,26 @@ def get_visualization_pipeline_examples():
             (*selection, "--plot-type manhattan", "--vcf study.vcf.gz", *output_options),
         ),
         (
-            "Highlight consequence annotations:",
+            "Highlight all coding consequences present in the VCF:",
             command,
-            (*selection, "--vcf study_annotated.vcf.gz", "--png STUDY_csq.png", "--csq", *output_options),
+            (*selection, "--vcf study_bcsq.vcf.gz", "--highlight-terms coding", *output_options),
+        ),
+        (
+            "Highlight multiple consequences using the default INFO tag:",
+            command,
+            (*selection, "--vcf study_bcsq.vcf.gz",
+             "--highlight-terms missense synonymous", *output_options),
+        ),
+        (
+            "Highlight only missense variants from INFO/BCSQ:",
+            command,
+            (*selection, "--vcf study_bcsq.vcf.gz",
+             "--consequence-info-field BCSQ", "--highlight-terms missense", *output_options),
         ),
         (
             "Plot two-count INFO/AS allelic-shift associations:",
             command,
-            (*selection, "--plot-type manhattan", "--vcf study_allelic_counts.vcf.gz", "--pdf STUDY_as.pdf",
+            (*selection, "--plot-type manhattan", "--vcf study_allelic_counts.vcf.gz",
              "--allelic-shift", *output_options),
         ),
     )

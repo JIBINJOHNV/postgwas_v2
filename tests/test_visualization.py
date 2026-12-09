@@ -126,7 +126,7 @@ def test_visualization_accepts_recorded_origin_with_configured_header_names(
         return subprocess.CompletedProcess(command, 0, stdout="test runtime\n")
 
     monkeypatch.setattr(service.subprocess, "run", runtime)
-    _, indexed, _, runtime_text = service.resolve_plot_inputs(plot_args(tmp_path, vcf))
+    _, indexed, _, runtime_text, _ = service.resolve_plot_inputs(plot_args(tmp_path, vcf))
 
     assert indexed.header == header
     assert indexed.variant_count == 1 and indexed.sample == "STUDY"
@@ -166,12 +166,12 @@ def test_native_first_row_offsets_and_loglog(native_vcf, tmp_path):
 def test_yaml_values_and_explicit_cli_precedence(native_vcf, tmp_path, output_format):
     config = tmp_path / "run.yaml"
     config.write_text(yaml.safe_dump({"modules": {"visualization": {
-        "file_format": "png", "minimum_neglog10_p": 10.5,
+        "file_format": output_format, "minimum_neglog10_p": 10.5,
         "width": 8.25, "significance_threshold": 1e-9,
     }}}))
     values = {"run_config": str(config)}
     if output_format == "pdf":
-        values.update(pdf="explicit.pdf", min_lp=3.1)
+        values["min_lp"] = 3.1
     result = service.run_visualization(plot_args(tmp_path, native_vcf, **values))
     assert Path(result["plot"]).suffix == "." + output_format
     log = Path(result["log"]).read_text()
@@ -190,8 +190,6 @@ def test_allelic_shift_exact_binomial_is_capped(native_vcf, tmp_path):
 
 @pytest.mark.parametrize("values,match", [
     ({"genome_build": "GRCh38"}, "does not match"),
-    ({"pheno": "WRONG"}, "does not match"),
-    ({"pdf": "a.pdf", "png": "a.png"}, "mutually exclusive"),
 ])
 def test_invalid_inputs_fail_before_output(native_vcf, tmp_path, values, match):
     with pytest.raises(Exception, match=match):
@@ -234,13 +232,11 @@ def test_invalid_configuration(values):
         load_configuration(cli_overrides={"modules.visualization." + key: value for key, value in values.items()})
 
 
-def test_parser_defaults_do_not_override_yaml_and_output_is_exclusive():
+def test_parser_defaults_do_not_override_yaml():
     parser = build_parser()
     args = parser.parse_args([])
-    for key in (*service._PLOT_OPTIONS, "genome_build", "png", "pdf"):
+    for key in (*service._PLOT_OPTIONS, *service._CONSEQUENCE_OPTIONS, "genome_build"):
         assert not hasattr(args, key)
-    with pytest.raises(SystemExit):
-        parser.parse_args(["--pdf", "a.pdf", "--png", "a.png"])
 
 
 def test_bundled_assembly_lengths_match_ucsc_reference_invariants():
@@ -277,12 +273,10 @@ def test_pipeline_help_does_not_claim_unimplemented_qq_plots():
 def test_visualization_wiki_contract_matches_validated_runtime():
     root = Path(__file__).parents[1]
     text = (root / "docs/wiki/modules/visualization.md").read_text()
-    template = (root / "docs/templates/module-page.md").read_text()
-    headings = lambda value: [line for line in value.splitlines() if line.startswith("## ")]
     assert "# Visualization" in text and "### Pipeline mode" in text
-    for obsolete in ("unknown_sample", "first VCF", "PNG wins", "assocplot_<timestamp>"):
+    for obsolete in ("unknown_sample", "first VCF", "PNG wins", "assocplot_<timestamp>", "--pdf", "--png", "--pheno"):
         assert obsolete not in text
-    for required in ("single-sample", "mutually exclusive", "_visualization_points.tsv", "log10(LP)"):
+    for required in ("single-sample", "PDF, PNG, and SVG", "_visualization_points.tsv", "log10(LP)"):
         assert required in text
 
 
@@ -345,8 +339,11 @@ def test_native_coding_highlight_keeps_unannotated_sites(native_vcf, tmp_path):
     pysam.tabix_compress(str(raw), str(compressed))
     pysam.tabix_index(str(compressed), preset="vcf")
     config = tmp_path / "annotated.yaml"
-    config.write_text(yaml.safe_dump({"modules": {"visualization": {}}, "resources": {"executables": {"bcftools": bcftools}}}))
-    result = service.run_visualization(plot_args(tmp_path, compressed, run_config=str(config), csq=True))
+    config.write_text(yaml.safe_dump({
+        "modules": {"visualization": {"flag_coding": True, "consequence_info_field": "CSQ"}},
+        "resources": {"executables": {"bcftools": bcftools}},
+    }))
+    result = service.run_visualization(plot_args(tmp_path, compressed, run_config=str(config)))
     points = pd.read_csv(result["plot_data"], sep="\t")
     assert list(points.pos) == [100, 200]
     assert list(points.coding) == [True, False]
@@ -403,11 +400,31 @@ def test_allelic_shift_validates_counts_before_filtering_zero_totals(native_vcf,
     ).read_text()
 
 
-def test_explicit_plot_stays_inside_checkpoint_root(native_vcf, tmp_path):
-    outside = tmp_path / "external.pdf"
-    with pytest.raises(ValueError, match="output directory"):
-        service.resolve_plot_inputs(plot_args(tmp_path, native_vcf, pdf=str(outside)))
-    assert not outside.exists()
+def test_configured_plot_stays_inside_checkpoint_root(native_vcf, tmp_path):
+    config = tmp_path / "run.yaml"
+    config.write_text(yaml.safe_dump({"modules": {"visualization": {
+        "output_file": "../external.pdf",
+    }}}))
+    with pytest.raises(ValueError, match="Output path pattern leaves its configured root"):
+        service.run_visualization(plot_args(tmp_path, native_vcf, run_config=str(config)))
+    assert not (tmp_path / "external.pdf").exists()
+
+
+def test_visualization_rejects_multiple_samples(native_vcf, tmp_path):
+    import pysam
+
+    with gzip.open(native_vcf, "rt") as source:
+        lines = source.read().splitlines()
+    raw = tmp_path / "multisample.vcf"
+    raw.write_text("\n".join(
+        line + "\tSECOND" if line.startswith("#CHROM") else
+        line + "\t." if not line.startswith("#") else line
+        for line in lines
+    ) + "\n")
+    vcf = pysam.tabix_index(str(raw), preset="vcf")
+    with pytest.raises(Exception, match="exactly one sample column"):
+        service.run_visualization(plot_args(tmp_path, vcf))
+    assert not (tmp_path / "out").exists()
 
 
 def test_pipeline_help_has_all_visualization_modes():
@@ -420,7 +437,7 @@ def test_pipeline_help_has_all_visualization_modes():
     examples = result.stdout.split("Workflow examples", 1)[1]
     assert "--plot-type qq" in examples
     assert "--plot-type manhattan" in examples
-    assert "--csq" in examples
+    assert "--highlight-terms" in examples
     assert "--allelic-shift" in examples
 
 
@@ -431,11 +448,11 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     output.mkdir()
     unrelated = output / "unrelated.txt"
     unrelated.write_text("keep me")
-    image = output / "requested.pdf"
+    image = output / "STUDY_visualization.pdf"
     command = [
         sys.executable, "-m", "postgwas", "pipeline", "--modules", "visualization",
         "--vcf", str(native_vcf), "--dataset-id", "STUDY",
-        "--output-directory", str(output), "--pdf", str(image), "--plot-type", "manhattan",
+        "--output-directory", str(output), "--plot-type", "manhattan",
     ]
 
     first = subprocess.run(command, capture_output=True, text=True)
@@ -449,7 +466,7 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     manifest = yaml.safe_load((checkpoint_dir / "01_visualization.yaml").read_text())
     assert set(manifest["outputs"]) == {
         image.name, points.name, "STUDY_visualization.log",
-        "requested.png", "requested.svg", "STUDY_visualization_points.csv",
+        "STUDY_visualization.png", "STUDY_visualization.svg", "STUDY_visualization_points.csv",
     }
     second = subprocess.run(command, capture_output=True, text=True)
     assert second.returncode == 0, second.stdout + second.stderr
@@ -490,6 +507,10 @@ def test_extreme_lp_display_preserves_all_peaks(native_vcf, tmp_path, cutoff, di
     assert "--y-axis-tick-fontsize=7.0" in log
     assert "--y-axis-title-fontsize=9.0" in log
     assert "--axis-tick-length-pt=2.0" in log
+    assert "--manhattan-axis-line-width=0.3" in log
+    assert "--manhattan-point-size=0.1" in log
+    assert "--manhattan-point-stroke=0.4" in log
+    assert "--manhattan-coding-point-size=0.28" in log
 
 
 def test_plot_type_choices_are_case_insensitive():
@@ -536,6 +557,8 @@ def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type)
     manhattan = output / "STUDY_visualization.pdf"
     assert manhattan.exists() == (plot_type != "qQ")
     assert qq.exists() == (plot_type != "ManHattan")
+    if plot_type == "qQ":
+        assert "--manhattan-axis-line-width" not in next(output.glob("*_visualization.log")).read_text()
     if qq.exists():
         points = pd.read_csv(output / "STUDY_qq_points.csv")
         assert points["rank"].tolist() == [1, 2, 3, 4]
@@ -571,3 +594,68 @@ def test_qq_rejects_manhattan_filter_before_analysis(native_vcf, tmp_path):
     with pytest.raises(ValueError, match="Use --plot-type manhattan or both with --min-lp"):
         service.run_visualization(plot_args(tmp_path, native_vcf, plot_type="qq", min_lp=2))
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--consequence-info-field", "BCSQ"],
+         "Use --highlight-terms with --consequence-info-field"),
+        (["--plot-type", "qq", "--highlight-terms", "missense"],
+         "Use --plot-type manhattan or both with --highlight-terms"),
+        (["--plot-type", "qq", "--consequence-info-field", "BCSQ"],
+         "Use --plot-type manhattan or both with --consequence-info-field"),
+    ],
+)
+def test_consequence_cli_options_reject_invalid_combinations(options, message):
+    args = build_parser().parse_args(options)
+    with pytest.raises(ValueError, match=message):
+        service.resolve_plot_inputs(args)
+
+
+def test_exact_highlight_terms_use_full_vcf_and_are_case_insensitive(native_vcf, tmp_path):
+    import pysam
+
+    bcftools = os.environ.get("POSTGWAS_TEST_SPLIT_VEP_BCFTOOLS")
+    if not bcftools:
+        pytest.skip("A split-vep-enabled bcftools is required")
+    with gzip.open(native_vcf, "rt") as handle:
+        content = handle.read()
+    content = content.replace(
+        "#CHROM\t", '##INFO=<ID=BCSQ,Number=.,Type=String,Description="Format: Consequence|gene">\n#CHROM\t',
+    ).replace("AS=5,5\t", "AS=5,5;BCSQ=intron&splice_region|GENE\t")
+    content += "5\t400\t5_400_A_G\tA\tG\t.\tPASS\tBCSQ=synonymous|GENE\tLP:AF\t1:0.3\n"
+    raw = tmp_path / "annotated.vcf"
+    raw.write_text(content)
+    vcf = pysam.tabix_index(str(raw), preset="vcf")
+    config = tmp_path / "tools.yaml"
+    config.write_text(yaml.safe_dump({
+        "modules": {"visualization": {}},
+        "resources": {"executables": {"bcftools": bcftools}},
+    }))
+    args = plot_args(tmp_path, vcf, run_config=str(config), highlight_terms=["INTRON", "synonymous"])
+
+    result = service.run_visualization(args)
+    points = pd.read_csv(result["plot_data_csv"])
+    assert points["coding"].tolist() == [True, False]
+    assert "AVAILABLE CONSEQUENCE TERMS: intron, splice_region, synonymous" in Path(result["log"]).read_text()
+
+    args.highlight_terms = ["intron_variant"]
+    with pytest.raises(ValueError, match="intron_variant.*Available terms: intron, splice_region, synonymous"):
+        service.resolve_plot_inputs(args)
+
+
+
+def test_coding_highlight_preset_expands_only_observed_coding_terms():
+    preset = load_configuration().modules.visualization.coding_preset_terms
+    observed = ("intron", "missense", "splice_donor", "synonymous", "stop_retained")
+    assert service._resolve_highlight_terms(["CoDiNg"], observed, preset, "BCSQ") == [
+        "synonymous", "missense", "stop_retained",
+    ]
+    assert service._resolve_highlight_terms(
+        ["coding", "Splice_Donor", "missense"], observed, preset, "BCSQ",
+    ) == ["splice_donor", "missense", "synonymous", "stop_retained"]
+    with pytest.raises(ValueError, match="coding preset.*Available terms: intron"):
+        service._resolve_highlight_terms(["coding"], ("intron",), preset, "BCSQ")
+    with pytest.raises(ValueError, match="absent.*splice_acceptor"):
+        service._resolve_highlight_terms(["coding", "splice_acceptor"], observed, preset, "BCSQ")

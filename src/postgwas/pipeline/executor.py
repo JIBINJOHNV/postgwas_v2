@@ -70,7 +70,6 @@ def _pipeline_checkpoint(
     module_name: str,
     output_name: str,
     outputs_at_root: bool = False,
-    output_path_options: tuple[str, ...] = (),
     output_root: Path,
     checkpoint_root: Path,
     checkpoint_logger: CheckpointAuditLogger,
@@ -105,13 +104,8 @@ def _pipeline_checkpoint(
     # A categorical CLI value can equal an output directory or one of its
     # parents. Prune the output subtree during implicit directory expansion while
     # retaining explicitly referenced upstream files below it.
-    # Explicit output paths must not become tracked inputs on the next run.
-    input_arguments = {
-        key: value for key, value in arguments_before.items()
-        if key not in output_path_options
-    }
     tracked_inputs = discover_input_files(
-        input_arguments,
+        arguments_before,
         context_before,
         module_configuration,
         configuration.resources,
@@ -233,7 +227,6 @@ def execute_pipeline(
                     module_name=module_name,
                     output_name=output_name,
                     outputs_at_root=spec.pipeline_outputs_at_root,
-                    output_path_options=spec.pipeline_output_path_options,
                     output_root=output_root,
                     checkpoint_root=checkpoint_root,
                     checkpoint_logger=checkpoint_logger,

@@ -49,7 +49,6 @@ class ModuleSpec:
     compact_file_validation: bool = False
     pipeline_output_name: str | None = None
     pipeline_outputs_at_root: bool = False
-    pipeline_output_path_options: tuple[str, ...] = ()
     direct_checkpoint: Literal[
         "orchestrated", "native", "not_applicable"
     ] = "orchestrated"
@@ -607,7 +606,6 @@ MODULES = (
         preflight="postgwas.pipeline.preflight:preflight_visualization",
         runner="postgwas.pipeline.runners:run_visualization_runner",
         pipeline_outputs_at_root=True,
-        pipeline_output_path_options=("pdf", "png"),
     ),
     ModuleSpec(
         "qc_summary",

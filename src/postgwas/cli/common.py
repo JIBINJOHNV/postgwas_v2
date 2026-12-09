@@ -2167,38 +2167,9 @@ def get_assoc_plot_parser(add_help=False):
         choices=get_args(VisualizationPlotType),
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Choose which plots to create. Values are case-insensitive",
+            "Choose which plots to create. Values are case-insensitive. By default each plot is saved as PDF, PNG and SVG",
             defaults.plot_type,
         ),
-    )
-    # ------------------------------------------------------------
-    # OUTPUTS
-    # ------------------------------------------------------------
-    output_group = parser.add_argument_group("Plot output").add_mutually_exclusive_group()
-
-    output_group.add_argument(
-        "--pdf",
-        metavar="PATH",
-        default=argparse.SUPPRESS,
-        help="Output PDF path inside the output directory (e.g., result.pdf)."
-    )
-
-    output_group.add_argument(
-        "--png",
-        metavar="PATH",
-        default=argparse.SUPPRESS,
-        help="Output PNG path inside the output directory (e.g., result.png)."
-    )
-    # ------------------------------------------------------------
-    # INPUTS
-    # ------------------------------------------------------------
-    input_group = parser.add_argument_group("Plot input")
-
-    input_group.add_argument(
-        "--pheno",
-        metavar="NAME",
-        default=argparse.SUPPRESS,
-        help="Phenotype name to extract from GWAS-VCF file."
     )
     # ------------------------------------------------------------
     # FLAGS
@@ -2215,13 +2186,26 @@ def get_assoc_plot_parser(add_help=False):
         ),
     )
 
-    flag_group.add_argument(
-        "--csq",
-        action="store_true",
+    highlight_group = parser.add_argument_group("Consequence highlighting")
+    highlight_group.add_argument(
+        "--highlight-terms",
+        nargs="+",
+        metavar="TERM",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Flag coding variants from CSQ annotation in red",
-            defaults.flag_coding,
+            "Highlight in red. Use coding for coding consequences or list terms, "
+            "e.g. missense synonymous non_coding. Unknown terms report available values. "
+            "Matching ignores case. Highlighting is off when unset",
+            defaults.coding_terms if defaults.flag_coding else None,
+        ),
+    )
+    highlight_group.add_argument(
+        "--consequence-info-field",
+        metavar="TAG",
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "VCF INFO tag read only when highlighting is enabled",
+            defaults.consequence_info_field,
         ),
     )
     # ------------------------------------------------------------

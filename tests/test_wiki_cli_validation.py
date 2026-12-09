@@ -690,7 +690,7 @@ def test_visualization_help_shows_case_insensitive_plot_options(validator, monke
     help_text = validator["_run_help"](
         sys.executable, ["-m", "postgwas", "pipeline", "--modules", "visualization", "--help"],
     )
-    options = help_text.split("Plot selection:", 1)[1].split("Plot input:", 1)[0]
+    options = help_text.split("Plot selection:", 1)[1].split("Flags:", 1)[0]
     lines = options.strip("\n").splitlines()
     description_column = lines[0].index("Choose")
     assert all(line.index(line.lstrip()) == description_column for line in lines[1:] if line.strip())
@@ -726,3 +726,37 @@ def test_ld_modules_are_pipeline_only(validator, module, example_options):
     assert f"--modules {module}" in examples
     assert f"--pipeline {module}" in examples
     assert all(option in examples for option in example_options)
+
+
+def test_visualization_help_examples_show_cli_only_consequence_selection(validator):
+    import sys
+
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", "pipeline", "--modules", "visualization", "--help"],
+    )
+    example = help_text.split("Highlight only missense variants from INFO/BCSQ:", 1)[1]
+    example = example.split("Plot two-count", 1)[0]
+    options = " ".join(help_text.split("Consequence highlighting:", 1)[1].split("Plot thresholds:", 1)[0].split())
+    assert "--csq" not in help_text
+    assert "Highlighting is off when unset (Default: unset)" in options
+    assert "read only when highlighting is enabled (Default: BCSQ)" in options
+    assert "missense synonymous non_coding" in options
+    assert "available values" in options
+    assert "--highlight-terms coding" in help_text
+    assert "--consequence-info-field BCSQ" in example
+    assert "--highlight-terms missense" in example
+    assert "--run-config" not in example
+
+
+
+@pytest.mark.parametrize("option", ("--pdf", "--png", "--pheno"))
+def test_visualization_rejects_removed_options(validator, option):
+    import subprocess
+    import sys
+
+    command = [sys.executable, "-m", "postgwas", "pipeline", "--modules", "visualization"]
+    help_text = validator["_run_help"](sys.executable, command[1:] + ["--help"])
+    assert option not in help_text
+    result = subprocess.run([*command, option, "unused"], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert option in result.stdout + result.stderr

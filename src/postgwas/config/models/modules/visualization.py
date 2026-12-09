@@ -52,6 +52,7 @@ class VisualizationConfig(ModuleConfig):
     consequence_field: str
     consequence_info_field: str
     coding_terms: list[str] = Field(min_length=1)
+    coding_preset_terms: list[str] = Field(min_length=1)
     chromosome_label_policy: Literal["exact", "strip_prefix"]
     chromosome_prefix: str = Field(min_length=1)
     axis_label_rows: int = Field(ge=1)
@@ -60,6 +61,10 @@ class VisualizationConfig(ModuleConfig):
     y_axis_tick_font_size: float = Field(gt=0)
     y_axis_title_font_size: float = Field(gt=0)
     axis_tick_length_pt: float = Field(ge=0)
+    manhattan_axis_line_width: float = Field(gt=0)
+    manhattan_point_size: float = Field(gt=0)
+    manhattan_point_stroke: float = Field(ge=0)
+    manhattan_coding_point_size: float = Field(gt=0)
     caption_font_size: float = Field(gt=0)
     caption_template: str
 
@@ -77,11 +82,14 @@ class VisualizationConfig(ModuleConfig):
             raise ValueError("must be a valid VCF field name")
         return value
 
-    @field_validator("coding_terms")
+    @field_validator("coding_terms", "coding_preset_terms")
     @classmethod
     def valid_coding_terms(cls, values):
-        if len(values) != len(set(values)) or any(not value.strip() or "," in value for value in values):
-            raise ValueError("coding_terms must contain unique nonempty terms without commas")
+        if len(values) != len({value.lower() for value in values}) or any(
+            not value or any(char.isspace() or char == "," for char in value)
+            for value in values
+        ):
+            raise ValueError("consequence terms must be nonempty, unique and contain no whitespace or commas")
         return values
 
     @model_validator(mode="after")

@@ -43,7 +43,7 @@ R with compatible optparse, data.table and ggplot2 packages, PNG and Cairo
 SVG support for the default image formats, `bcftools`, and
 the required dataset ID/output directory. LP must be numeric Number=1 or
 Number=A for biallelic records. Coding highlighting additionally requires
-structured CSQ annotations and a working split-vep plugin. The module reads the declared genome build. If supplied, `--pheno` must match the VCF sample.
+structured CSQ annotations and a working split-vep plugin. The module reads the declared genome build. The VCF must contain exactly one sample, which visualization uses automatically.
 
 Allelic-shift mode replaces the association-LP input with the configured
 two-count `INFO/AS` field (`Number=2`, numeric header type). Counts must be
@@ -81,7 +81,6 @@ generate one figure.
 postgwas pipeline \
   --modules visualization \
   --vcf STUDY_GRCh37_merged.vcf.gz \
-  --png STUDY_visualization.png \
   --dataset-id STUDY \
   --output-directory results/visualization_pipeline
 ```
@@ -113,12 +112,33 @@ postgwas pipeline \
 ```console
 postgwas pipeline \
   --modules visualization \
-  --vcf STUDY_GRCh37_csq.vcf.gz \
-  --png STUDY_csq.png \
-  --csq \
+  --vcf STUDY_GRCh37_bcsq.vcf.gz \
+  --highlight-terms coding \
   --dataset-id STUDY \
   --output-directory results/visualization_csq_pipeline
 ```
+
+Use `--highlight-terms missense` to highlight a specific consequence.
+Highlighting is off by default. Supply `--highlight-terms` to turn it on.
+The default annotation is `INFO/BCSQ`, which harmonisation writes.
+Use `--consequence-info-field CSQ` when the input uses `INFO/CSQ` instead.
+
+`--highlight-terms coding` expands to the configured
+`modules.visualization.coding_preset_terms` present in the VCF. The preset covers
+coding-sequence consequences, including synonymous, missense, frameshift,
+in-frame and start/stop codon changes. It uses consequence labels from
+[bcftools/csq](https://github.com/samtools/bcftools/blob/develop/csq.c) and
+[Ensembl VEP](https://www.ensembl.org/info/genome/variation/prediction/predicted_data.html).
+Add `splice_acceptor splice_donor` alongside `coding` to include those splice
+consequences, or replace `coding` with an explicit list to use a custom set.
+
+Explicit `--highlight-terms` values match complete, case-insensitive
+consequence names. Separate multiple terms with spaces. A term can describe
+any consequence present in the selected annotation, such as `intron` or
+`synonymous` in a bcftools-annotated VCF. The pipeline checks the full VCF and
+lists the observed terms if any requested term is absent. The Manhattan filters
+still determine whether a matching variant appears in the plot. The CSV
+retains the highlight indicator in its `coding` column.
 
 #### Allelic-shift associations
 
@@ -127,7 +147,6 @@ postgwas pipeline \
   --modules visualization \
   --plot-type manhattan \
   --vcf STUDY_GRCh37_allelic_counts.vcf.gz \
-  --pdf STUDY_allelic_shift.pdf \
   --allelic-shift \
   --min-af 0 \
   --dataset-id STUDY \
@@ -150,14 +169,10 @@ minimum LP 2, log-log switch at LP 10, chromosome spacing
 20, width 7 inches, and font size 12; height and maximum plot height are unset.
 Explicit CLI options override run YAML and packaged YAML. The validated single
 VCF sample is used; missing or ambiguous metadata fails instead of being guessed.
-`file_format` selects PDF or PNG unless an explicit `--pdf` or `--png` selects
-the format/path. These flags are mutually exclusive. Relative image paths
-resolve inside the directory supplied with `--output-directory`. Absolute
-paths must also be inside that directory. When both plots are selected,
-`--pdf` or `--png` names the Manhattan figure and QQ uses its own output stem.
-In single-plot mode the option names the selected figure.
-The selected image and the companion formats in `additional_plot_formats`
-share a filename stem. The default companion formats are PNG and SVG.
+Use `--plot-type` to choose the figures. By default each selected figure is saved
+as PDF, PNG, and SVG. The output stem uses `--dataset-id`; the sample used for
+plotting comes from the VCF. Use `file_format` and `additional_plot_formats` in
+the run YAML to configure the primary and companion formats.
 The images, both point tables, and the module log are saved directly in
 the output directory by default and verified on resume.
 `--nauto N` selects autosomes 1 through N and retains X, with exclusions
@@ -170,6 +185,9 @@ by default. X-axis tick labels use 6 pt, Y-axis tick labels use 7 pt, and the
 Y-axis title uses 9 pt. Tick marks are 2 pt long. Adjust
 `axis_label_angle`, `axis_label_font_size`, `y_axis_tick_font_size`,
 `y_axis_title_font_size`, and `axis_tick_length_pt` in YAML.
+For Manhattan plots, `manhattan_axis_line_width` controls both axes and ticks,
+including the broken-axis marks. `manhattan_point_size`,
+`manhattan_point_stroke`, and `manhattan_coding_point_size` control variant markers.
 The guide can omit overlapping labels on very narrow plots while preserving
 genomic positions. `axis_label_rows` can explicitly request staggered rows.
 The figure has no caption by default. Set `caption_template` in YAML to add one. Remove the former `--cyto-ratio` option or

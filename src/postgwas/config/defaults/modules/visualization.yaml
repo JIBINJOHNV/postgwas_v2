@@ -38,8 +38,33 @@ pvalue_field: LP
 frequency_field: AF
 allelic_shift_field: AS
 consequence_field: Consequence
-consequence_info_field: CSQ
+consequence_info_field: BCSQ
 coding_terms: [missense, inframe, protein_altering, transcript_amplification, exon_loss, disruptive, start_lost, stop_lost, stop_gained, frameshift, splice_acceptor, splice_donor, transcript_ablation]
+# Exact BCSQ and Ensembl consequence names that describe a coding-sequence event.
+coding_preset_terms:
+  - coding_sequence
+  - coding_sequence_variant
+  - synonymous
+  - synonymous_variant
+  - missense
+  - missense_variant
+  - frameshift
+  - frameshift_variant
+  - inframe_altering
+  - inframe_insertion
+  - inframe_deletion
+  - protein_altering_variant
+  - start_lost
+  - start_retained
+  - start_retained_variant
+  - stop_gained
+  - stop_lost
+  - stop_retained
+  - stop_retained_variant
+  - incomplete_terminal_codon_variant
+  - feature_elongation
+  - feature_truncation
+  - transcript_ablation
 chromosome_label_policy: strip_prefix
 chromosome_prefix: chr
 axis_label_rows: 1
@@ -48,5 +73,9 @@ axis_label_font_size: 6.0
 y_axis_tick_font_size: 7.0
 y_axis_title_font_size: 9.0
 axis_tick_length_pt: 2.0
+manhattan_axis_line_width: 0.30
+manhattan_point_size: 0.10
+manhattan_point_stroke: 0.40
+manhattan_coding_point_size: 0.28
 caption_font_size: 8.0
 caption_template: ''

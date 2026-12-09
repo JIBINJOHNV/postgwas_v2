@@ -152,7 +152,7 @@ Find the analysis you want below, then open its guide for the inputs you need, e
 | [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Use `postgwas pipeline --modules imputation` to estimate missing GWAS association statistics with [PRED-LD](https://github.com/pbagos/PRED-LD). See the [re-harmonisation options](docs/wiki/modules/imputation.md#re-harmonisation-cli-options) for the final VCF settings. |
 | [Quality-control summary](docs/wiki/modules/qc-summary.md) | Reports how many variants pass or fail each rule, such as a P-value or minor allele frequency cutoff. The input GWAS-VCF stays intact. |
 | [Variant filtering](docs/wiki/modules/filtering.md) | Creates a new indexed GWAS-VCF containing the variants that pass all selected filters. |
-| [Visualization](docs/wiki/modules/visualization.md) | Plots GWAS association strength across chromosomes and saves the figure as a PNG or PDF. |
+| [Visualization](docs/wiki/modules/visualization.md) | Draws Manhattan and QQ plots and saves each as PDF, PNG, and SVG by default. |
 | [Input preparation for analysis tools](docs/wiki/modules/formatting.md) | Converts a harmonised GWAS-VCF into the input formats required by tools such as [MAGMA](https://cncr.nl/research/magma/), [GCTA](https://github.com/JianYang-Lab/GCTA), [SuSiE-RSS](https://stephenslab.github.io/susieR/reference/susie_rss.html), [FINEMAP](https://www.christianbenner.com/), [PRED-LD](https://github.com/pbagos/PRED-LD), [LDSC](https://github.com/bulik/ldsc), and [MiXeR](https://github.com/precimed/mixer). |
 | [LD-block annotation](docs/wiki/modules/ld-annotation.md) | Uses [bcftools](https://samtools.github.io/bcftools/bcftools.html#annotate) to label variants with the population-specific linkage disequilibrium (LD) blocks they fall within. |
 | [SNP heritability](docs/wiki/modules/ldsc.md) | Uses [LDSC](https://github.com/bulik/ldsc) to estimate the proportion of trait variation attributable to the SNPs represented in the analysis. |
@@ -246,6 +246,40 @@ that module in **direct mode**. The
 [guide to running modules independently](docs/wiki/core/running-modules-independently.md)
 lists which modules support direct mode and shows what files to provide and
 which commands to run.
+
+### Highlight coding variants on a Manhattan plot
+
+Run this with an indexed harmonised GWAS-VCF. The Manhattan plot highlights
+coding-sequence consequences in red. The pipeline can also generate a separate
+QQ plot in the same run. Choose figures with `--plot-type`. Images are saved as
+PDF, PNG, and SVG by default. Visualization uses the sole sample in the VCF;
+`--dataset-id` names the run and its outputs.
+
+```bash
+postgwas pipeline \
+  --modules visualization \
+  --plot-type both \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results/visualization \
+  --highlight-terms coding
+```
+
+- Use `--highlight-terms coding` for the full coding-consequence preset. It
+  includes synonymous, missense, frameshift, in-frame changes, and start and
+  stop codon changes recorded in the VCF. For variants with only splice-site
+  consequences, add `--highlight-terms coding splice_acceptor splice_donor`.
+- Replace `coding` with the exact terms you want for a custom set, for example
+  `--highlight-terms missense synonymous`. Separate terms with spaces.
+  PostGWAS lists the available terms if a requested term is absent.
+- The default annotation field is `INFO/BCSQ`, written by harmonisation. For a
+  compatible VCF with `INFO/CSQ`, add `--consequence-info-field CSQ` and use that
+  annotation's term names. Omit `--highlight-terms` to leave highlighting off.
+
+The preset matches coding-sequence consequences. Transcript biotype is a
+separate annotation that can also label intronic or UTR variants as part of a
+protein-coding transcript. The Manhattan CSV records the consequence and which
+plotted variants were highlighted. [Visualization guide](docs/wiki/modules/visualization.md)
 
 ### Inspect a workflow or export its YAML
 

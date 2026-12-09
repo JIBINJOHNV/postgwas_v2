@@ -72,7 +72,7 @@ def preflight_visualization(
     require_pipeline_input_vcf(preflight_evidence)
     from postgwas.modules.visualization.service import resolve_plot_inputs
 
-    _, indexed, rscript, runtime = resolve_plot_inputs(args)
+    _, indexed, rscript, runtime, _ = resolve_plot_inputs(args)
     return pipeline_preflight_evidence(
         "visualization",
         preflight_evidence,
