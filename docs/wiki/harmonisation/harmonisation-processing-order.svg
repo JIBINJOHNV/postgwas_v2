@@ -158,7 +158,7 @@
 
   <rect class="node" id="chromosome-step-16" x="955" y="1480" width="350" height="82" rx="16"/>
   <text class="node-label" x="1130" y="1514" text-anchor="middle">Step 16: Normalize and annotate</text>
-  <text class="node-detail" x="1130" y="1542" text-anchor="middle">Lift over and index the VCFs</text>
+  <text class="node-detail" x="1130" y="1542" text-anchor="middle">Optionally lift over and index</text>
   <path class="arrow" d="M700 1442 V1461 H270 V1480"/>
   <path class="arrow" d="M445 1521 H500"/>
   <path class="arrow" d="M900 1521 H955"/>

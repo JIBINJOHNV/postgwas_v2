@@ -1116,10 +1116,11 @@ variants with the configured bcftools liftover plugin. The adapter directory
 also contains a legacy CrossMap script, `liftover_vcf.py`. It is an inactive
 vendor artifact outside the supported harmonisation workflow.
 
-`vcf.liftover_swap` has two values. The shipped `exclude` default counts and
-removes successfully harmonised records marked `SWAP=1` or `SWAP=-1`; `keep`
-retains them. Both modes use the same mandatory allele-aware correction. There
-is no separate `update_tags` mode and no free-form plugin-tag argument.
+`vcf.liftover_swap` defaults to `keep`. Use `--liftover-swap exclude` to count
+and remove successfully harmonised records marked `SWAP=1` or `SWAP=-1`.
+Both modes apply the same allele-aware correction. Set
+`vcf.liftover_enabled: false` or pass `--no-liftover` to publish only the
+input-build VCF. Source-build normalization, annotation, and QC still run.
 
 Before liftover, PostGWAS reads the annotated VCF header. It validates the
 canonical study fields `INFO/AF`, `FORMAT/AF`, `FORMAT/ES`, and `FORMAT/EZ`,

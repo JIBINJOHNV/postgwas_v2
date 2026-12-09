@@ -410,7 +410,7 @@ def annotate_and_liftover_vcf(
     policies=None,
     logger=None,
     qc_info=None,
-) -> str:
+) -> str | None:
 
     plugin = str(vcf_config["liftover_plugin"])
     csq_prefixes = resolve_csq_prefixes(vcf_config, grch_version)
@@ -607,6 +607,12 @@ def annotate_and_liftover_vcf(
             drop_warn_fraction=drop_warn_fraction, logger=logger,
         )
 
+        if not _policy_value(policies, "vcf.liftover_enabled"):
+            if qc_info is not None:
+                qc_info["status"] = "skipped_by_request"
+            _emit("Liftover skipped by request. Source-build annotation completed.", logger=logger)
+            return None
+
         csq_header = read_vcf_header(
             csq_vcf, bcftools, logger=logger, error_type=RuntimeError,
         )
@@ -741,7 +747,10 @@ def annotate_and_liftover_vcf(
         if qc_info is not None:
             qc_info.update(
                 input=plugin_counts["total"],
+                status="performed",
                 rejected=plugin_counts["rejected"],
+                swapped=plugin_counts["swapped"],
+                reference_added=plugin_counts["reference_added"],
                 swap_excluded=swap_excluded,
                 swap_policy=liftover_swap,
                 final=counts["LIFTED"],
@@ -1059,13 +1068,16 @@ def concat_vcfs_by_build(
     source_annotated, source_failures = required_chromosome_outputs(
         "chromosome_annotated_vcf", build=grch_version, target=target_build,
     )
-    target_annotated, target_failures = required_chromosome_outputs(
-        "chromosome_lifted_vcf", build=grch_version, target=target_build,
-    )
-    build_files = {grch_version: source_annotated, target_build: target_annotated}
+    liftover_enabled = _policy_value(policies, "vcf.liftover_enabled")
+    build_files = {grch_version: source_annotated}
+    target_failures = []
+    if liftover_enabled:
+        build_files[target_build], target_failures = required_chromosome_outputs(
+            "chromosome_lifted_vcf", build=grch_version, target=target_build,
+        )
     notlifted_files = optional_chromosome_outputs(
         "chromosome_not_lifted_vcf", build=grch_version, target=target_build,
-    )
+    ) if liftover_enabled else []
     raw_files, raw_failures = required_chromosome_outputs(
         "chromosome_raw_vcf", build=grch_version, target=target_build,
     )
@@ -1291,6 +1303,8 @@ def concat_vcfs_by_build(
             grch_version,
         ),
     })
+    if not liftover_enabled:
+        merge_inputs.pop("notlifted")
     merge_labels = {
         **{build.lower(): build for build in build_files},
         "gwas2vcf": "gwas2vcf_%s" % grch_version,
@@ -1303,6 +1317,7 @@ def concat_vcfs_by_build(
     }
     required_groups = {
         group_keys[name] for name in vcf_config["required_merge_groups"]
+        if group_keys[name] in merge_inputs
     }
     input_failures = {
         grch_version.lower(): source_failures,

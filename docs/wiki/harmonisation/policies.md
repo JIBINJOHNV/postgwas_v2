@@ -299,8 +299,9 @@ used by later QC and concordance.
 | 4 | Extract the raw merged VCF once and calculate raw metrics plus six QC rules: study EAF, INFO, reference-AF concordance, variant type, frequency-ambiguous palindromes and MHC region. Rules may overlap and do not rewrite the raw VCF. | QC module settings plus harmonisation VCF field mappings |
 | 5 | Validate required merged VCFs, indexes, chromosome/merge status and output counts; write QC reports, final takeaways, logs, output paths, elapsed time and terminal manifest status. On a successful run, delete the raw merged GWAS-to-VCF adapter intermediate and its index by default, or retain them only when explicitly requested. | `vcf.min_valid_size_bytes`, `vcf.keep_gwas2vcf_intermediate`, logging/output/runtime layouts |
 
-Liftover action choices are controlled by `vcf.liftover_swap`: `exclude`
-(packaged conservative behavior) or `keep`. In both cases the liftover plugin is
+Liftover keeps successfully corrected swaps by default. Set
+`vcf.liftover_swap: exclude` to remove them or `vcf.liftover_enabled: false`
+to write only the input build. In both cases the liftover plugin is
 given the complete configured AF and signed-effect tag roles and updates them;
 tag correction is not a separate user choice. Warning, critical and failure
 fractions are independent. A required target VCF with zero retained variants
@@ -772,11 +773,12 @@ documentation rather than generated policy descriptions.
 </details>
 
 <details>
-<summary><code>vcf</code> — chromosome 15-16 / post-merge 01 — VCF conversion, liftover and merge (11 settings)</summary>
+<summary><code>vcf</code> — chromosome 15-16 / post-merge 01 — VCF conversion, liftover and merge (12 settings)</summary>
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
-| `vcf.liftover_swap` | `exclude` | `exclude`, `keep` | Decides whether a successfully lifted record marked as allele-swapped or reference-added by the bcftools liftover plugin is excluded or retained. PostGWAS always validates and passes the allele-frequency and signed-effect tags that the plugin must harmonise; tag correction is not a separate user policy. Applies: chromosome step 16 (annotate and lift over), after the plugin has rewritten ALT-dependent frequency, effect-size and Z-score fields and before target-build normalization. Registry recommendation: `keep`. |
+| `vcf.liftover_enabled` | `true` | `true` or `false` | Produces a harmonised VCF in the other genome build. Applies: Chromosome step 16, after source-build annotation. |
+| `vcf.liftover_swap` | `keep` | `exclude`, `keep` | Decides whether a successfully lifted record marked as allele-swapped or reference-added by the bcftools liftover plugin is excluded or retained. PostGWAS always validates and passes the allele-frequency and signed-effect tags that the plugin must harmonise; tag correction is not a separate user policy. Applies: chromosome step 16 (annotate and lift over), after the plugin has rewritten ALT-dependent frequency, effect-size and Z-score fields and before target-build normalization. |
 | `vcf.liftover_warn_fraction` | `0.1` | Number ≥ `0.0` and ≤ `1.0` | Sets the share of records rejected by the liftover plugin above which the step logs a notice. Policy-excluded SWAP records are counted separately and do not enter this rate. Applies: chromosome step 16 (annotate and lift over), after the liftover, and only when bcftools could count both the variants entering the liftover and the ones in the not-lifted file. It is consulted only if the rate is not already above vcf.liftover_critical_fraction, which produces its own louder message instead. |
 | `vcf.liftover_critical_fraction` | `0.3` | Number ≥ `0.0` and ≤ `1.0` | Sets the plugin-rejection share at which the log message changes from a mild notice to a loud warning. Applies: chromosome step 16 (annotate and lift over), after the liftover, and only when bcftools could count both the variants entering the liftover and the ones in the not-lifted file. If either count is unreadable, the plugin-rejection check is skipped and the step says so. |
 | `vcf.liftover_fail_fraction` | `0.5` | Number ≥ `0.0` and ≤ `1.0` | Sets the share of plugin-rejected records above which the chromosome is abandoned instead of carrying on with whatever survived. Applies: chromosome step 16 (annotate and lift over), just after the two warning thresholds, and only when bcftools could count both the variants entering the liftover and the ones in the not-lifted file. |

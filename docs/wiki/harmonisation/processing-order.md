@@ -982,11 +982,15 @@ bcftools:
 7. lifts records to the opposite build while explicitly correcting every
    validated ALT-dependent frequency and signed-effect field;
 8. counts swapped and reference-added records, then either excludes them
-   under the shipped `exclude` policy or retains them under `keep`; and
+   under `--liftover-swap exclude` or retains them by default under `keep`; and
 9. normalizes and splits target-build records, globally sorts them, removes
    exact duplicates, then compresses, indexes, and counts the final VCF.
 
-Non-lifted records are saved. Plugin rejections follow the configured
+With `--no-liftover`, Step 16 ends after source-build annotation (item 5).
+Only the indexed input-build VCF is merged and published. Liftover counts
+are not applicable.
+
+Non-lifted records are saved when liftover runs. Plugin rejections follow the configured
 warning/failure thresholds. Policy exclusions, normalization changes, and
 duplicates are reported separately, and a required target VCF with zero
 surviving variants always fails.

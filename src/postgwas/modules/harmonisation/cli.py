@@ -109,6 +109,12 @@ _RUN_SUMMARY_FIELDS = (
     "parsed_variants",
     # Dataset step 5: genome-build inference.
     "genome_build",
+    "liftover_status",
+    "liftover_swap_policy",
+    "liftover_swapped",
+    "liftover_reference_added",
+    "liftover_swap_excluded",
+    "liftover_rejected",
     "genome_build_detected",
     "genome_build_source",
     # Dataset steps 6-7: study-wide statistical and strand decisions.
@@ -245,6 +251,8 @@ CLI_OVERRIDE_PATHS = {
     "validate": "modules.harmonisation.concordance_validation.enabled",
     "fixed_info": "modules.harmonisation.fixed_info.value",
     "exclude_chr_x": "modules.harmonisation.policies.chromosome.exclude_x",
+    "liftover_enabled": "modules.harmonisation.policies.vcf.liftover_enabled",
+    "liftover_swap": "modules.harmonisation.policies.vcf.liftover_swap",
     "remove_indels": "modules.harmonisation.policies.allele.remove_indels",
     "remove_mhc": "modules.harmonisation.policies.chromosome.remove_mhc",
     "mhc_chrom": "modules.harmonisation.policies.chromosome.mhc_chromosome",
@@ -632,7 +640,7 @@ def _add_harmonisation_options(
 
     def add(group, option, **settings):
         if reharmonisation:
-            destination = option[2:].replace("-", "_")
+            destination = settings.get("dest", option[2:].replace("-", "_"))
             if destination in _STANDALONE_HARMONISATION_OVERRIDES:
                 return
             settings["dest"] = _REHARMONISATION_DEST_PREFIX + destination
@@ -856,6 +864,21 @@ def _add_harmonisation_options(
             policy_defaults.get("pvalue.raw_p_floor"),
         ),
     )
+    liftover = parser.add_argument_group("Liftover")
+    add(
+        liftover, "--liftover-swap", choices=POLICIES["vcf.liftover_swap"].validator.members, default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Keep or exclude successfully lifted records with swapped or added reference alleles",
+            policy_defaults.get("vcf.liftover_swap"),
+        ),
+    )
+    add(
+        liftover, "--no-liftover", dest="liftover_enabled", action="store_false", default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Write only the input-build VCF. Skip conversion to the other genome build",
+            "liftover enabled" if policy_defaults.get("vcf.liftover_enabled") else "liftover disabled",
+        ),
+    )
     validation = parser.add_argument_group("Outputs and validation")
     add(
         validation, "--validate",
@@ -992,7 +1015,9 @@ def harmonisation_executable_requirements(config) -> dict[str, str]:
 def _resolve_harmonisation_executables(config) -> dict[str, str]:
     return require_binaries(
         harmonisation_executable_requirements(config),
-        plugins=(config.modules.harmonisation.vcf_processing.liftover_plugin,),
+        plugins=(config.modules.harmonisation.vcf_processing.liftover_plugin,)
+        if load_policies(config.modules.harmonisation.policies).get("vcf.liftover_enabled")
+        else (),
     )
 
 
@@ -1334,8 +1359,15 @@ def _run_summary_record(
     if failure_reason is None and str(status).upper() == "PARTIAL" and failed_chromosomes:
         failure_reason = "Failed chromosomes: %s." % ", ".join(map(str, failed_chromosomes))
 
+    liftover = manifest.get("liftover") or {}
     record.update({
         "status": str(status).upper(),
+        "liftover_status": liftover.get("status"),
+        "liftover_swap_policy": liftover.get("swap_policy"),
+        **{
+            f"liftover_{key}": liftover.get(key)
+            for key in ("swapped", "reference_added", "swap_excluded", "rejected")
+        },
         "failure_reason": _single_line(failure_reason),
         "genome_build": inferred_build,
         "genome_build_detected": None if forced_build else inferred_build,
@@ -1720,7 +1752,8 @@ def _declared_reporting_sources(
                     default_eaf_reference_column=defaults["default_eaf_reference_column"],
                     default_comparison_af_column=defaults["default_comparison_af_column"],
                     user_eaf_file=None, user_eaf_column=None, user_info_file=None, user_info_column=None,
-                    validate_files=False)
+                    validate_files=False, liftover_enabled=policies.get("vcf.liftover_enabled"),
+                )
         expanded.update(resource_preflight_file_paths(
             resource_maps, include_alternate_indexes=checkpoint_inventory,
         ))
@@ -2817,6 +2850,16 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                     "--mhc-chrom 8",
                     "--mhc-start 7000000",
                     "--mhc-end 12000000",
+                ),
+            ),
+            (
+                "Write only the input-build VCF:",
+                "postgwas harmonisation",
+                (
+                    "--sample-sheet studies.csv",
+                    "--resource-directory resources",
+                    "--output-directory results",
+                    "--no-liftover",
                 ),
             ),
             (

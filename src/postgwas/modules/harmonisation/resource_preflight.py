@@ -510,6 +510,8 @@ def validate_harmonisation_resource_maps(
         )
     }
     required_keys = list(_ALWAYS_REQUIRED_KEYS if resource_keys is None else resource_keys)
+    if not policies.get("vcf.liftover_enabled"):
+        required_keys = [key for key in required_keys if key not in ("target_fasta", "chain_file")]
     if require_default_eaf and resource_keys is None:
         required_keys.insert(0, "default_eaf_file")
 
@@ -807,10 +809,12 @@ def recheck_preflighted_resource_map(
     resources: Mapping[str, Any],
     *,
     require_default_eaf: bool,
+    liftover_enabled: bool = True,
 ) -> None:
     """Cheap worker-side guard against resources disappearing after preflight."""
     issues: dict[tuple[str, str, str], set[str]] = {}
-    active_keys = list(_ALWAYS_REQUIRED_KEYS)
+    active_keys = [key for key in _ALWAYS_REQUIRED_KEYS
+                   if liftover_enabled or key not in ("target_fasta", "chain_file")]
     if require_default_eaf:
         active_keys.insert(0, "default_eaf_file")
     active_keys.extend(

@@ -1138,7 +1138,10 @@ def _overview_export(record: Mapping, manifest: Mapping, evidence: Mapping) -> s
         ("Assessed merged VCF — " + _text(manifest.get("qc_genome_build") or record.get("genome_build")), record.get("final_vcf_variants")),
         ("SNPs in assessed merged VCF", _ratio(record.get("final_vcf_snps"), record.get("final_vcf_variants"), "assessed VCF records")),
         ("Indels / other in assessed merged VCF", _ratio(record.get("final_vcf_indels_or_other_variants"), record.get("final_vcf_variants"), "assessed VCF records")),
-        ("Target genome build", target_build),
+        ("Liftover", {"skipped_by_request": "Skipped by request", "performed": "Performed"}.get(record.get("liftover_status"))),
+        ("Target genome build", "Not applicable" if record.get("liftover_status") == "skipped_by_request" else target_build),
+        ("Records with swapped alleles", record.get("liftover_swapped")),
+        ("Records with a reference allele added", record.get("liftover_reference_added")),
     ]
     rows.extend((label, _evidence_count(vcf, key)) for label, key in (
         ("Adapter output — recorded chromosome total", "adapter_output"),

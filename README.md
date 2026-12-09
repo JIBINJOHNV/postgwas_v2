@@ -135,7 +135,9 @@ Harmonisation runs in two blocks for each study:
    [Palindromic SNP filtering](docs/wiki/harmonisation/run-harmonisation.md#exclude-palindromic-snps-from-a-run)
    Step 14 exports the adapter input. Step 15 runs the bundled `gwas2vcf`
    adapter against the source-build FASTA. Step 16 normalizes, annotates, lifts
-   over, and indexes the chromosome VCFs.
+   over, and indexes the chromosome VCFs. Corrected allele swaps are kept by
+   default. Use `--liftover-swap exclude` to exclude them, or `--no-liftover`
+   to produce only the input-build VCF.
    [Step 15 — GWAS-to-VCF conversion](docs/wiki/harmonisation/processing-order.md#chromosome-step-15--gwas-to-vcf-conversion)
 
 After chromosome processing, PostGWAS merges the VCFs and writes the QC

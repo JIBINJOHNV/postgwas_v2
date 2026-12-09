@@ -201,7 +201,8 @@ def _chromosome_groups(number: int, payload: Mapping, actions: list) -> list[dic
         annotation = {name: by_check[key].get("after") for key, name in (("ID", "After ID annotation"), ("EAF", "After reference-frequency annotation"), ("CSQ", "After consequence annotation")) if key in by_check}
         add("VCF annotations", annotation, [(name, name) for name in annotation], "These are successive record counts, not separate removal totals.")
         add("Target-build liftover", _mapping(payload.get("liftover_accounting")), (
-            ("input", "Variants entering liftover"), ("rejected", "Plugin rejections"),
+            ("status", "Liftover status"), ("input", "Variants entering liftover"), ("rejected", "Plugin rejections"),
+            ("swapped", "Swapped alleles"), ("reference_added", "Reference allele added"),
             ("swap_excluded", "Successfully lifted variants excluded by swap policy"),
             ("swap_policy", "Swap policy"), ("final", "Target-build VCF records"),
         ), "Successfully lifted variants excluded by policy are not failed liftover records.")

@@ -478,6 +478,21 @@ for what the file can hold.
 
 <a id="chromosome-scope"></a>
 
+### Liftover
+
+| Option | What it does | Default |
+| --- | --- | --- |
+| `--liftover-swap {keep,exclude}` | Keep or exclude successfully lifted records with swapped or added reference alleles. | `keep` |
+| `--no-liftover` | Write only the indexed input-build VCF. | Liftover enabled |
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation-source \
+  --no-liftover
+```
+
 ### Variant scope
 
 | Option | What it does |

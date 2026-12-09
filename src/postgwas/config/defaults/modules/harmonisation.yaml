@@ -940,6 +940,7 @@ common:
   - strand.af_tolerance
   - strand.af_discordance_action
   - strand.palindromic_af_discordance_action
+  - vcf.liftover_enabled
   - vcf.liftover_swap
   - vcf.liftover_fail_fraction
   - vcf.keep_gwas2vcf_intermediate
@@ -1411,6 +1412,7 @@ group_order:
     order: 18
     stage: chromosome 15-16 / post-merge 01 — VCF conversion, liftover and merge
     keys:
+      - liftover_enabled
       - liftover_swap
       - liftover_warn_fraction
       - liftover_critical_fraction
@@ -6186,8 +6188,20 @@ policies:
   # chromosome 15-16 and the merge   VCF conversion and liftover
   # =================================================================
   vcf:
+    liftover_enabled:
+      default: true
+      help: |-
+        What it does: Produces a harmonised VCF in the other genome build.
+        When it applies: Chromosome step 16, after source-build annotation.
+        Values: true writes both builds. false writes only the input build.
+        Example: --no-liftover writes only the input build.
+      origin: vcf_processing.py:annotate_and_liftover_vcf
+      recommendation: null
+      type: bool
+      validator:
+        kind: flag
     liftover_swap:
-      default: exclude
+      default: keep
       help: |-
         What it does: Decides whether a successfully lifted record marked as allele-swapped or
           reference-added by the bcftools liftover plugin is excluded or retained. PostGWAS always
@@ -6198,8 +6212,7 @@ policies:
           normalization.
         Values:
           exclude - count and then remove every successfully harmonised record marked SWAP=1 or
-            SWAP=-1. This remains the shipped default for continuity but deliberately reduces the
-            target-build result.
+            SWAP=-1, reducing the target-build result.
           keep - retain those successfully harmonised records. AF fields describe the resulting ALT,
             while FORMAT/ES and FORMAT/EZ describe the effect of that ALT.
         Example: a variant that was A/G on GRCh37 but whose GRCh38 reference base is G comes back

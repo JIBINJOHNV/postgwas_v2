@@ -1270,9 +1270,9 @@ def _finalise_failed_run_manifest(
 
 
 def _resolved_harmonisation_outputs(
-    outdir, sample_id, input_build, output_layout, vcf_config,
+    outdir, sample_id, input_build, output_layout, vcf_config, *, liftover_enabled=True,
 ):
-    """Return the three required merged VCFs after validating their presence."""
+    """Validate the required merged VCFs for the selected output builds."""
     output_dir = Path(outdir)
     paths = {
         build: configured_output_path(
@@ -1280,6 +1280,7 @@ def _resolved_harmonisation_outputs(
             dataset_id=sample_id, build=build,
         )
         for build in vcf_config["target_builds"]
+        if liftover_enabled or build == input_build
     }
     paths["gwas2vcf"] = configured_output_path(
         output_dir, output_layout["merged_raw_vcf"],
@@ -1750,6 +1751,7 @@ def build_resource_map(
     user_info_column: Optional[str],
     require_default_eaf: bool = False,
     validate_files: bool = True,
+    liftover_enabled: bool = True,
 ) -> Dict[str, Any]:
     """Construct one chromosome's resource map.
 
@@ -1808,17 +1810,17 @@ def build_resource_map(
     genome_fasta_path = configured_path("fasta")
     dbsnp_path = configured_path("dbsnp", source=dbsnp)
     annot_path = configured_path("annotation")
-    target_fasta = configured_path("fasta", build=target_build)
-    chain_file = configured_path("chain")
+    target_fasta = configured_path("fasta", build=target_build) if liftover_enabled else None
+    chain_file = configured_path("chain") if liftover_enabled else None
     # --- Validate core default files exist & are non-empty ---
     required_resource_paths = [
         default_comparison_af_path,
         dbsnp_path,
         genome_fasta_path,
-        target_fasta,
         annot_path,
-        chain_file,
     ]
+    if liftover_enabled:
+        required_resource_paths.extend((target_fasta, chain_file))
     if require_default_eaf:
         required_resource_paths.insert(0, default_eaf_path)
     if validate_files:
@@ -1905,6 +1907,7 @@ def preflight_harmonisation_resources(
                 dbsnp=dbsnp,
                 require_default_eaf=require_default_eaf,
                 validate_files=False,
+                liftover_enabled=policies.get("vcf.liftover_enabled"),
             )
         except (OSError, ValueError, PipelineError) as exc:
             issues.append({
@@ -2283,6 +2286,7 @@ def process_one_chromosome(
                     user_info_column=user_info_column,
                     dbsnp=dbsnp,
                     require_default_eaf=require_default_eaf,
+                    liftover_enabled=pol.get("vcf.liftover_enabled"),
                 )
                 resource_source = "resolved in chromosome worker"
             else:
@@ -2291,6 +2295,7 @@ def process_one_chromosome(
                     chromosome,
                     res,
                     require_default_eaf=require_default_eaf,
+                    liftover_enabled=pol.get("vcf.liftover_enabled"),
                 )
                 resource_source = "dataset preflight; availability rechecked"
             ctx.info(
@@ -2600,7 +2605,7 @@ def process_one_chromosome(
             "vcf_processing.annotate_and_liftover_vcf",
             rows_in=df.height,
             policy_keys=[
-                "vcf.liftover_swap",
+                "vcf.liftover_enabled", "vcf.liftover_swap",
                 "vcf.liftover_warn_fraction",
                 "vcf.liftover_critical_fraction",
                 "vcf.liftover_fail_fraction",
@@ -2643,6 +2648,7 @@ def process_one_chromosome(
             "final_completeness_qc": final_check_qc,
             "gwas2vcf_exit_code": gwas2vcf_exit_code,
             "adapter_input_snv_rows": exported_snvs,
+            "liftover": {f"liftover_{key}": value for key, value in ctx.extra["liftover_accounting"].items()},
             "adapter_pvalue_counts": adapter_pvalue_counts or None,
         }
         status = "ok"
@@ -4846,6 +4852,14 @@ def _run_post_merge_stages(
         z_recovered_rows=_metric_total(postgwas_qc_df2, "z_recovered_rows"),
     )
     manifest["vcf_provenance"] = vcf_provenance
+    liftover_enabled = policies.get("vcf.liftover_enabled")
+    liftover = {"status": "skipped_by_request"}
+    if liftover_enabled:
+        liftover = {"status": "performed", "swap_policy": policies.get("vcf.liftover_swap")}
+        for key in ("swapped", "reference_added", "swap_excluded", "rejected"):
+            liftover[key] = _metric_total(postgwas_qc_df2, f"liftover_{key}")
+    manifest["liftover"] = liftover
+    logger.info("Liftover configuration and accounting: %s" % json.dumps(liftover))
 
     # =====================================================
     # POST MERGE 01/05 — concatenate the per-chromosome VCFs
@@ -4874,7 +4888,8 @@ def _run_post_merge_stages(
         )
         pvalue_counts = assemble_stage_counts(
             dataset_extra, concated_vcf_files,
-            (grch_version, vcf_config["target_builds"][grch_version]), thresholds,
+            (grch_version, vcf_config["target_builds"][grch_version])
+            if policies.get("vcf.liftover_enabled") else (grch_version,), thresholds,
         )
         concated_vcf_files.pop("pvalue_stage_counts", None)
         manifest["merged_vcfs"] = concated_vcf_files
@@ -5313,6 +5328,7 @@ def _run_post_merge_stages(
 
         validated_outputs = _resolved_harmonisation_outputs(
             outdir, sample_id, grch_version, output_layout, vcf_config,
+            liftover_enabled=policies.get("vcf.liftover_enabled"),
         )
         raw_gwas2vcf_intermediate = validated_outputs["gwas2vcf"]
         primary_outputs = dict(validated_outputs)
@@ -5330,7 +5346,8 @@ def _run_post_merge_stages(
                 for chromosome in expected_adapter_rows
             ]
             header_counts = finalise_vcf_headers(
-                paths={build: primary_outputs[build] for build in vcf_config["target_builds"]},
+                paths={build: path for build, path in primary_outputs.items()
+                       if build in vcf_config["target_builds"]},
                 dataset_id=sample_id,
                 input_build=grch_version,
                 input_rows=pre_vcf_summary["total_variant_infile"],
@@ -5626,7 +5643,8 @@ def run_harmonisation_pipeline(
         else:
             executables = require_binaries(
                 executables,
-                plugins=(str(vcf_config["liftover_plugin"]),),
+                plugins=(str(vcf_config["liftover_plugin"]),)
+                if policies.get("vcf.liftover_enabled") else (),
                 logger=logger,
             )
         bcftools_bin = executables["bcftools"]

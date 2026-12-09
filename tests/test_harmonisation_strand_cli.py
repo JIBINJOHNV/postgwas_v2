@@ -351,7 +351,7 @@ def test_harmonisation_help_groups_strand_options_in_workflow_order():
         "Inputs and dataset selection", "Variant scope", "Run controls",
         "Allele-frequency reference panels", "Strand alignment and allele-frequency checks",
         "Effect-allele frequency handling", "Imputation quality", "P-value recovery and output",
-        "Outputs and validation",
+        "Liftover", "Outputs and validation",
     ]
     strand = groups["Strand alignment and allele-frequency checks"]
     assert strand == [
@@ -630,3 +630,61 @@ def test_harmonisation_region_cli_rejects_invalid_intervals(args):
     with pytest.raises(ConfigurationError, match=r"mhc[_-]"):
         config = cli.resolve_harmonisation_configuration(["--remove-mhc", *args]).modules.harmonisation
         load_policies(config.policies)
+
+
+def test_liftover_cli_keeps_swaps_by_default_and_supports_source_only():
+    defaults = load_policies(cli.resolve_harmonisation_configuration([]).modules.harmonisation.policies)
+    assert defaults.get("vcf.liftover_enabled") is True
+    assert defaults.get("vcf.liftover_swap") == "keep"
+    config = cli.resolve_harmonisation_configuration(["--no-liftover", "--liftover-swap", "exclude"])
+    policies = load_policies(config.modules.harmonisation.policies)
+    assert policies.get("vcf.liftover_enabled") is False
+    assert policies.get("vcf.liftover_swap") == "exclude"
+
+
+@pytest.mark.parametrize(("source", "target"), [("GRCh37", "GRCh38"), ("GRCh38", "GRCh37")])
+def test_source_only_output_validation_does_not_require_target(tmp_path, source, target):
+    from postgwas.modules.harmonisation.service import PipelineError, _resolved_harmonisation_outputs
+
+    layout = {"merged_build_vcf": "{dataset_id}_{build}.vcf.gz",
+              "merged_raw_vcf": "{dataset_id}_{build}_raw.vcf.gz"}
+    config = {"target_builds": {source: target, target: source}}
+    for name in (f"study_{source}.vcf.gz", f"study_{source}_raw.vcf.gz"):
+        (tmp_path / name).write_text("fixture")
+    assert set(_resolved_harmonisation_outputs(
+        tmp_path, "study", source, layout, config, liftover_enabled=False,
+    )) == {source, "gwas2vcf"}
+    with pytest.raises(PipelineError, match=target):
+        _resolved_harmonisation_outputs(tmp_path, "study", source, layout, config)
+
+
+def test_source_only_preflight_skips_liftover_plugin_and_target_files(monkeypatch):
+    from postgwas.modules.harmonisation import resource_preflight
+
+    config = cli.resolve_harmonisation_configuration(["--no-liftover"])
+    requirements = {}
+    def resolve(executables, *, plugins):
+        requirements["plugins"] = plugins
+        return executables
+
+    monkeypatch.setattr(cli, "require_binaries", resolve)
+    cli._resolve_harmonisation_executables(config)
+    assert requirements["plugins"] == ()
+
+    resources = {
+        "default_comparison_af_file": "study-panel.vcf.gz",
+        "dbsnp_file": "dbsnp.vcf.gz",
+        "genome_fasta_file": "source.fa",
+        "annot_path": "source.gff",
+    }
+    checked = set()
+    def check_file(path):
+        checked.add(str(path))
+        return None
+
+    monkeypatch.setattr(resource_preflight, "_basic_file_problem", check_file)
+    monkeypatch.setattr(resource_preflight, "_index_path", lambda path, _: path)
+    resource_preflight.recheck_preflighted_resource_map(
+        "1", resources, require_default_eaf=False, liftover_enabled=False,
+    )
+    assert checked == {*resources.values(), "source.fa.fai"}

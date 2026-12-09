@@ -256,9 +256,9 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
     script = pred_ld_script_path()
     executables = require_binaries(
         harmonisation_executable_requirements(configuration),
-        plugins=(
-            configuration.modules.harmonisation.vcf_processing.liftover_plugin,
-        ),
+        plugins=(configuration.modules.harmonisation.vcf_processing.liftover_plugin,)
+        if load_policies(configuration.modules.harmonisation.policies).get("vcf.liftover_enabled")
+        else (),
     )
     support_files = [script, script.with_name("pred_ld.py"), script.with_name("pred_ld_functions.py")]
     support_files.extend(
@@ -524,7 +524,10 @@ def run_imputation(
             basename=module.report_basename,
             dataset_id=dataset_id,
             input_build=module.genome_build.value,
-            target_builds=configuration.modules.harmonisation.vcf_processing.target_builds,
+            target_builds=tuple(
+                build for build in configuration.modules.harmonisation.vcf_processing.target_builds
+                if build in outputs
+            ),
             combined=combined,
             correlations=correlations,
             outputs=outputs,
