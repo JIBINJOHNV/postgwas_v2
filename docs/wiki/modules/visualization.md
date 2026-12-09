@@ -215,8 +215,9 @@ to use the usual log-log display at any range.
 
 ## Outputs
 
-The default files are `<dataset>_visualization.pdf`, `<dataset>_visualization.png`,
-`<dataset>_visualization.svg`, `<dataset>_visualization.log`,
+The Manhattan figures default to `<dataset>_manhattan.pdf`,
+`<dataset>_manhattan.png`, and `<dataset>_manhattan.svg`. The module log is
+`<dataset>_visualization.log`, and the Manhattan point audits are
 `<dataset>_visualization_points.tsv` and `<dataset>_visualization_points.csv`.
 The separate QQ outputs default to `<dataset>_qq.pdf`, `<dataset>_qq.png`,
 `<dataset>_qq.svg` and `<dataset>_qq_points.csv`.

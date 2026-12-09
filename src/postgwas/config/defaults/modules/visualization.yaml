@@ -21,7 +21,7 @@ flag_coding: false
 highlight_min_lp: null
 file_format: pdf
 additional_plot_formats: [png, svg]
-output_file: '{dataset_id}_visualization.{file_format}'
+output_file: '{dataset_id}_manhattan.{file_format}'
 qq_output_file: '{dataset_id}_qq.{file_format}'
 qq_points_file: '{dataset_id}_qq_points.csv'
 qq_height: 5.0

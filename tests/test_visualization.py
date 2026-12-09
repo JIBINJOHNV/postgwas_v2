@@ -449,7 +449,7 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     output.mkdir()
     unrelated = output / "unrelated.txt"
     unrelated.write_text("keep me")
-    image = output / "STUDY_visualization.pdf"
+    image = output / "STUDY_manhattan.pdf"
     command = [
         sys.executable, "-m", "postgwas", "pipeline", "--modules", "visualization",
         "--vcf", str(native_vcf), "--dataset-id", "STUDY",
@@ -471,7 +471,7 @@ def test_pipeline_publishes_visualization_at_output_root_and_resumes(native_vcf,
     manifest = yaml.safe_load((checkpoint_dir / "01_visualization.yaml").read_text())
     assert set(manifest["outputs"]) == {
         image.name, points.name, "STUDY_visualization.log",
-        "STUDY_visualization.png", "STUDY_visualization.svg", "STUDY_visualization_points.csv",
+        "STUDY_manhattan.png", "STUDY_manhattan.svg", "STUDY_visualization_points.csv",
     }
     second = subprocess.run(command, capture_output=True, text=True)
     assert second.returncode == 0, second.stdout + second.stderr
@@ -559,9 +559,10 @@ def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type)
     assert run.returncode == 0, run.stdout + run.stderr
     assert "Pipeline complete" in run.stdout
     qq = output / "STUDY_qq.pdf"
-    manhattan = output / "STUDY_visualization.pdf"
-    assert manhattan.exists() == (plot_type != "qQ")
-    assert qq.exists() == (plot_type != "ManHattan")
+    for extension in ("pdf", "png", "svg"):
+        assert (output / f"STUDY_manhattan.{extension}").is_file() == (plot_type != "qQ")
+        assert (output / f"STUDY_qq.{extension}").is_file() == (plot_type != "ManHattan")
+        assert not (output / f"STUDY_visualization.{extension}").exists()
     if plot_type == "qQ":
         assert "--manhattan-axis-line-width" not in next(output.glob("*_visualization.log")).read_text()
     if qq.exists():
@@ -569,8 +570,6 @@ def test_pipeline_selects_separate_plot_outputs(native_vcf, tmp_path, plot_type)
         assert points["rank"].tolist() == [1, 2, 3, 4]
         assert points.observed_lp.tolist() == [400, 2, 2, 0]
         assert points.expected_lp.tolist() == pytest.approx([-math.log10(i / 5) for i in range(1, 5)])
-        assert (output / "STUDY_qq.png").is_file()
-        assert (output / "STUDY_qq.svg").is_file()
     if plot_type is None:
         qq.unlink()
         subprocess.run(command, check=True, capture_output=True, text=True)
