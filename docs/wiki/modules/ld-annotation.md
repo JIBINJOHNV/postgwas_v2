@@ -16,7 +16,6 @@ Berisa–Pickrell LD-block label carried with each variant.
 
 - [Input requirements](#input-requirements)
 - [Command examples](#command-examples)
-  - [Direct mode](#direct-mode)
     - [One population](#one-population)
     - [Multiple populations](#multiple-populations)
   - [Pipeline mode](#pipeline-mode)
@@ -67,39 +66,6 @@ four columns are used and `LDBLOCK_1` is ignored.
 
 ## Command examples
 
-### Direct mode
-
-```text
-postgwas annot_ldblock --vcf PATH --ld-region-dir PATH [options]
-```
-
-`--vcf`, `--ld-region-dir`, `--dataset-id`, and `--output-directory` can
-instead be supplied by the canonical LD-annotation run configuration. An
-explicit command-line value overrides the corresponding YAML value.
-
-#### One population
-
-```console
-postgwas annot_ldblock \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --ld-region-dir reference/ld_blocks \
-  --ld-block-populations EUR \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### Multiple populations
-
-```console
-postgwas annot_ldblock \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --ld-region-dir reference/ld_blocks \
-  --ld-block-populations EUR AFR EAS \
-  --dataset-id STUDY \
-  --output-directory results \
-  --threads 4
-```
-
 ### Pipeline mode
 
 The same BED requirements apply. The pipeline reads the build from the
@@ -135,33 +101,34 @@ automatically. Variants outside the BED blocks remain in the annotated VCF.
 ## CLI options
 
 Run `postgwas pipeline --modules annot_ldblock --help` for workflow-specific
-options and required inputs. Use the standalone command's `--help` when
-running a direct example.
+options and required inputs.
 
 <a id="parameters"></a>
 
 ```console
-postgwas config export --module ld_annotation --style full --output ld_annotation.yaml
+postgwas config export --pipeline annot_ldblock --style full --output ld_annotation.yaml
 ```
 
 Canonical `modules.ld_annotation.inputs.ld_region_dir` supplies the shared
 directory containing build- and population-specific BED files. For example:
 
 ```yaml
+run:
+  dataset_id: STUDY
+  output_directory: results
 modules:
   ld_annotation:
     inputs:
-      vcf: data/STUDY.vcf.gz
       ld_region_dir: reference/ld_blocks
-      dataset_id: STUDY
-    output_directory: results
     populations: [EUR, AFR, EAS]
 ```
 
 This configuration can be run with:
 
 ```console
-postgwas annot_ldblock --run-config ld_annotation.yaml
+postgwas pipeline --modules annot_ldblock \
+  --vcf data/STUDY.vcf.gz \
+  --run-config ld_annotation.yaml
 ```
 
 The packaged canonical YAML supplies populations EUR, AFR, and EAS. Its

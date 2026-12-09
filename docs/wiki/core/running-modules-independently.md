@@ -21,7 +21,6 @@ do not meet the [study-VCF provenance boundary](input-output-contracts.md#postgw
 ## Downstream standalone commands
 
 Downstream modules with standalone commands include `formatter`,
-`annot_ldblock`, `ld_clump`,
 `finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `magmacovar`, `single_cell`,
 `pops`, `kpops`, `caldera`, `flames`, `mixer`, and `pathway_enrichment`. Their
 exact installed names are shown by `postgwas --help`.
@@ -93,9 +92,8 @@ and optional competitive gene-set analysis.
   fine-mapping consume their own formatter contracts, not an arbitrary table.
 - Standard LD clumping uses the harmonised VCF and a prepared pairwise-LD
   reference; it does not require LD-block annotation. Region pruning does
-  require that annotation. Direct `ld_clump` with `cojo-slct` can prepare its
-  GCTA table internally: direct mode does not prohibit a module's own input
-  preparation.
+  require that annotation. The `ld_clump` pipeline prepares the GCTA table
+  for `cojo-slct`.
 - Direct fine-mapping requires a locus file plus the selected engine's
   formatted table and LD reference. The pipeline instead obtains its locus
   artifact from standard clumping.

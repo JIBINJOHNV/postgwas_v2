@@ -105,8 +105,25 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
-    main()
-
-
 __all__ = ["build_parser", "main"]
+
+
+def get_ld_annotation_pipeline_examples():
+    return tuple(
+        (
+            label,
+            "postgwas pipeline",
+            (
+                "--modules annot_ldblock",
+                "--vcf study.vcf.gz",
+                "--ld-region-dir reference/ld_blocks",
+                f"--ld-block-populations {populations}",
+                "--dataset-id STUDY",
+                "--output-directory results",
+            ),
+        )
+        for label, populations in (
+            ("Annotate LD blocks for one population:", "EUR"),
+            ("Annotate LD blocks for multiple populations:", "EUR AFR EAS"),
+        )
+    )

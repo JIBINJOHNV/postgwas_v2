@@ -163,12 +163,35 @@ def main() -> int:
     return 0
 
 
-if __name__ == "__main__":
-    main()
-
-
 __all__ = [
     "build_parser",
     "get_ld_clumping_pipeline_dependency_overrides",
     "main",
 ]
+
+
+def get_ld_clumping_pipeline_examples():
+    region_reference = ("--ld-region-dir reference/ld_blocks", "--ld-block-populations EUR")
+    standard_reference = ("--ld-folder reference/pairwise_ld",)
+    return tuple(
+        (
+            label,
+            "postgwas pipeline",
+            (
+                "--modules ld_clump",
+                f"--clumping-methods {methods}",
+                "--vcf study.vcf.gz",
+                *references,
+                "--genome-build GRCh37",
+                "--population EUR",
+                "--dataset-id STUDY",
+                "--output-directory results",
+            ),
+        )
+        for label, methods, references in (
+            ("Run region-based pruning:", "region", region_reference),
+            ("Run standard r² clumping:", "standard", standard_reference),
+            ("Run GCTA-COJO selection:", "cojo-slct", ("--cojo-reference-prefix reference/EUR_plink",)),
+            ("Run region and standard clumping:", "region standard", (*region_reference, *standard_reference)),
+        )
+    )

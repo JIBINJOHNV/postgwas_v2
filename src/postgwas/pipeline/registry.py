@@ -284,7 +284,7 @@ MODULES = (
     ModuleSpec(
         "annot_ldblock",
         "Annotate variants with population-specific LD blocks.",
-        cli_entrypoint="postgwas.modules.ld_annotation.cli:main",
+        pipeline_example_factory="postgwas.modules.ld_annotation.cli:get_ld_annotation_pipeline_examples",
         parser_factories=COMMON + (
             "postgwas.cli.common:get_annot_ldblock_parser",
         ),
@@ -331,7 +331,7 @@ MODULES = (
     ModuleSpec(
         "ld_clump",
         "Identify independent significant variants and genomic loci.",
-        cli_entrypoint="postgwas.modules.ld_clumping.cli:main",
+        pipeline_example_factory="postgwas.modules.ld_clumping.cli:get_ld_clumping_pipeline_examples",
         dependencies=("annot_ldblock",),
         parser_factories=COMMON + (
             "postgwas.cli.common:get_pipeline_genome_build_parser",

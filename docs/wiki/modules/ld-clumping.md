@@ -22,7 +22,6 @@ should not be combined with the standard locus definition.
 
 - [Input requirements](#input-requirements)
 - [Command examples](#command-examples)
-  - [Direct mode](#direct-mode)
     - [Region-based pruning](#region-based-pruning)
     - [Region and standard clumping](#region-and-standard-clumping)
     - [Standard r² clumping](#standard-r²-clumping)
@@ -97,86 +96,6 @@ IDs. GCTA's exact ID, allele, frequency, overlap, sample-count, executable, and
 version checks remain unchanged.
 
 ## Command examples
-
-### Direct mode
-
-Inspect the current command and accepted options:
-
-```console
-postgwas ld_clump --help
-```
-
-Export the complete canonical configuration:
-
-```console
-postgwas config export \
-  --module ld_clumping \
-  --style full \
-  --output ld_clumping.yaml
-```
-
-CLI values override canonical YAML values. Argparse supplies no independent
-scientific defaults.
-
-#### Region-based pruning
-
-Run annotated-region pruning only:
-
-```console
-postgwas ld_clump \
-  --vcf study_ldblock.vcf.gz \
-  --clumping-methods region \
-  --genome-build GRCh37 \
-  --population EUR \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### Region and standard clumping
-
-Run both packaged methods explicitly:
-
-```console
-postgwas ld_clump \
-  --vcf study_ldblock.vcf.gz \
-  --clumping-methods region standard \
-  --ld-folder reference/ld \
-  --genome-build GRCh37 \
-  --population EUR \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### Standard r² clumping
-
-Run standard r² clumping only:
-
-```console
-postgwas ld_clump \
-  --vcf study.vcf.gz \
-  --clumping-methods standard \
-  --ld-folder reference/ld \
-  --genome-build GRCh37 \
-  --population EUR \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### GCTA-COJO selection
-
-Run GCTA stepwise selection and group its signals at the configured distance
-(250 kb by default):
-
-```console
-postgwas ld_clump \
-  --vcf study.vcf.gz \
-  --clumping-methods cojo-slct \
-  --cojo-reference-prefix reference/EUR_plink \
-  --genome-build GRCh37 \
-  --population EUR \
-  --dataset-id STUDY \
-  --output-directory results
-```
 
 ### Pipeline mode
 
@@ -262,8 +181,7 @@ different resource path repairs that parser conflict.
 ## CLI options
 
 Run `postgwas pipeline --modules ld_clump --help` for workflow-specific
-options and required inputs. Use the standalone command's `--help` when
-running a direct example.
+options and required inputs.
 
 <a id="parameters"></a>
 
@@ -392,7 +310,7 @@ flip, beta sign change, or frequency transformation is performed.
 
 ### Preparing the standard LD reference
 
-PLINK does not run during `postgwas ld_clump`. It runs only when preparing the
+Standard clumping uses the prepared LD reference. PLINK runs when preparing the
 LD reference with `tools/resource_preparation/ld_file_preparation.sh`. The
 script calculates allele frequencies once for the requested fileset and runs
 the LD calculation for each requested chromosome using explicitly supplied

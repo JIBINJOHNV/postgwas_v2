@@ -700,3 +700,29 @@ def test_visualization_help_shows_case_insensitive_plot_options(validator, monke
     assert "Create separate Manhattan and QQ plots" in examples
     assert "--plot-type qq" in examples and "--plot-type manhattan" in examples
     assert "Export a complete configuration" in examples
+
+
+@pytest.mark.parametrize(
+    ("module", "example_options"),
+    [
+        ("annot_ldblock", ("--ld-region-dir reference/ld_blocks", "--ld-block-populations EUR AFR EAS")),
+        ("ld_clump", ("--ld-region-dir reference/ld_blocks", "--ld-folder reference/pairwise_ld",
+                      "--cojo-reference-prefix reference/EUR_plink")),
+    ],
+)
+def test_ld_modules_are_pipeline_only(validator, module, example_options):
+    import subprocess
+    import sys
+
+    direct = subprocess.run(
+        [sys.executable, "-m", "postgwas", module, "--help"],
+        capture_output=True,
+    )
+    assert direct.returncode == 2
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", "pipeline", "--modules", module, "--help"],
+    )
+    examples = " ".join(help_text.split("Workflow examples", 1)[1].split())
+    assert f"--modules {module}" in examples
+    assert f"--pipeline {module}" in examples
+    assert all(option in examples for option in example_options)
