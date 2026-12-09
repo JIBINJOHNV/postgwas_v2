@@ -4,8 +4,9 @@
 
 <a id="purpose"></a>
 
-The visualization module plots GWAS association strength across the genome from a
-harmonised GWAS-VCF, with optional consequence and allelic-shift annotations.
+The visualization module creates Manhattan and quantile–quantile (QQ) plots from
+a harmonised GWAS-VCF. The Manhattan plot supports consequence highlighting
+and an allelic-shift analysis.
 
 <a id="when-to-use-it"></a>
 
@@ -38,7 +39,8 @@ is exploratory evidence and does not replace formal multiple-testing analysis.
 ## Input requirements
 
 An indexed single-sample PostGWAS-harmonised GWAS-VCF with a supported genome-build declaration;
-R with compatible optparse, data.table and ggplot2 packages, `bcftools`, and
+R with compatible optparse, data.table and ggplot2 packages, PNG and Cairo
+SVG support for the default image formats, `bcftools`, and
 the required dataset ID/output directory. LP must be numeric Number=1 or
 Number=A for biallelic records. Coding highlighting additionally requires
 structured CSQ annotations and a working split-vep plugin. The module reads the declared genome build. If supplied, `--pheno` must match the VCF sample.
@@ -69,7 +71,11 @@ postgwas pipeline --modules visualization --vcf PATH --dataset-id NAME --output-
 The pipeline passes its current validated VCF to the plotting step; it does
 not create missing CSQ or allelic-count annotations.
 
-#### Association plot
+#### Separate Manhattan and QQ plots
+
+The default `--plot-type both` produces both figures. Values are
+case-insensitive. Select `--plot-type qq` or `--plot-type manhattan` to
+generate one figure.
 
 ```console
 postgwas pipeline \
@@ -78,6 +84,28 @@ postgwas pipeline \
   --png STUDY_visualization.png \
   --dataset-id STUDY \
   --output-directory results/visualization_pipeline
+```
+
+#### QQ plot only
+
+```console
+postgwas pipeline \
+  --modules visualization \
+  --plot-type qq \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results/qq_pipeline
+```
+
+#### Manhattan plot only
+
+```console
+postgwas pipeline \
+  --modules visualization \
+  --plot-type manhattan \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results/manhattan_pipeline
 ```
 
 #### Consequence-highlighted associations
@@ -97,6 +125,7 @@ postgwas pipeline \
 ```console
 postgwas pipeline \
   --modules visualization \
+  --plot-type manhattan \
   --vcf STUDY_GRCh37_allelic_counts.vcf.gz \
   --pdf STUDY_allelic_shift.pdf \
   --allelic-shift \
@@ -123,30 +152,58 @@ Explicit CLI options override run YAML and packaged YAML. The validated single
 VCF sample is used; missing or ambiguous metadata fails instead of being guessed.
 `file_format` selects PDF or PNG unless an explicit `--pdf` or `--png` selects
 the format/path. These flags are mutually exclusive. Relative image paths
-resolve inside the module output directory. Absolute paths must also be
-inside that directory, which is the visualization stage directory in a pipeline.
-The image can then be verified on resume.
+resolve inside the directory supplied with `--output-directory`. Absolute
+paths must also be inside that directory. When both plots are selected,
+`--pdf` or `--png` names the Manhattan figure and QQ uses its own output stem.
+In single-plot mode the option names the selected figure.
+The selected image and the companion formats in `additional_plot_formats`
+share a filename stem. The default companion formats are PNG and SVG.
+The images, both point tables, and the module log are saved directly in
+the output directory by default and verified on resume.
 `--nauto N` selects autosomes 1 through N and retains X, with exclusions
 recorded in the log. `--max-height` excludes points above the ceiling in raw
-LP units, before display transformation. The plot caption and point audit
+LP units, before display transformation. The point audits
 count records within the selected range. A range with zero points fails.
-`axis_label_rows` staggers chromosome labels and `caption_template` controls
-the caption. Remove the former `--cyto-ratio` option or
+The multi-chromosome axis spans the first through last displayed chromosome.
+Chromosome labels share one baseline and read vertically from top to bottom
+by default. X-axis tick labels use 6 pt, Y-axis tick labels use 7 pt, and the
+Y-axis title uses 9 pt. Tick marks are 2 pt long. Adjust
+`axis_label_angle`, `axis_label_font_size`, `y_axis_tick_font_size`,
+`y_axis_title_font_size`, and `axis_tick_length_pt` in YAML.
+The guide can omit overlapping labels on very narrow plots while preserving
+genomic positions. `axis_label_rows` can explicitly request staggered rows.
+The figure has no caption by default. Set `caption_template` in YAML to add one. Remove the former `--cyto-ratio` option or
 `modules.visualization.cytoband_ratio` YAML key from older commands or run files.
+
+When the largest retained LP reaches `extreme_lp_threshold` (default 100),
+the default `extreme_lp_break: null` looks for the largest empty interval below
+the extreme peaks. The interval must span at least `extreme_lp_gap_fraction`
+(default 0.15) of the observed LP range. Its endpoints are rounded inward.
+The figure labels both limits with ticks and draws a slash starting at each end
+of the interrupted Y-axis. The axis title remains −log₁₀(P-value). The two sections have separate linear scales, and the CSV
+and TSV retain every plotted variant and its original LP.
+
+If the data have no qualifying gap, the plot uses the ordinary log-log
+display. Set `extreme_lp_break` to a numeric LP to select a fixed compression
+point without skipping a raw-value interval. Set `extreme_lp_threshold: null`
+to use the usual log-log display at any range.
 
 ## Outputs
 
-The selected image plus `<dataset>_visualization.log` and
-`<dataset>_visualization_points.tsv` in the output directory. The default image is
-`<dataset>_visualization.<file_format>`. All three relative output patterns are
-configurable. The point audit retains raw LP, plotted LP, original chromosome
+The default files are `<dataset>_visualization.pdf`, `<dataset>_visualization.png`,
+`<dataset>_visualization.svg`, `<dataset>_visualization.log`,
+`<dataset>_visualization_points.tsv` and `<dataset>_visualization_points.csv`.
+The separate QQ outputs default to `<dataset>_qq.pdf`, `<dataset>_qq.png`,
+`<dataset>_qq.svg` and `<dataset>_qq_points.csv`.
+Image destinations and point table patterns are configurable in YAML.
+The two point audits contain the same records, including raw LP, plotted LP, original chromosome
 label/position and cumulative display coordinate.
 
 ### QC and logs
 
 Check resolved settings, exact command, sample/build, R/package versions,
 retained/excluded counts and point data. Failed or empty queries cannot be
-reported as completed plots. Verify labels, caption and association peaks visually.
+reported as completed plots. Verify chromosome labels and association peaks visually.
 
 ## Next steps
 
@@ -170,27 +227,47 @@ Only chromosomes 1–22 and X are supported by the bundled assembly lengths.
 The configured `strip_prefix` label policy removes a leading `chr` for plotting,
 records affected rows, and preserves the original label in the audit; `exact`
 disallows this normalization. Unsupported M/MT and multiallelic plotted records
-fail. Allelic-shift mode cannot be combined with the AF filter. This module
-produces a Manhattan plot, not a QQ plot.
+fail for Manhattan. Allelic-shift mode requires `--plot-type manhattan` and
+cannot be combined with the AF filter.
+
+### QQ plot interpretation
+
+QQ ranks all valid biallelic association LP values in the current VCF. Missing
+LP is counted and excluded. Invalid LP and multiallelic records fail. Manhattan
+settings such as `--min-lp`, `--min-af`, and the plot ceiling apply only to
+Manhattan. Any upstream VCF filtering determines the input to both figures.
+The QQ X-axis uses expected −log₁₀(P), calculated as −log₁₀(i / (n + 1))
+for rank i among n variants, and the Y-axis uses the original LP. The diagonal
+shows the uniform-null reference. For large inputs the figure uses a
+deterministic set of log-spaced ranks, with the rendered count in the log.
+The CSV retains the full ranked distribution. The default style uses blue
+points, a thin red null line, and the shared visualization axis font sizes.
+The point colour, reference colour and stroke size are configurable in YAML.
 
 ### What the analysis does
 
 PostGWAS validates the single VCF sample, constructs the bundled R plotting command,
 applies AF and LP display thresholds, optionally marks CSQ or allelic-shift
-annotations, and writes a PNG or PDF, the complete R transcript and a point audit.
+annotations, and writes the selected Manhattan and QQ figures, point audits and R transcript.
 
 ### Processing steps
 
 Resolve configuration, validate indexed VCF metadata and the actual R package
 stack, query configured fields, validate biallelic point data and assembly
-coordinates, render PNG/PDF, and verify the nonempty plot and point audit.
+coordinates where applicable, render the selected formats, and verify images and point audits.
 Chromosome offsets are named by assembly chromosome, preserving positions when
 intermediate chromosomes are absent. The first headerless query record is retained.
 
 ### Scientific references
 
+- [Turner (2018), GWAS QQ and Manhattan plots](https://doi.org/10.21105/joss.00731)
 - [GWAS-VCF specification](https://pmc.ncbi.nlm.nih.gov/articles/PMC7805039/)
 - [bcftools query](https://samtools.github.io/bcftools/bcftools.html#query)
+- [ggplot2 chromosome-axis guide](https://ggplot2.tidyverse.org/reference/guide_axis.html)
+- [R SVG device](https://stat.ethz.ch/R-manual/R-devel/library/grDevices/html/cairo.html)
 - [ggplot2 coordinate limits](https://ggplot2.tidyverse.org/reference/coord_cartesian.html)
 - [split-vep keep-sites behavior](https://samtools.github.io/bcftools/howtos/plugin.split-vep.html)
 - [UCSC GRCh37 chromosome lengths](https://hgdownload.soe.ucsc.edu/goldenPath/hg19/bigZips/hg19.chrom.sizes)
+- [Christophersen et al. (2017), Manhattan plot with a Y-axis break, Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC5585859/#F2)
+
+- [Published QQ colour example, PLOS ONE Figure 5](https://doi.org/10.1371/journal.pone.0109330.g005)

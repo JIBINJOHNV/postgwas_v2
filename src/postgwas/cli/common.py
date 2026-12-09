@@ -2152,11 +2152,25 @@ def get_assoc_plot_parser(add_help=False):
     shared between DIRECT and PIPELINE modes. Every displayed
     default is loaded from canonical ``modules.visualization`` YAML.
     """
+    from typing import get_args
+
     from postgwas.config import load_configuration
+    from postgwas.config.models.modules.visualization import VisualizationPlotType
     from postgwas.core.ui import help_with_default
 
     defaults = load_configuration().modules.visualization
     parser = argparse.ArgumentParser(add_help=add_help)
+    parser.add_argument_group("Plot selection").add_argument(
+        "--plot-type",
+        metavar="TYPE",
+        type=str.casefold,
+        choices=get_args(VisualizationPlotType),
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Choose which plots to create. Values are case-insensitive",
+            defaults.plot_type,
+        ),
+    )
     # ------------------------------------------------------------
     # OUTPUTS
     # ------------------------------------------------------------

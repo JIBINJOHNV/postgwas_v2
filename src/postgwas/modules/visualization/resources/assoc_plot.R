@@ -49,12 +49,25 @@ parser <- add_option(parser, c('--max-height'), type = 'double', help = 'raw neg
 parser <- add_option(parser, c('--spacing'), type = 'integer', help = 'spacing between chromosomes [10]', metavar = '<integer>')
 parser <- add_option(parser, c('--pdf'), type = 'character', help = 'output PDF file', metavar = '<file.pdf>')
 parser <- add_option(parser, c('--png'), type = 'character', help = 'output PNG file', metavar = '<file.png>')
+parser <- add_option(parser, c('--svg'), type = 'character', help = 'output SVG file', metavar = '<file.svg>')
 parser <- add_option(parser, c('--width'), type = 'double', help = 'inches width of the output file [7.0]', metavar = '<float>')
 parser <- add_option(parser, c('--height'), type = 'double', help = 'inches height of the output file [3.5/7.0]', metavar = '<float>')
 parser <- add_option(parser, c('--fontsize'), type = 'integer', help = 'font size [12]', metavar = '<integer>')
 
 parser <- add_option(parser, c('--bcftools'), type = 'character')
 parser <- add_option(parser, c('--plot-data'), type = 'character')
+parser <- add_option(parser, c('--plot-data-csv'), type = 'character')
+parser <- add_option(parser, c('--plot-type'), type = 'character')
+parser <- add_option(parser, c('--qq-points'), type = 'character')
+parser <- add_option(parser, c('--qq-height'), type = 'double')
+parser <- add_option(parser, c('--qq-render-max-points'), type = 'integer')
+parser <- add_option(parser, c('--qq-point-color'), type = 'character')
+parser <- add_option(parser, c('--qq-reference-color'), type = 'character')
+parser <- add_option(parser, c('--qq-point-size'), type = 'double')
+parser <- add_option(parser, c('--qq-reference-line-width'), type = 'double')
+parser <- add_option(parser, c('--qq-pdf'), type = 'character')
+parser <- add_option(parser, c('--qq-png'), type = 'character')
+parser <- add_option(parser, c('--qq-svg'), type = 'character')
 parser <- add_option(parser, c('--threads'), type = 'integer')
 parser <- add_option(parser, c('--significance'), type = 'double')
 parser <- add_option(parser, c('--suggestive'), type = 'double')
@@ -70,6 +83,15 @@ parser <- add_option(parser, c('--coding-terms'), type = 'character')
 parser <- add_option(parser, c('--chromosome-label-policy'), type = 'character')
 parser <- add_option(parser, c('--chromosome-prefix'), type = 'character')
 parser <- add_option(parser, c('--axis-label-rows'), type = 'integer')
+parser <- add_option(parser, c('--axis-label-angle'), type = 'double')
+parser <- add_option(parser, c('--axis-label-fontsize'), type = 'double')
+parser <- add_option(parser, c('--y-axis-tick-fontsize'), type = 'double')
+parser <- add_option(parser, c('--y-axis-title-fontsize'), type = 'double')
+parser <- add_option(parser, c('--axis-tick-length-pt'), type = 'double')
+parser <- add_option(parser, c('--extreme-lp-threshold'), type = 'double')
+parser <- add_option(parser, c('--extreme-lp-break'), type = 'double')
+parser <- add_option(parser, c('--extreme-lp-gap-fraction'), type = 'double')
+parser <- add_option(parser, c('--extreme-upper-scale-ratio'), type = 'double')
 parser <- add_option(parser, c('--caption-fontsize'), type = 'double')
 parser <- add_option(parser, c('--caption-template'), type = 'character')
 parser <- add_option(parser, c('--input-records'), type = 'integer')
@@ -86,10 +108,10 @@ if (args$check_runtime) {
 write(runtime_version, stderr())
 
 # The Python boundary supplies schema-validated canonical values.
-required_options <- c('nauto', 'min_af', 'min_lp', 'loglog_pval', 'spacing', 'width', 'fontsize', 'bcftools', 'plot_data', 'threads', 'significance', 'suggestive', 'single_height', 'genome_height', 'dpi', 'lp_field', 'af_field', 'as_field', 'consequence_field', 'consequence_info_field', 'coding_terms')
+required_options <- c('nauto', 'min_af', 'min_lp', 'loglog_pval', 'spacing', 'width', 'fontsize', 'bcftools', 'plot_type', 'threads', 'significance', 'suggestive', 'single_height', 'genome_height', 'dpi', 'lp_field', 'af_field', 'as_field', 'consequence_field', 'consequence_info_field', 'coding_terms')
 missing_options <- required_options[vapply(required_options, function(x) is.null(args[[x]]), logical(1))]
 if (is.null(args$chromosome_label_policy) || is.null(args$chromosome_prefix)) stop('Missing resolved chromosome label policy or prefix')
-if (any(vapply(c('axis_label_rows', 'caption_fontsize', 'caption_template', 'input_records'), function(x) is.null(args[[x]]), logical(1)))) stop('Missing resolved axis or caption settings')
+if (any(vapply(c('axis_label_rows', 'axis_label_angle', 'axis_label_fontsize', 'y_axis_tick_fontsize', 'y_axis_title_fontsize', 'axis_tick_length_pt', 'extreme_lp_gap_fraction', 'extreme_upper_scale_ratio', 'caption_fontsize', 'caption_template', 'input_records'), function(x) is.null(args[[x]]), logical(1)))) stop('Missing resolved axis or caption settings')
 if (length(missing_options)) stop(paste('Missing resolved adapter options:', paste(missing_options, collapse = ', ')))
 if (args$loglog_pval <= 1) stop('loglog-pval must exceed one for a monotone log-log scale')
 setDTthreads(args$threads)
@@ -103,9 +125,92 @@ if (is.null(args$vcf) && !is.null(args$pheno))  {print_help(parser); stop('--phe
 if (is.null(args$vcf) && args$as) {print_help(parser); stop('--as requires --vcf')}
 if (args$as && args$min_af > 0) {print_help(parser); stop('--as cannot be used with --min-af')}
 if (is.null(args$vcf) && is.null(args$as_vcf) && args$csq)  {print_help(parser); stop('--csq requires --vcf')}
-if (is.null(args$pdf) && is.null(args$png)) {print_help(parser); stop('either --pdf or --png is required')}
-if (!is.null(args$pdf) && !is.null(args$png)) {print_help(parser); stop('cannot use --pdf and --png at the same time')}
-if (!is.null(args$png) && !capabilities('png')) {print_help(parser); stop('unable to start device PNG: no png support in this version of R\nyou need to reinstall R with support for PNG to use the --png option')}
+if (!args$plot_type %in% c('manhattan', 'qq', 'both')) stop('Invalid resolved plot type')
+formats <- c('pdf', 'png', 'svg')
+manhattan_paths <- setNames(lapply(formats, function(format) args[[format]]), formats)
+qq_paths <- setNames(lapply(formats, function(format) args[[paste0('qq_', format)]]), formats)
+
+render_plot <- function(plot, paths, height) {
+  if (all(vapply(paths, is.null, logical(1)))) stop('An image destination is required')
+  if (!is.null(paths$png) && !capabilities('png')) stop('PNG export requires R with PNG support')
+  if (!is.null(paths$svg) && !capabilities('cairo')) stop('SVG export requires R with Cairo support')
+  devices <- list(
+    pdf = function(path) pdf(path, width = args$width, height = height),
+    png = function(path) png(path, width = args$width, height = height, units = 'in', res = args$dpi),
+    svg = function(path) svg(path, width = args$width, height = height)
+  )
+  for (format in names(devices)) {
+    if (!is.null(paths[[format]])) {
+      devices[[format]](paths[[format]])
+      tryCatch(print(plot), finally = invisible(dev.off()))
+    }
+  }
+}
+
+read_plot_query <- function(cmd, names, header = FALSE) {
+  write(paste('Command:', cmd), stderr())
+  query_file <- tempfile()
+  on.exit(unlink(query_file))
+  query_status <- system(paste(cmd, '>', shQuote(query_file)))
+  if (query_status != 0) stop(paste('Association query failed with exit status', query_status))
+  if (file.size(query_file) == 0) stop('Nothing to be plotted after the configured filters')
+  setNames(fread(file = query_file, sep = '\t', header = header, na.strings = '.',
+                 colClasses = list(character = 1L), data.table = FALSE), names)
+}
+
+render_qq <- function() {
+  if (is.null(args$vcf) || is.null(args$qq_points) ||
+      is.null(args$qq_render_max_points) || is.null(args$qq_height)) {
+    stop('Missing resolved QQ input, plotting, or output settings')
+  }
+  # The Manhattan query can use bcftools display filters. QQ needs the full LP field.
+  fmt <- paste0('%ALT[\\t%', args$lp_field, '{0}]\\n')
+  cmd <- paste(shQuote(args$bcftools), 'query --format', shQuote(fmt), shQuote(args$vcf))
+  data <- read_plot_query(cmd, c('alt', 'lp'))
+  if (any(is.na(data$alt) | grepl(',', data$alt, fixed = TRUE))) stop('QQ plot requires biallelic associations')
+  stored_lp <- data$lp
+  values <- suppressWarnings(as.numeric(stored_lp))
+  if (any(is.nan(values) | (!is.na(stored_lp) & (!is.finite(values) | values < 0)))) {
+    stop('QQ association LP values must be finite and nonnegative')
+  }
+  missing <- sum(is.na(values))
+  observed <- sort(values[!is.na(values)], decreasing = TRUE)
+  n <- length(observed)
+  if (n == 0L) stop('No valid association LP values remain for the QQ plot')
+  rm(data, stored_lp, values)
+  ranks <- seq_len(n)
+  points <- data.table(rank = ranks, expected_lp = -log10(ranks / (n + 1)), observed_lp = observed)
+  fwrite(points, args$qq_points)
+  # Thin only the figure, using log-spaced ranks to resolve the extreme tail.
+  # Preserve the highest ranks and the full audit regardless of display budget.
+  display <- points
+  if (n > args$qq_render_max_points) {
+    index <- unique(round(exp(seq(0, log(n), length.out = args$qq_render_max_points))))
+    display <- points[index]
+  }
+  write(sprintf('QQ: input records: %d; missing LP: %d; ranked: %d; rendered: %d',
+                n + missing, missing, n, nrow(display)), stderr())
+  plot <- ggplot(display, aes(x = expected_lp, y = observed_lp)) +
+    annotate('segment', x = 0, y = 0, xend = points$expected_lp[1], yend = points$expected_lp[1],
+                 colour = args$qq_reference_color, linetype = 'dashed',
+                 linewidth = args$qq_reference_line_width) +
+    geom_point(colour = args$qq_point_color, size = args$qq_point_size) +
+    labs(x = 'Expected -log10(p-value)', y = 'Observed -log10(p-value)') +
+    theme_classic(base_size = args$fontsize) +
+    theme(
+      axis.title = element_text(size = args$y_axis_title_fontsize),
+      axis.text.x = element_text(size = args$axis_label_fontsize),
+      axis.text.y = element_text(size = args$y_axis_tick_fontsize),
+      axis.line = element_line(linewidth = args$qq_reference_line_width),
+      axis.ticks = element_line(linewidth = args$qq_reference_line_width),
+      axis.ticks.length = grid::unit(args$axis_tick_length_pt, 'pt')
+    )
+  render_plot(plot, qq_paths, if (is.null(args$height)) args$qq_height else args$height)
+}
+
+if (args$plot_type != 'manhattan') render_qq()
+if (args$plot_type == 'qq') quit(status = 0)
+if (is.null(args$plot_data) || is.null(args$plot_data_csv)) stop('Missing Manhattan point audit destinations')
 
 if (args$genome == 'GRCh37') {
   # Assembly invariants: https://hgdownload.soe.ucsc.edu/goldenPath/hg19/bigZips/hg19.chrom.sizes
@@ -161,17 +266,7 @@ if ( !is.null(args$vcf) ) {
   names <- c('chrom', 'pos', 'lp')
 }
 
-write(paste('Command:', cmd), stderr())
-query_file <- tempfile()
-query_status <- system(paste(cmd, '>', shQuote(query_file)))
-if (query_status != 0) {
-  unlink(query_file)
-  stop(paste('Association query failed with exit status', query_status))
-}
-df <- tryCatch(
-  setNames(fread(file = query_file, sep = '\t', header = is.null(args$vcf), na.strings = '.', colClasses = list(character = c(1)), data.table = FALSE), names),
-  finally = unlink(query_file)
-)
+df <- read_plot_query(cmd, names, header = is.null(args$vcf))
 
 input_rows <- nrow(df)
 if (!is.null(args$vcf) && any(grepl(',', df$alt, fixed = TRUE))) stop('Manhattan plots require biallelic associations; split multiallelic records before plotting')
@@ -236,19 +331,69 @@ if (!is.null(args$max_height)) {
   max_height <- max(df$lp, -log10(args$significance), -log10(args$suggestive))
 }
 
-# see http://github.com/FINNGEN/saige-pipelines/blob/master/scripts/qqplot.R
-transform_lp <- function(x) {
-  selected <- x > args$loglog_pval
-  x[selected] <- args$loglog_pval * log10(x[selected]) / log10(args$loglog_pval)
-  x
+# Locate an empty LP interval before rescaling. Reference lines are protected
+# alongside the plotted associations, and an explicit breakpoint stays fixed.
+observed_max_lp <- max(df$raw_lp)
+display_break <- args$extreme_lp_break
+upper_start <- display_break
+if (is.null(display_break) && !is.null(args$extreme_lp_threshold) &&
+    observed_max_lp >= args$extreme_lp_threshold) {
+  values <- sort(unique(c(df$raw_lp, -log10(args$significance), -log10(args$suggestive))))
+  left <- head(values, -1)
+  right <- tail(values, -1)
+  widths <- right - left
+  candidates <- which(left >= args$min_lp & right >= args$extreme_lp_threshold &
+                      right <= observed_max_lp &
+                      widths >= args$extreme_lp_gap_fraction * (observed_max_lp - min(df$raw_lp)))
+  if (length(candidates)) {
+    chosen <- candidates[which.max(widths[candidates])]
+    # Round inwards, leaving padding between the split and any points.
+    step <- 10^floor(log10(widths[chosen] / 10))
+    display_break <- (floor(left[chosen] / step) + 1) * step
+    upper_start <- (ceiling(right[chosen] / step) - 1) * step
+  }
+}
+compress_extreme <- !is.null(display_break) && !is.null(args$extreme_lp_threshold) &&
+                    observed_max_lp >= args$extreme_lp_threshold
+y_label <- '-log10(p-value)'
+if (compress_extreme) {
+  omitted_range <- upper_start > display_break
+  upper_plot_start <- if (omitted_range) display_break + display_break * args$extreme_upper_scale_ratio / 10 else display_break
+  upper_slope <- min(1, (display_break * args$extreme_upper_scale_ratio) /
+                       (observed_max_lp - upper_start))
+  transform_lp <- function(x) {
+    upper <- if (omitted_range) x >= upper_start else x > upper_start
+    x[upper] <- upper_plot_start + (x[upper] - upper_start) * upper_slope
+    x
+  }
+  lower_ticks <- pretty(c(0, display_break))
+  upper_ticks <- pretty(c(upper_start, observed_max_lp))
+  tick_lab <- sort(unique(c(lower_ticks[lower_ticks < display_break], display_break, upper_start,
+                            upper_ticks[upper_ticks > upper_start & upper_ticks <= observed_max_lp])))
+  tick_pos <- transform_lp(tick_lab)
+  if (omitted_range) {
+    write(sprintf('Extreme LP display: skipped empty LP interval (%g, %g); largest retained LP: %g',
+                  display_break, upper_start, observed_max_lp), stderr())
+  } else {
+    write(sprintf('Extreme LP display: compressed above %g; largest retained LP: %g; upper slope: %.8g',
+                  display_break, observed_max_lp, upper_slope), stderr())
+  }
+} else {
+  # Existing log-log display used for ordinary ranges.
+  transform_lp <- function(x) {
+    selected <- x > args$loglog_pval
+    x[selected] <- args$loglog_pval * log10(x[selected]) / log10(args$loglog_pval)
+    x
+  }
+  tick_pos <- unique(round(seq(1, transform_lp(max_height), length.out = 10)))
+  tick_lab <- round(ifelse(tick_pos < args$loglog_pval, tick_pos,
+                           args$loglog_pval^(tick_pos / args$loglog_pval)))
 }
 max_loglog <- transform_lp(max_height)
 df$lp <- transform_lp(df$lp)
 significance_y <- transform_lp(-log10(args$significance))
 suggestive_y <- transform_lp(-log10(args$suggestive))
 write(paste('Reference lines (raw P / plotted Y):', args$significance, significance_y, ';', args$suggestive, suggestive_y), stderr())
-tick_pos <- round(seq(1, max_loglog, length.out = 10))
-tick_lab <- sapply(tick_pos, function(x) { round(ifelse(x < args$loglog_pval, x, args$loglog_pval^(x/args$loglog_pval))) })
 
 if (length(unique(df$chrom)) == 1) {
   p <- ggplot(df, aes(x = pos/1e6, y = lp)) +
@@ -256,31 +401,80 @@ if (length(unique(df$chrom)) == 1) {
     geom_hline(yintercept = suggestive_y, color = 'gray30', lty = 'longdash',linewidth = 0.4) +
     geom_point(size = 1/8) +
     scale_x_continuous(paste('Chromosome', unique(df$chrom), '(Mbp position)'), expand = c(.01,.01)) +
-    scale_y_continuous('-log10(p-value)', breaks = tick_pos, labels = tick_lab, expand = c(.01,.01)) +
+    scale_y_continuous(y_label, breaks = tick_pos, labels = tick_lab, expand = c(.01,.01)) +
     theme_bw(base_size = args$fontsize)
   
 } else {
+  chromosome_span <- range(as.integer(df$chrom))
+  axis_chromosomes <- names(chrlen)[seq.int(chromosome_span[1], chromosome_span[2])]
+  axis_centres <- (offsets[axis_chromosomes] + chrlen[axis_chromosomes] / 2) / 1e6
+  axis_limits <- c(offsets[chromosome_span[1]],
+                   offsets[chromosome_span[2]] + chrlen[chromosome_span[2]]) / 1e6
+  write(sprintf('Chromosome axis: %s; label rows: %d',
+                paste(axis_chromosomes, collapse = ', '), args$axis_label_rows), stderr())
+  write(sprintf('Chromosome label angle: %g degrees; size: %g pt',
+                args$axis_label_angle, args$axis_label_fontsize), stderr())
   p <- ggplot(df, aes(x = chrompos/1e6, y = lp, color = as.numeric(chrom)%%2 == 1)) +
     geom_hline(yintercept = significance_y, color = 'red', lty = 'longdash',linewidth = 0.3) +
     geom_hline(yintercept = suggestive_y, color = 'gray30', lty = 'longdash',linewidth = 0.4) +
     geom_point(size = 1/8) +
-    scale_x_continuous(NULL, breaks = (cumsum(args$spacing * 1e6 + chrlen) - chrlen/2 - args$spacing * 1e6) / 1e6, labels = names(chrlen), guide = guide_axis(n.dodge = args$axis_label_rows), expand = c(.01,.01)) +
-    scale_y_continuous('-log10(p-value)', breaks = tick_pos, labels = tick_lab, expand = c(.01,.01)) +
+    scale_x_continuous(NULL, breaks = axis_centres, labels = axis_chromosomes,
+                       limits = axis_limits, expand = c(.01, .01),
+                       guide = guide_axis(angle = args$axis_label_angle,
+                                          n.dodge = args$axis_label_rows,
+                                          check.overlap = args$axis_label_rows == 1)) +
+    scale_y_continuous(y_label, breaks = tick_pos, labels = tick_lab, expand = c(.01,.01)) +
     scale_color_manual(guide = 'none', values = c('FALSE' = 'dodgerblue', 'TRUE' = 'gray')) +
     theme_bw(base_size = args$fontsize)
 }
 
+p <- p + theme(
+  axis.text.x = element_text(size = args$axis_label_fontsize),
+  axis.text.y = element_text(size = args$y_axis_tick_fontsize),
+  axis.title.y = element_text(size = args$y_axis_title_fontsize),
+  axis.ticks.length = grid::unit(args$axis_tick_length_pt, 'pt'),
+  panel.border = element_blank(),
+  axis.line.x = element_line(colour = 'black'),
+  axis.line.y = element_line(colour = 'black')
+)
+if (compress_extreme && display_break > args$min_lp) {
+  # Compact, spine-centred break marks follow Christophersen et al., Fig. 2.
+  anchor <- grid::unit(0.5, 'npc')
+  mark <- grid::unit(args$y_axis_tick_fontsize / 4, 'pt')
+  axis_x <- anchor + grid::unit(0.5, 'pt')
+  bottom <- grid::unit(0, 'npc')
+  top <- grid::unit(1, 'npc')
+  # With a data gap the ends follow its two limits. A fixed break uses physical padding.
+  gap <- if (omitted_range) grid::unit(0, 'pt') else 1.4 * mark
+  lower_axis <- grid::segmentsGrob(x0 = axis_x, x1 = axis_x, y0 = bottom, y1 = top - gap)
+  upper_axis <- grid::segmentsGrob(x0 = axis_x, x1 = axis_x, y0 = bottom + gap, y1 = top)
+  slash_at <- function(y) {
+    grid::grobTree(grid::segmentsGrob(
+      x0 = axis_x, x1 = axis_x + 2 * mark, y0 = y, y1 = y + mark,
+      gp = grid::gpar(col = 'black'), vp = grid::viewport(clip = 'off')
+    ))
+  }
+  p <- p + theme(axis.line.y = element_blank()) +
+    annotation_custom(lower_axis, xmin = -Inf, xmax = -Inf, ymin = -Inf, ymax = display_break) +
+    annotation_custom(upper_axis, xmin = -Inf, xmax = -Inf, ymin = upper_plot_start, ymax = Inf) +
+    annotation_custom(slash_at(anchor - gap), xmin = -Inf, xmax = -Inf,
+                      ymin = display_break, ymax = display_break) +
+    annotation_custom(slash_at(anchor + gap), xmin = -Inf, xmax = -Inf,
+                      ymin = upper_plot_start, ymax = upper_plot_start)
+  if (omitted_range) {
+    write(sprintf('Y-axis spine gap from LP %g to %g', display_break, upper_start), stderr())
+  } else {
+    write(sprintf('Y-axis spine gap centred at LP %g', display_break), stderr())
+  }
+}
 caption <- args$caption_template
-caption_values <- list(plotted_records = nrow(df), input_records = args$input_records, minimum_lp = args$min_lp, minimum_af = args$min_af, loglog_threshold = args$loglog_pval, empty_chromosomes = paste(setdiff(names(chrlen), unique(as.character(df$chrom))), collapse = ', '))
-for (key in names(caption_values)) caption <- gsub(paste0('{', key, '}'), as.character(caption_values[[key]]), caption, fixed = TRUE)
-write(paste('Plot caption:', caption), stderr())
-p <- p + labs(caption = caption) +
-  theme(
-    panel.border = element_blank(),
-    axis.line.x = element_line(colour="black"),
-    axis.line.y = element_line(colour="black"),
-    plot.caption = element_text(size = args$caption_fontsize, hjust = 0)
-  )
+if (nzchar(caption)) {
+  caption_values <- list(plotted_records = nrow(df), input_records = args$input_records, minimum_lp = args$min_lp, minimum_af = args$min_af, loglog_threshold = args$loglog_pval, lp_scale = y_label, empty_chromosomes = paste(setdiff(names(chrlen), unique(as.character(df$chrom))), collapse = ', '))
+  for (key in names(caption_values)) caption <- gsub(paste0('{', key, '}'), as.character(caption_values[[key]]), caption, fixed = TRUE)
+  write(paste('Plot caption:', caption), stderr())
+  p <- p + labs(caption = caption) +
+    theme(plot.caption = element_text(size = args$caption_fontsize, hjust = 0))
+}
 
 # this errors out when df is empty
 if (args$csq) {
@@ -308,12 +502,7 @@ if (!is.null(args$max_height) && xlim) {
   p <- p + coord_cartesian(ylim = c(transform_lp(args$min_lp), max_loglog))
 }
 
-if (!is.null(args$pdf)) {
-  pdf(args$pdf, width = args$width, height = args$height)
-} else {
-  png(args$png, width = args$width, height = args$height, units = 'in', res = args$dpi)
-}
-print(p)
-invisible(dev.off())
-# Preserve the exact plotted values and untransformed LP for audit.
+render_plot(p, manhattan_paths, args$height)
+# Preserve the exact plotted values and untransformed LP in both table formats.
 fwrite(df, args$plot_data, sep = '\t', na = 'NA')
+fwrite(df, args$plot_data_csv, sep = ',', na = 'NA')

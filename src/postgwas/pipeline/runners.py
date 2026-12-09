@@ -1515,13 +1515,9 @@ def run_heritability_runner(args, ctx):
 def run_visualization_runner(args, ctx):
     from postgwas.modules.visualization.service import run_visualization
 
-    root = setup_subdir(args, "visualization")
-    try:
-        outputs = run_visualization(args)
-        ctx["visualization"] = outputs
-        return outputs
-    finally:
-        args.output_directory = root
+    outputs = run_visualization(args)
+    ctx["visualization"] = outputs
+    return outputs
 
 
 def run_qc_summary_runner(args, ctx):

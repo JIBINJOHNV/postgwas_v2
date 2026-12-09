@@ -667,3 +667,23 @@ def test_filtering_mhc_help_shows_inputs_without_build_defaults(validator, monke
         assert text in " ".join(help_text.split())
     assert "GRCh37=" not in help_text
     assert "GRCh38=" not in help_text
+
+
+@pytest.mark.parametrize("width", ["80", "120"])
+def test_visualization_help_shows_case_insensitive_plot_options(validator, monkeypatch, width):
+    import sys
+
+    monkeypatch.setenv("COLUMNS", width)
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", "pipeline", "--modules", "visualization", "--help"],
+    )
+    options = help_text.split("Plot selection:", 1)[1].split("Plot input:", 1)[0]
+    lines = options.strip("\n").splitlines()
+    description_column = lines[0].index("Choose")
+    assert all(line.index(line.lstrip()) == description_column for line in lines[1:] if line.strip())
+    assert "(Default: both)" in " ".join(options.split())
+    assert "Available options: both, qq, manhattan." in " ".join(options.split())
+    examples = help_text.split("Workflow examples", 1)[1]
+    assert "Create separate Manhattan and QQ plots" in examples
+    assert "--plot-type qq" in examples and "--plot-type manhattan" in examples
+    assert "Export a complete configuration" in examples

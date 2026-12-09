@@ -1,10 +1,15 @@
 enabled: false
+plot_type: both
 significance_threshold: 5.0e-8
 suggestive_threshold: 1.0e-5
 autosome_count: 22
 minimum_af: 0.0
 minimum_neglog10_p: 2
 loglog_pvalue: 10
+extreme_lp_threshold: 100
+extreme_lp_break: null
+extreme_lp_gap_fraction: 0.15
+extreme_upper_scale_ratio: 0.5
 maximum_height: null
 chromosome_spacing: 20
 width: 7.0
@@ -13,9 +18,19 @@ font_size: 12
 allelic_shift: false
 flag_coding: false
 file_format: pdf
+additional_plot_formats: [png, svg]
 output_file: '{dataset_id}_visualization.{file_format}'
+qq_output_file: '{dataset_id}_qq.{file_format}'
+qq_points_file: '{dataset_id}_qq_points.csv'
+qq_height: 5.0
+qq_render_max_points: 50000
+qq_point_color: '#23649D'
+qq_reference_color: '#B5443D'
+qq_point_size: 0.34
+qq_reference_line_width: 0.35
 log_file: '{dataset_id}_visualization.log'
 plot_data_file: '{dataset_id}_visualization_points.tsv'
+plot_data_csv_file: '{dataset_id}_visualization_points.csv'
 single_chromosome_height: 7.0
 genomewide_height: 3.5
 png_dpi: 150
@@ -27,9 +42,11 @@ consequence_info_field: CSQ
 coding_terms: [missense, inframe, protein_altering, transcript_amplification, exon_loss, disruptive, start_lost, stop_lost, stop_gained, frameshift, splice_acceptor, splice_donor, transcript_ablation]
 chromosome_label_policy: strip_prefix
 chromosome_prefix: chr
-axis_label_rows: 2
+axis_label_rows: 1
+axis_label_angle: -90
+axis_label_font_size: 6.0
+y_axis_tick_font_size: 7.0
+y_axis_title_font_size: 9.0
+axis_tick_length_pt: 2.0
 caption_font_size: 8.0
-caption_template: |-
-  Plotted {plotted_records} of {input_records} records; minimum LP: {minimum_lp}; minimum AF filter: {minimum_af}.
-  Above LP={loglog_threshold}, Y-axis spacing is log-log; the association values are unchanged.
-  Chromosomes with no plotted records: {empty_chromosomes}.
+caption_template: ''

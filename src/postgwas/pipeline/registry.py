@@ -48,6 +48,8 @@ class ModuleSpec:
     owns_direct_progress: bool = False
     compact_file_validation: bool = False
     pipeline_output_name: str | None = None
+    pipeline_outputs_at_root: bool = False
+    pipeline_output_path_options: tuple[str, ...] = ()
     direct_checkpoint: Literal[
         "orchestrated", "native", "not_applicable"
     ] = "orchestrated"
@@ -597,12 +599,16 @@ MODULES = (
     ),
     ModuleSpec(
         "visualization",
-        "Visualize GWAS association results with a Manhattan plot.",
+        "Visualize GWAS association results with Manhattan and QQ plots.",
         parser_factories=COMMON + ("postgwas.cli.common:get_assoc_plot_parser",),
         required_options=PIPELINE_REQUIRED_OPTIONS,
-        pipeline_example_factory="postgwas.modules.visualization.cli:get_visualization_pipeline_examples",
+        pipeline_example_factory=(
+            "postgwas.modules.visualization.cli:get_visualization_pipeline_examples"
+        ),
         preflight="postgwas.pipeline.preflight:preflight_visualization",
         runner="postgwas.pipeline.runners:run_visualization_runner",
+        pipeline_outputs_at_root=True,
+        pipeline_output_path_options=("pdf", "png"),
     ),
     ModuleSpec(
         "qc_summary",

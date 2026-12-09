@@ -511,6 +511,7 @@ class ExecutionCheckpoint:
         manifest_path: str | Path,
         output_root: str | Path,
         artifact_root: str | Path,
+        declared_artifact_root: str | Path | None = None,
         identity: Mapping[str, Any],
         configuration: Any,
         inputs: Mapping[str, str | Path],
@@ -525,6 +526,12 @@ class ExecutionCheckpoint:
         self.manifest_path = Path(manifest_path).expanduser().resolve()
         self.output_root = Path(output_root).expanduser().resolve()
         self.artifact_root = Path(artifact_root).expanduser().resolve()
+        # Explicit stage results can live alongside other pipeline artifacts.
+        # Keep discovery of implicit outputs isolated to the stage directory.
+        self.declared_artifact_root = (
+            Path(declared_artifact_root).expanduser().resolve()
+            if declared_artifact_root is not None else self.artifact_root
+        )
         self.identity = dict(identity)
         self.configuration_sha256 = configuration_digest(configuration)
         self.input_paths = {
@@ -960,7 +967,7 @@ class ExecutionCheckpoint:
             if path not in self._before
             or (include_modified and self._before.get(path) != signature)
         }
-        owned.update(_declared_files(declared_values, self.artifact_root))
+        owned.update(_declared_files(declared_values, self.declared_artifact_root))
         owned.discard(self.manifest_path)
         owned.discard(self.logger_path)
         owned.difference_update(excluded_outputs)

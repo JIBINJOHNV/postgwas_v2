@@ -7,9 +7,19 @@ def get_visualization_pipeline_examples():
     output_options = ("--dataset-id STUDY", "--output-directory results")
     return (
         (
-            "Create a PNG Manhattan plot:",
+            "Create separate Manhattan and QQ plots:",
             command,
-            (*selection, "--vcf study.vcf.gz", "--png STUDY_visualization.png", *output_options),
+            (*selection, "--vcf study.vcf.gz", *output_options),
+        ),
+        (
+            "Create a QQ plot only:",
+            command,
+            (*selection, "--plot-type qq", "--vcf study.vcf.gz", *output_options),
+        ),
+        (
+            "Create a Manhattan plot only:",
+            command,
+            (*selection, "--plot-type manhattan", "--vcf study.vcf.gz", *output_options),
         ),
         (
             "Highlight consequence annotations:",
@@ -19,7 +29,7 @@ def get_visualization_pipeline_examples():
         (
             "Plot two-count INFO/AS allelic-shift associations:",
             command,
-            (*selection, "--vcf study_allelic_counts.vcf.gz", "--pdf STUDY_as.pdf",
+            (*selection, "--plot-type manhattan", "--vcf study_allelic_counts.vcf.gz", "--pdf STUDY_as.pdf",
              "--allelic-shift", *output_options),
         ),
     )

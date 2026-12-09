@@ -69,6 +69,8 @@ def _pipeline_checkpoint(
     number: int,
     module_name: str,
     output_name: str,
+    outputs_at_root: bool = False,
+    output_path_options: tuple[str, ...] = (),
     output_root: Path,
     checkpoint_root: Path,
     checkpoint_logger: CheckpointAuditLogger,
@@ -103,8 +105,13 @@ def _pipeline_checkpoint(
     # A categorical CLI value can equal an output directory or one of its
     # parents. Prune the output subtree during implicit directory expansion while
     # retaining explicitly referenced upstream files below it.
+    # Explicit output paths must not become tracked inputs on the next run.
+    input_arguments = {
+        key: value for key, value in arguments_before.items()
+        if key not in output_path_options
+    }
     tracked_inputs = discover_input_files(
-        arguments_before,
+        input_arguments,
         context_before,
         module_configuration,
         configuration.resources,
@@ -119,6 +126,7 @@ def _pipeline_checkpoint(
             manifest_path=manifest,
             output_root=output_root,
             artifact_root=stage_root,
+            declared_artifact_root=output_root if outputs_at_root else None,
             identity={
                 "scope": "pipeline",
                 "stage": "%s_%s" % (stage_number, module_name),
@@ -224,6 +232,8 @@ def execute_pipeline(
                     number=number,
                     module_name=module_name,
                     output_name=output_name,
+                    outputs_at_root=spec.pipeline_outputs_at_root,
+                    output_path_options=spec.pipeline_output_path_options,
                     output_root=output_root,
                     checkpoint_root=checkpoint_root,
                     checkpoint_logger=checkpoint_logger,
@@ -278,7 +288,7 @@ def execute_pipeline(
                 state = _stage_state(args, context)
                 checkpoint.write(
                     status="COMPLETED",
-                    declared_values=(result, state["context"]),
+                    declared_values=result if spec.pipeline_outputs_at_root else (result, state["context"]),
                     state=state,
                     metrics={"result_type": type(result).__name__},
                 )
@@ -317,7 +327,7 @@ def execute_pipeline(
                     try:
                         checkpoint.write(
                             status="PARTIAL",
-                            declared_values=context.snapshot(),
+                            declared_values=None if spec.pipeline_outputs_at_root else context.snapshot(),
                             state=_stage_state(args, context),
                             metrics={
                                 "error_type": type(exc).__name__,
