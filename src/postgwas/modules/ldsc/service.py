@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from decimal import Decimal
+from os.path import relpath
 from pathlib import Path
 import tempfile
 from typing import Any
@@ -38,6 +39,10 @@ from postgwas.modules.ldsc.ldsc_runner import (
     run_ldsc,
     validate_ldsc_reference_resources,
 )
+from postgwas.modules.ldsc.reporting import write_heritability_reports
+
+
+_REPORT_OUTPUTS = ("html_report", "csv_summary")
 
 
 MODULE_CLI_OVERRIDES = {
@@ -368,7 +373,7 @@ def _publish_staged_result(
     staged_paths = list(dict.fromkeys([
         Path(result["munged_sumstats"]),
         Path(result["munge_log"]),
-        *(Path(result[key]) for key in ("chisq_filtered_sumstats",) if key in result),
+        *(Path(result[key]) for key in ("chisq_filtered_sumstats", *_REPORT_OUTPUTS) if key in result),
         *(Path(value) for value in result["observed_outputs"]),
         *(Path(value) for value in result["liability_outputs"]),
     ]))
@@ -392,7 +397,10 @@ def _publish_staged_result(
         staged.replace(final)
         replacements[str(staged)] = str(final)
 
-    for key in ("munged_sumstats", "munge_log", "h2_observed", "h2_liability", "chisq_filtered_sumstats"):
+    for key in (
+        "munged_sumstats", "munge_log", "h2_observed", "h2_liability",
+        "chisq_filtered_sumstats", *_REPORT_OUTPUTS,
+    ):
         if result.get(key) is not None:
             result[key] = replacements[result[key]]
     for key in ("observed_outputs", "liability_outputs"):
@@ -654,6 +662,10 @@ def _render_summary(
             "success", "Liability LDSC results", result["h2_liability"],
             indent=6, label_width=label_width,
         ))
+    for label, key in (("HTML report", "html_report"), ("CSV summary", "csv_summary")):
+        lines.append(screen_field(
+            "success", label, result[key], indent=6, label_width=label_width,
+        ))
     lines.extend([
         screen_field(
             "info", "Full PostGWAS log", log_path,
@@ -853,7 +865,50 @@ def run_ldsc_direct(
                     configuration=module,
                     logger=logger,
                     reference_validation=reference_validation,
+                    audit_regression=pipeline_resources is not None,
                 )
+                formatter = _formatter_ldsc_result(ctx, required=False) or {}
+                files = {
+                    "GWAS-VCF": getattr(args, "vcf", None),
+                    "Formatter LDSC table": ldsc_input,
+                    "Formatter HTML report": formatter.get("html_report"),
+                    "Merge-alleles list": merge_alleles,
+                    "Reference LD directory": reference,
+                    "Regression weights directory": weights,
+                    "Resolved configuration": resolved_path,
+                    "Canonical LDSC service log": log_path,
+                }
+                for label, key in (
+                    ("Munged summary statistics", "munged_sumstats"),
+                    ("Munging log", "munge_log"),
+                    ("Automatic-filter regression input", "chisq_filtered_sumstats"),
+                    ("Observed-scale log", "h2_observed"),
+                    ("Liability-scale log", "h2_liability"),
+                ):
+                    path = result.get(key)
+                    files[label] = final_prefix.parent / Path(path).name if path else None
+                layout = module.output_layout
+                for scale in ("observed", "liability"):
+                    optional = result[f"{scale}_outputs"][1:]
+                    for label, suffix in (
+                        ("covariance", layout.covariance_suffix),
+                        ("jackknife delete values", layout.delete_values_suffix),
+                        ("partitioned jackknife delete values", layout.partitioned_delete_values_suffix),
+                    ):
+                        log = result[f"h2_{scale}"]
+                        expected = log.removesuffix(layout.upstream_log_suffix) + suffix if log else None
+                        files[f"{scale.title()} {label}"] = (
+                            final_prefix.parent / Path(expected).name if expected in optional else None
+                        )
+                result.update(write_heritability_reports(
+                    result, staged_prefix, module, dataset=dataset,
+                    prevalence_source=prevalence_source,
+                    prevalence_comparison=prevalence_comparison, formatter=formatter,
+                    files={
+                        label: relpath(path, final_prefix.parent) if path else None
+                        for label, path in files.items()
+                    },
+                ))
                 if configuration.run.overwrite:
                     for path in owned_final_paths:
                         path.unlink(missing_ok=True)
@@ -868,7 +923,7 @@ def run_ldsc_direct(
             })
             for name in (
                 "munged_sumstats", "munge_log", "h2_observed", "h2_liability",
-                "chisq_filtered_sumstats",
+                "chisq_filtered_sumstats", *_REPORT_OUTPUTS,
             ):
                 if result.get(name) is not None:
                     logger.record("OUTPUT", name, path=result[name])

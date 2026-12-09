@@ -226,11 +226,26 @@ The `heritability` stage writes results beneath the pipeline output directory.
 
 | File | What to review |
 | --- | --- |
+| `<dataset>_heritability_report.html` | Dataset report with SNP counts from formatting to regression, reference-list overlap, cutoff, estimates, prevalence, diagnostics, and linked evidence. |
+| `<dataset>_heritability_summary.csv` | One row for the dataset with the same fields. Blank cells indicate unavailable or inapplicable values. |
 | `<dataset>.sumstats.gz` | Original munged summary statistics. |
 | `<dataset>.chisq_filtered.sumstats.gz` | Regression input written by `--chisq-max auto`. |
 | `<dataset>_h2.log` | Observed-scale h² and standard error, intercept, attenuation ratio, and SNP counts. |
 | `<dataset>_liability_h2.log` | Liability-scale h² and standard error when prevalence was supplied. The intercept and attenuation ratio describe the same fitted regression. |
 | `logs/<dataset>_ldsc_service.log` and `run_metadata/resolved_config.yaml` | Commands, validation, warnings, and effective settings. |
+
+The HTML opens with observed and, when available, liability-scale h²,
+standard errors, p-values, and the LDSC intercept. The QC table shows
+approximate 95% confidence intervals, h² Z-scores, diagnostics, and warnings.
+The p-value tests whether SNP heritability is zero. It uses a two-sided
+normal approximation with Z = h² / SE, calculated from the unrounded
+observed-scale LDSC estimate and standard error when available. Liability conversion
+rescales both by the same factor and shares the test. The CSV includes both
+scale-specific p-value fields.
+The completeness count checks the arrays passed to the observed-scale fit
+after LD matching and χ² filtering. A complete row has finite χ², reference
+LD scores, and regression weight, and a finite positive sample size. The
+CSV includes the same audit counts, sample-size range, and warning values.
 
 If enabled, `.cov`, `.delete`, and `.part_delete` files contain regression-scale
 quantities. Liability conversion applies to the reported h² and its standard error.

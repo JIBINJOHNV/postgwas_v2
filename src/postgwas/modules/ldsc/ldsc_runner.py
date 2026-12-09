@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 import math
 import os
 from dataclasses import dataclass
@@ -14,6 +15,9 @@ from postgwas.core.paths import require_nonempty_file
 from postgwas.core.processes import run_checked_command
 from postgwas.core.reference_resources import require_file_inventory
 from postgwas.core.validation_reporting import register_file_availability_bundle
+
+
+from postgwas.modules.ldsc.regression_audit import AUDIT_PREFIX, audited_command
 
 
 class LDSCError(RuntimeError):
@@ -523,6 +527,7 @@ def _run_h2_analysis(
     outputs: list[Path],
     *,
     logger=None,
+    regression_audit: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """Run one h² command and validate its durable scientific report.
 
@@ -533,6 +538,11 @@ def _run_h2_analysis(
     scientific parser before accepting the run.
     """
     log_path = outputs[0]
+    if regression_audit is not None:
+        try:
+            command = audited_command(command)
+        except (OSError, ValueError) as exc:
+            raise LDSCError(f"Cannot enable LDSC regression input audit: {exc}") from exc
     stdout = run_checked_command(
         command,
         purpose,
@@ -540,6 +550,17 @@ def _run_h2_analysis(
         error_type=LDSCError,
         expected_outputs=outputs[1:],
     )
+    if regression_audit is not None:
+        records = [line.removeprefix(AUDIT_PREFIX) for line in stdout.splitlines()
+                   if line.startswith(AUDIT_PREFIX)]
+        if len(records) != 1:
+            raise LDSCError("Expected one regression input audit from LDSC")
+        regression_audit.update(json.loads(records[0]))
+        if logger is not None:
+            logger.record(
+                "WARNING" if regression_audit["invalid_regression_snps"] else "PASS",
+                "ldsc_regression_input_audit", **regression_audit,
+            )
     if log_path.is_file() and log_path.stat().st_size > 0:
         return extract_ldsc_metrics(log_path)
     if not stdout:
@@ -580,6 +601,8 @@ def ldsc_owned_output_paths(
     prefix = Path(output_prefix)
     layout = configuration.output_layout
     paths = [
+        Path(str(prefix) + layout.html_report_suffix),
+        Path(str(prefix) + layout.csv_summary_suffix),
         Path(str(prefix) + layout.munged_sumstats_suffix),
         Path(str(prefix) + layout.chisq_filtered_sumstats_suffix),
         Path(str(prefix) + layout.upstream_log_suffix),
@@ -607,6 +630,7 @@ def run_ldsc(
     configuration,
     logger=None,
     reference_validation: LDSCReferenceValidation | None = None,
+    audit_regression: bool = False,
 ) -> dict[str, Any]:
     """Munge formatter output and run validated observed/liability h² analyses."""
     sumstats = require_nonempty_file(
@@ -683,6 +707,7 @@ def run_ldsc(
 
     observed_prefix = Path(str(prefix) + layout.observed_prefix_suffix)
     observed_outputs = _analysis_outputs(observed_prefix, configuration)
+    regression_audit = {} if audit_regression else None
     observed_metrics = _run_h2_analysis(
         build_h2_command(
             ldsc_executable,
@@ -701,6 +726,7 @@ def run_ldsc(
         "LDSC observed-scale heritability",
         logger=logger,
         outputs=observed_outputs,
+        regression_audit=regression_audit,
     )
     observed_log = observed_outputs[0]
 
@@ -714,6 +740,8 @@ def run_ldsc(
         "liability_outputs": [],
         "liability_metrics": None,
     }
+    if regression_audit is not None:
+        result["regression_audit"] = regression_audit
     if chisq_filter is not None:
         result["chisq_filtered_sumstats"] = str(regression_sumstats)
         result["chisq_filter"] = chisq_filter

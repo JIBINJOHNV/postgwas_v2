@@ -44,6 +44,8 @@ class LDSCOutputLayout(StrictModel):
     staging_directory: str
     resolved_config_file: str
     service_log_file: str
+    html_report_suffix: str
+    csv_summary_suffix: str
     munged_sumstats_suffix: str
     chisq_filtered_sumstats_suffix: str
     upstream_log_suffix: str
@@ -70,6 +72,7 @@ class LDSCOutputLayout(StrictModel):
         return value
 
     @field_validator(
+        "html_report_suffix", "csv_summary_suffix",
         "munged_sumstats_suffix", "chisq_filtered_sumstats_suffix", "upstream_log_suffix",
         "observed_prefix_suffix", "liability_prefix_suffix",
         "covariance_suffix", "delete_values_suffix",
@@ -95,6 +98,8 @@ class LDSCOutputLayout(StrictModel):
             )
         ]
         outputs = [
+            self.html_report_suffix,
+            self.csv_summary_suffix,
             self.munged_sumstats_suffix,
             self.chisq_filtered_sumstats_suffix,
             self.upstream_log_suffix,

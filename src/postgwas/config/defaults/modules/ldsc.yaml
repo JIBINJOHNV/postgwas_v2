@@ -46,6 +46,8 @@ output_layout:
   staging_directory: '.partial/{dataset_id}_ldsc'
   resolved_config_file: run_metadata/resolved_config.yaml
   service_log_file: 'logs/{dataset_id}_ldsc_service.log'
+  html_report_suffix: _heritability_report.html
+  csv_summary_suffix: _heritability_summary.csv
   munged_sumstats_suffix: .sumstats.gz
   chisq_filtered_sumstats_suffix: .chisq_filtered.sumstats.gz
   upstream_log_suffix: .log
