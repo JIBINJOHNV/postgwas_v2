@@ -1,7 +1,8 @@
 # Run imputation
 
-Start with an indexed, harmonised GWAS-VCF. The imputation pipeline uses
-PRED-LD to estimate association statistics for variants missing from that file.
+Run `postgwas pipeline --modules imputation` with an indexed, harmonised
+GWAS-VCF. The pipeline prepares the chromosome tables and runs PRED-LD to
+estimate association statistics for variants missing from the VCF.
 
 **PostGWAS runs harmonisation again after PRED-LD finishes.** The same
 imputation command combines the observed variants with eligible imputed

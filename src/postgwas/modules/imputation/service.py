@@ -72,7 +72,6 @@ def resolve_imputation_configuration(args):
     """Resolve canonical YAML and only explicitly supplied CLI overrides."""
     module_overrides = explicit_overrides(args, {
         "imputation_engine": "engine",
-        "pred_ld_input_directory": "input_directory",
         "imputation_ld_reference": "ld_reference_directory",
         "genome_build": "genome_build",
         "population": "population",
@@ -108,11 +107,7 @@ def resolve_imputation_configuration(args):
     )
 
 
-def _require_imputation_arguments(
-    configuration,
-    *,
-    include_generated_input: bool,
-) -> None:
+def _require_imputation_arguments(configuration) -> None:
     """Report every independently missing resolved imputation value together."""
     module = configuration.modules.imputation
     requirements = [
@@ -133,12 +128,6 @@ def _require_imputation_arguments(
             configuration.resources.root,
         ),
     ]
-    if include_generated_input:
-        requirements.insert(0, RequiredArgument(
-            "--pred-ld-input-directory",
-            "modules.imputation.input_directory",
-            module.input_directory,
-        ))
     af = module.allele_frequency
     if af.reference_vcf is not None:
         requirements.append(RequiredArgument(
@@ -240,7 +229,7 @@ def _validate_signed_frequency_reference(configuration, resource_root, bcftools)
 def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
     """Validate exact PRED-LD files and downstream harmonisation executables."""
     module = configuration.modules.imputation
-    _require_imputation_arguments(configuration, include_generated_input=False)
+    _require_imputation_arguments(configuration)
     resource_root = Path(configuration.resources.root).expanduser().resolve()
     if not resource_root.is_dir():
         raise ValueError(
@@ -309,7 +298,7 @@ def preflight_imputation_pipeline(
     entry_vcf = require_pipeline_input_vcf(preflight_evidence)
     configuration = resolve_imputation_configuration(args)
     module = configuration.modules.imputation
-    _require_imputation_arguments(configuration, include_generated_input=False)
+    _require_imputation_arguments(configuration)
     observed_build = str(entry_vcf["harmonised"]["genome_build"])
     configured_build = module.genome_build.value
     if configured_build != observed_build:
@@ -419,25 +408,10 @@ def _restore_argument(args, name: str, existed: bool, value) -> None:
         delattr(args, name)
 
 
-def run_sumstat_imputation_direct(
-    args,
-    ctx=None,
-    *,
-    configuration=None,
-    pipeline_resources: PredLDPipelineResources | None = None,
-):
-    """Run PRED-LD, consolidate its outputs, and re-harmonise the result."""
-    if pipeline_resources is not None and configuration is not None:
-        raise ValueError(
-            "Pass either pipeline_resources or configuration to imputation, not both."
-        )
-    configuration = (
-        _imputation_pipeline_execution_configuration(args, pipeline_resources)
-        if pipeline_resources is not None
-        else configuration or resolve_imputation_configuration(args)
-    )
-    _require_imputation_arguments(configuration, include_generated_input=True)
-    resources = pipeline_resources or _validate_imputation_resources(configuration)
+def run_imputation(args, *, pipeline_resources: PredLDPipelineResources):
+    """Impute the pipeline-formatted inputs and re-harmonise the result."""
+    resources = pipeline_resources
+    configuration = _imputation_pipeline_execution_configuration(args, resources)
     require_unchanged_preflight_files(
         resources.file_identities,
         label="PRED-LD resource",
@@ -564,8 +538,6 @@ def run_sumstat_imputation_direct(
             },
         )
     outputs.update(reports)
-    if ctx is not None:
-        ctx["imputation"] = outputs
     return outputs
 
 
@@ -573,5 +545,5 @@ __all__ = [
     "PredLDPipelineResources",
     "preflight_imputation_pipeline",
     "resolve_imputation_configuration",
-    "run_sumstat_imputation_direct",
+    "run_imputation",
 ]

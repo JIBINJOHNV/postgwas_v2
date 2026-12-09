@@ -1132,7 +1132,7 @@ def run_formatter_runner(args, ctx):
 def run_imputation_runner(args, ctx):
     from postgwas.modules.imputation.service import (
         PredLDPipelineResources,
-        run_sumstat_imputation_direct,
+        run_imputation,
     )
 
     root = setup_subdir(args, "imputation")
@@ -1166,7 +1166,7 @@ def run_imputation_runner(args, ctx):
             if isinstance(current_validation, dict)
             else None
         )
-        outputs = run_sumstat_imputation_direct(
+        outputs = run_imputation(
             args,
             pipeline_resources=resources,
         )

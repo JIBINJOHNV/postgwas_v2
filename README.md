@@ -149,7 +149,7 @@ Find the analysis you want below, then open its guide for the inputs you need, e
 
 | Analysis | Purpose and output |
 | --- | --- |
-| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Uses [PRED-LD](https://github.com/pbagos/PRED-LD) and an LD reference to estimate GWAS association statistics for variants missing from the input. See the [re-harmonisation options](docs/wiki/modules/imputation.md#re-harmonisation-cli-options) for filtering and reference settings. |
+| [Summary-statistics imputation](docs/wiki/modules/imputation.md) | Use `postgwas pipeline --modules imputation` to estimate missing GWAS association statistics with [PRED-LD](https://github.com/pbagos/PRED-LD). See the [re-harmonisation options](docs/wiki/modules/imputation.md#re-harmonisation-cli-options) for the final VCF settings. |
 | [Quality-control summary](docs/wiki/modules/qc-summary.md) | Reports how many variants pass or fail each rule, such as a P-value or minor allele frequency cutoff. The input GWAS-VCF stays intact. |
 | [Variant filtering](docs/wiki/modules/filtering.md) | Creates a new indexed GWAS-VCF containing the variants that pass all selected filters. |
 | [Visualization](docs/wiki/modules/visualization.md) | Plots GWAS association strength across chromosomes and saves the figure as a PNG or PDF. |

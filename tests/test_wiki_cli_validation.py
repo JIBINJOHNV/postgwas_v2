@@ -470,31 +470,28 @@ def test_filtering_upper_bound_help_describes_pass_conditions(validator, modules
     assert "Variants pass when study minor allele frequency is at or below this maximum" in normalized
 
 
-@pytest.mark.parametrize("command", [("pipeline", "--modules", "imputation"), ("imputation",)])
 def test_imputation_help_examples_parse_and_resolve_frequency_reference(
-    validator, command, tmp_path, monkeypatch,
+    validator, tmp_path, monkeypatch,
 ):
     import gzip
     import sys
 
-    from postgwas.modules.imputation.cli import build_parser
+    from postgwas.core.errors import ConfigurationError
     from postgwas.modules.imputation.service import resolve_imputation_configuration
     from postgwas.modules.harmonisation.policies import load_policies
     from postgwas.pipeline import cli as pipeline_cli
 
     help_text = validator["_run_help"](
-        sys.executable, ["-m", "postgwas", *command, "--help"],
+        sys.executable, ["-m", "postgwas", "pipeline", "--modules", "imputation", "--help"],
     )
-    is_pipeline = command[0] == "pipeline"
-    heading = "Workflow examples" if is_pipeline else "Examples"
     recipes = [
         shlex.split(recipe)[2:]
-        for recipe in validator["_logical_commands"](help_text.split(f"\n{heading}\n", 1)[1])
-        if recipe.startswith(f"postgwas {command[0]} ")
+        for recipe in validator["_logical_commands"](help_text.split("\nWorkflow examples\n", 1)[1])
+        if recipe.startswith("postgwas pipeline ")
     ]
     assert len(recipes) == 3
     monkeypatch.chdir(tmp_path)
-    for directory in ("reference/pred_ld", "reference/gwas2vcf", "formatted/pred_ld"):
+    for directory in ("reference/pred_ld", "reference/gwas2vcf"):
         (tmp_path / directory).mkdir(parents=True)
     with gzip.open(tmp_path / "study_GRCh38.vcf.gz", "wt") as study:
         study.write("##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n")
@@ -505,13 +502,10 @@ def test_imputation_help_examples_parse_and_resolve_frequency_reference(
         lambda args, plan, configuration: parsed.append(args),
     )
     for arguments in recipes:
-        if is_pipeline:
-            assert "--vcf" in arguments
-            assert "--pred-ld-input-directory" not in arguments
-            monkeypatch.setattr(sys, "argv", ["postgwas pipeline", *arguments])
-            pipeline_cli.main()
-        else:
-            parsed.append(build_parser().parse_args(arguments))
+        assert "--vcf" in arguments
+        assert "--pred-ld-input-directory" not in arguments
+        monkeypatch.setattr(sys, "argv", ["postgwas pipeline", *arguments])
+        pipeline_cli.main()
 
     configured_run, custom_run, scope_run = map(resolve_imputation_configuration, parsed)
     configured, custom = configured_run.modules.imputation, custom_run.modules.imputation
@@ -529,26 +523,45 @@ def test_imputation_help_examples_parse_and_resolve_frequency_reference(
     assert scope.get("allele.remove_palindromic") is True
     assert scope.get("allele.palindromic_maf_min") == 0.42
 
-    if is_pipeline:
-        arguments = [
-            *recipes[0], "--apply-filter", "--remove-mhc", "--mhc-start", "100",
-            "--harmonisation-remove-mhc", "--harmonisation-mhc-start", "200",
-        ]
-        monkeypatch.setattr(sys, "argv", ["postgwas pipeline", *arguments])
-        pipeline_cli.main()
-        args = parsed[-1]
-        assert args.remove_mhc is True
-        assert args.mhc_start == 100
-        policies = load_policies(resolve_imputation_configuration(args).modules.harmonisation.policies)
-        assert policies.get("chromosome.remove_mhc") is True
-        assert policies.get("chromosome.mhc_start") == 200
+    arguments = [
+        *recipes[0], "--apply-filter", "--remove-mhc", "--mhc-start", "100",
+        "--harmonisation-remove-mhc", "--harmonisation-mhc-start", "200",
+    ]
+    monkeypatch.setattr(sys, "argv", ["postgwas pipeline", *arguments])
+    pipeline_cli.main()
+    args = parsed[-1]
+    assert args.remove_mhc is True
+    assert args.mhc_start == 100
+    policies = load_policies(resolve_imputation_configuration(args).modules.harmonisation.policies)
+    assert policies.get("chromosome.remove_mhc") is True
+    assert policies.get("chromosome.mhc_start") == 200
 
-        monkeypatch.setattr(sys, "argv", ["postgwas pipeline", *recipes[0], "--apply-filter", "--remove-mhc"])
-        pipeline_cli.main()
-        policies = load_policies(
-            resolve_imputation_configuration(parsed[-1]).modules.harmonisation.policies
-        )
-        assert policies.get("chromosome.remove_mhc") is False
+    monkeypatch.setattr(sys, "argv", ["postgwas pipeline", *recipes[0], "--apply-filter", "--remove-mhc"])
+    pipeline_cli.main()
+    policies = load_policies(
+        resolve_imputation_configuration(parsed[-1]).modules.harmonisation.policies
+    )
+    assert policies.get("chromosome.remove_mhc") is False
+
+    config = tmp_path / "run.yaml"
+    config.write_text(
+        "modules:\n  imputation:\n    allele_frequency: {method: median}\n"
+        "  harmonisation:\n    policies: {allele: {remove_indels: false, palindromic_maf_min: 0.30}}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "argv", [
+        "postgwas pipeline", *recipes[2], "--run-config", str(config),
+    ])
+    pipeline_cli.main()
+    yaml_run = resolve_imputation_configuration(parsed[-1])
+    assert yaml_run.modules.imputation.allele_frequency.method == "median"
+    policies = load_policies(yaml_run.modules.harmonisation.policies)
+    assert policies.get("allele.remove_indels") is True
+    assert policies.get("allele.palindromic_maf_min") == 0.42
+
+    parsed[-1].reharmonisation_palindromic_maf_min = 0.51
+    with pytest.raises(ConfigurationError, match="palindromic_maf_min"):
+        resolve_imputation_configuration(parsed[-1])
 
 
 @pytest.mark.parametrize("width", ["80", "120"])
@@ -581,38 +594,38 @@ def test_imputation_help_inherits_shared_harmonisation_options(validator, monkey
     assert shared.parse_known_args(sorted(excluded))[1] == sorted(excluded)
 
     monkeypatch.setenv("COLUMNS", width)
-    for command in (("pipeline", "--modules", "imputation"), ("imputation",)):
-        help_text = validator["_run_help"](sys.executable, ["-m", "postgwas", *command, "--help"])
-        options = set(re.findall(r"(?m)^  (--[\w-]+)", help_text))
-        assert set(expected) <= options
-        assert excluded.isdisjoint(options)
-        assert "Variant scope:" in help_text
-
-
-@pytest.mark.parametrize("full_run", [True, False])
-def test_imputation_harmonisation_overrides_resolve_with_yaml(tmp_path, full_run):
-    from postgwas.modules.harmonisation.policies import load_policies
-    from postgwas.modules.imputation.cli import build_parser
-    from postgwas.modules.imputation.service import resolve_imputation_configuration
-    from postgwas.core.errors import ConfigurationError
-
-    yaml = tmp_path / "run.yaml"
-    yaml.write_text(
-        "modules:\n  imputation:\n    allele_frequency: {method: median}\n"
-        "  harmonisation:\n    policies: {allele: {remove_indels: false, palindromic_maf_min: 0.30}}\n"
-        if full_run else "allele_frequency: {method: median}\n",
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", "pipeline", "--modules", "imputation", "--help"],
     )
-    parser = build_parser()
-    flags = ["--run-config", str(yaml), "--remove-indels", "--remove-palindromic"]
-    resolved = resolve_imputation_configuration(parser.parse_args([
-        *flags, "--palindromic-maf-min", "0.42",
-    ]))
-    assert resolved.modules.imputation.allele_frequency.method == "median"
-    policies = load_policies(resolved.modules.harmonisation.policies)
-    assert policies.get("allele.remove_indels") is True
-    assert policies.get("allele.palindromic_maf_min") == 0.42
-    with pytest.raises(ConfigurationError, match="palindromic_maf_min"):
-        resolve_imputation_configuration(parser.parse_args([*flags, "--palindromic-maf-min", "0.51"]))
+    options = set(re.findall(r"(?m)^  (--[\w-]+)", help_text))
+    assert set(expected) <= options
+    assert excluded.isdisjoint(options)
+    assert "Variant scope:" in help_text
+    assert "--pred-ld-input-directory" not in options
+
+
+def test_imputation_is_available_only_as_a_pipeline_target(monkeypatch, capsys):
+    import sys
+
+    from postgwas import __main__ as cli
+    from postgwas.pipeline.registry import REGISTRY
+
+    assert "imputation" not in REGISTRY.commands()
+    assert REGISTRY.require_pipeline_enabled("imputation").runner
+    monkeypatch.setattr(sys, "argv", ["postgwas", "imputation", "--help"])
+    assert cli.main() == 2
+    assert "unknown module 'imputation'" in capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "argv", [
+        "postgwas", "pipeline", "--modules", "imputation",
+        "--pred-ld-input-directory", "formatted",
+    ])
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 2
+    assert "unrecognized arguments: --pred-ld-input-directory" in " ".join(
+        capsys.readouterr().out.split()
+    )
 
 
 def test_filtering_help_shows_configured_bounds_in_a_combined_plan(validator, tmp_path):

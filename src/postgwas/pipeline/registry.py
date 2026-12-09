@@ -314,7 +314,6 @@ MODULES = (
     ModuleSpec(
         "imputation",
         "Impute associations for unobserved variants and re-harmonise results.",
-        cli_entrypoint="postgwas.modules.imputation.cli:main",
         dependencies=("formatter",),
         parser_factories=COMMON + (
             "postgwas.cli.common:get_common_imputation_parser",

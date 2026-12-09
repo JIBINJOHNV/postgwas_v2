@@ -21,7 +21,7 @@ do not meet the [study-VCF provenance boundary](input-output-contracts.md#postgw
 ## Downstream standalone commands
 
 Downstream modules with standalone commands include `formatter`,
-`imputation`, `annot_ldblock`, `ld_clump`,
+`annot_ldblock`, `ld_clump`,
 `finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `magmacovar`, `single_cell`,
 `pops`, `kpops`, `caldera`, `flames`, `mixer`, and `pathway_enrichment`. Their
 exact installed names are shown by `postgwas --help`.
@@ -89,7 +89,7 @@ and optional competitive gene-set analysis.
 
 ## Method-dependent input relationships
 
-- MAGMA, GCTA gene tests, GCTA-COJO, LDSC, MiXeR, PRED-LD imputation, and
+- MAGMA, GCTA gene tests, GCTA-COJO, LDSC, MiXeR, and
   fine-mapping consume their own formatter contracts, not an arbitrary table.
 - Standard LD clumping uses the harmonised VCF and a prepared pairwise-LD
   reference; it does not require LD-block annotation. Region pruning does

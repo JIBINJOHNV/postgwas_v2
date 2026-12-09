@@ -146,6 +146,15 @@ def test_imputation_guide_follows_harmonisation_structure_and_links_to_each_sect
     assert len(recipes) == len(pipeline_recipes) + 1
     assert all("--modules imputation" in recipe and "--vcf " in recipe for recipe in pipeline_recipes)
     assert any(recipe.startswith("postgwas config export") for recipe in recipes)
+    reference = (REPOSITORY_ROOT / "docs/wiki/reference/command-reference.md").read_text(
+        encoding="utf-8",
+    )
+    assert "| Pipeline only | `imputation` | `imputation` |" in reference
+    independent = (
+        REPOSITORY_ROOT / "docs/wiki/core/running-modules-independently.md"
+    ).read_text(encoding="utf-8")
+    assert "`imputation`" not in independent
+    assert "`postgwas pipeline --modules imputation`" in ROOT_README.read_text(encoding="utf-8")
 
 
 def test_wiki_sources_validate_without_writing(tmp_path):

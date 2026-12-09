@@ -8,7 +8,6 @@ inventory. The current public commands map to Wiki pages as follows.
 | `sample_sheet_generator` | Draft study metadata and column mappings from GWAS headers | [Sample-sheet preparation](../harmonisation/sample-sheet.md#option-2-generate-a-draft-sample-sheet-from-the-command-line) |
 | `harmonisation` | Raw summary statistics to GWAS-VCF | [Run harmonisation](../harmonisation/run-harmonisation.md) |
 | `formatter` | Tool-specific input export | [Formatting](../modules/formatting.md) |
-| `imputation` | PRED-LD summary-statistic imputation | [Imputation](../modules/imputation.md) |
 | `annot_ldblock` | LD-block INFO annotation | [LD Annotation](../modules/ld-annotation.md) |
 | `ld_clump` | Independent signals and loci | [LD Clumping](../modules/ld-clumping.md) |
 | `finemap` | SuSiE-RSS or FINEMAP | [Fine Mapping](../modules/fine-mapping.md) |
@@ -44,6 +43,7 @@ column identifies the section below `modules` and the value supplied to
 | `annot_ldblock` | `annot_ldblock` | `ld_annotation` |
 | `ld_clump` | `ld_clump` | `ld_clumping` |
 | `finemap` | `finemap` | `fine_mapping` |
+| Pipeline only | `imputation` | `imputation` |
 | Pipeline only | `heritability` | `ldsc` |
 | Pipeline only | `qc_summary` | `qc_summary` |
 | `pathway_enrichment` | Standalone only | `enrichment` |
