@@ -405,9 +405,9 @@ def _add_pipeline_selection_arguments(container):
         help="Impute missing summary statistics before downstream analyses.",
     )
     container.add_argument(
-        "--apply-manhattan",
+        "--apply-visualization",
         action="store_true",
-        help="Create a Manhattan plot.",
+        help="Add the visualization stage.",
     )
 
 
@@ -546,7 +546,7 @@ def main():
             raw_modules,
             apply_filter=a1.apply_filter,
             apply_imputation=a1.apply_imputation,
-            apply_manhattan=a1.apply_manhattan,
+            apply_visualization=a1.apply_visualization,
             dependency_overrides=dependency_overrides or None,
         )
     except (ConfigurationError, PipelinePlanningError) as exc:

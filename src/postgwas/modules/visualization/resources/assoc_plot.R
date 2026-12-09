@@ -33,9 +33,8 @@ suppressPackageStartupMessages(library(data.table))
 suppressPackageStartupMessages(library(ggplot2))
 if (capabilities()[['cairo']]) options(bitmapType = 'cairo')
 
-parser <- OptionParser('usage: assoc_plot.R [options] --genome <GRCh37|GRCh38>|--cytoband <cytoband.txt.gz> --vcf|--tbx <file>')
+parser <- OptionParser('usage: assoc_plot.R [options] --genome <GRCh37|GRCh38> --vcf|--tbx <file>')
 parser <- add_option(parser, c('--genome'), type = 'character', help = 'genome assembly (e.g. GRCh38)', metavar = '<assembly>')
-parser <- add_option(parser, c('--cytoband'), type = 'character', help = 'cytoband file', metavar = '<cytoband.txt.gz>')
 parser <- add_option(parser, c('--nauto'), type = 'integer', help = 'number of autosomes', metavar = '<integer>')
 parser <- add_option(parser, c('--vcf'), type = 'character', help = 'input VCF file', metavar = '<file.vcf>')
 parser <- add_option(parser, c('--pheno'), type = 'character', help = 'phenotype to select from GWAS-VCF file', metavar = '<string>')
@@ -45,8 +44,7 @@ parser <- add_option(parser, c('--tbx'), type = 'character', help = 'input REGEN
 parser <- add_option(parser, c('--region'), type = 'character', help = 'region to plot', metavar = '<region>')
 parser <- add_option(parser, c('--min-af'), type = 'double', help = 'minimum minor allele frequency [0]', metavar = '<float>')
 parser <- add_option(parser, c('--min-lp'), type = 'double', help = 'minimum -log10 p-val [2]', metavar = '<integer>')
-parser <- add_option(parser, c('--loglog-pval'), type = 'double', help = '-log10 p-val threshold for using log-log scale in manhattan plot', metavar = '<integer>')
-parser <- add_option(parser, c('--cyto-ratio'), type = 'double', help = 'plot to cytoband ratio [25]', metavar = '<integer>')
+parser <- add_option(parser, c('--loglog-pval'), type = 'double', help = '-log10 p-val threshold for using log-log scale in visualization plot', metavar = '<integer>')
 parser <- add_option(parser, c('--max-height'), type = 'double', help = 'raw negative-log10-P ceiling (before display transformation)', metavar = '<float>')
 parser <- add_option(parser, c('--spacing'), type = 'integer', help = 'spacing between chromosomes [10]', metavar = '<integer>')
 parser <- add_option(parser, c('--pdf'), type = 'character', help = 'output PDF file', metavar = '<file.pdf>')
@@ -88,7 +86,7 @@ if (args$check_runtime) {
 write(runtime_version, stderr())
 
 # The Python boundary supplies schema-validated canonical values.
-required_options <- c('nauto', 'min_af', 'min_lp', 'loglog_pval', 'cyto_ratio', 'spacing', 'width', 'fontsize', 'bcftools', 'plot_data', 'threads', 'significance', 'suggestive', 'single_height', 'genome_height', 'dpi', 'lp_field', 'af_field', 'as_field', 'consequence_field', 'consequence_info_field', 'coding_terms')
+required_options <- c('nauto', 'min_af', 'min_lp', 'loglog_pval', 'spacing', 'width', 'fontsize', 'bcftools', 'plot_data', 'threads', 'significance', 'suggestive', 'single_height', 'genome_height', 'dpi', 'lp_field', 'af_field', 'as_field', 'consequence_field', 'consequence_info_field', 'coding_terms')
 missing_options <- required_options[vapply(required_options, function(x) is.null(args[[x]]), logical(1))]
 if (is.null(args$chromosome_label_policy) || is.null(args$chromosome_prefix)) stop('Missing resolved chromosome label policy or prefix')
 if (any(vapply(c('axis_label_rows', 'caption_fontsize', 'caption_template', 'input_records'), function(x) is.null(args[[x]]), logical(1)))) stop('Missing resolved axis or caption settings')
@@ -98,9 +96,7 @@ setDTthreads(args$threads)
 
 write(paste('assoc_plot.R', assoc_plot_version, 'http://github.com/freeseek/score'), stderr())
 
-if (is.null(args$genome) && is.null(args$cytoband)) {print_help(parser); stop('either --genome or --cytoband is required\nTo download the cytoband file run:\nwget http://hgdownload.cse.ucsc.edu/goldenPath/hg38/database/cytoBand.txt.gz')}
-if (!is.null(args$genome) && !is.null(args$cytoband)) {print_help(parser); stop('cannot use --genome and --cytoband at the same time')}
-if (!is.null(args$genome) && args$genome != 'GRCh37' && args$genome != 'GRCh38') {print_help(parser); stop('--genome accepts only GRCh37 or GRCh38')}
+if (is.null(args$genome) || !args$genome %in% c('GRCh37', 'GRCh38')) {print_help(parser); stop('--genome accepts only GRCh37 or GRCh38')}
 if (is.null(args$vcf) && is.null(args$tbx)) {print_help(parser); stop('either --vcf or --tbx is required')}
 if (!is.null(args$vcf) && !is.null(args$tbx)) {print_help(parser); stop('cannot use --vcf and --tbx at the same time')}
 if (is.null(args$vcf) && !is.null(args$pheno))  {print_help(parser); stop('--pheno requires --vcf')}
@@ -111,28 +107,7 @@ if (is.null(args$pdf) && is.null(args$png)) {print_help(parser); stop('either --
 if (!is.null(args$pdf) && !is.null(args$png)) {print_help(parser); stop('cannot use --pdf and --png at the same time')}
 if (!is.null(args$png) && !capabilities('png')) {print_help(parser); stop('unable to start device PNG: no png support in this version of R\nyou need to reinstall R with support for PNG to use the --png option')}
 
-if (!is.null(args$cytoband)) {
-  df_cyto <- setNames(read.table(args$cytoband, sep = '\t', header = FALSE), c('chrom', 'chromStart', 'chromEnd', 'name', 'gieStain'))
-  df_cyto$chrom <- gsub('chr', '', df_cyto$chrom)
-  chrlen <- tapply(df_cyto$chromEnd, df_cyto$chrom, max)
-  chrs <- unique(df_cyto$chrom)
-  modified_chrs <- gsub('^M[T]?$', args$nauto + 4, gsub('^Y$', args$nauto + 2, gsub('^X$', args$nauto + 1, chrs)))
-  ord <- order(suppressWarnings(as.numeric(modified_chrs)))
-  chrs <- chrs[ord]
-
-  idx_p <- df_cyto$gieStain == 'acen' & substr(df_cyto$name, 1, 3) == 'p11'
-  idx_q <- df_cyto$gieStain == 'acen' & substr(df_cyto$name, 1, 3) == 'q11'
-  if (sum(idx_p) > 0 && sum(idx_q)) {
-    df_cen <- rbind(cbind(setNames(df_cyto[idx_p, c('chrom', 'name', 'chromStart')], c('chrom', 'name', 'x')), y = -1),
-                    cbind(setNames(df_cyto[idx_p, c('chrom', 'name', 'chromEnd')], c('chrom', 'name', 'x')), y = -1/2),
-                    cbind(setNames(df_cyto[idx_p, c('chrom', 'name', 'chromStart')], c('chrom', 'name', 'x')), y = 0),
-                    cbind(setNames(df_cyto[idx_q, c('chrom', 'name', 'chromEnd')], c('chrom', 'name', 'x')), y = -1),
-                    cbind(setNames(df_cyto[idx_q, c('chrom', 'name', 'chromStart')], c('chrom', 'name', 'x')), y = -1/2),
-                    cbind(setNames(df_cyto[idx_q, c('chrom', 'name', 'chromEnd')], c('chrom', 'name', 'x')), y = 0))
-  }
-
-  chrlen <- chrlen[c(1:args$nauto, 'X')]
-} else if ( args$genome == 'GRCh37' ) {
+if (args$genome == 'GRCh37') {
   # Assembly invariants: https://hgdownload.soe.ucsc.edu/goldenPath/hg19/bigZips/hg19.chrom.sizes
   chrlen <- setNames(c(249250621, 243199373, 198022430, 191154276, 180915260, 171115067, 159138663, 146364022, 141213431, 135534747, 135006516, 133851895, 115169878, 107349540, 102531392, 90354753, 81195210, 78077248, 59128983, 63025520, 48129895, 51304566, 155270560), c(1:22,'X'))
 } else if ( args$genome == 'GRCh38' ) {
@@ -160,8 +135,6 @@ if ( !is.null(args$vcf) ) {
     if (args$min_af>0 && args$min_lp>0) opt_filter <- paste0(opt_filter, ' & ')
     if (args$min_lp>0) opt_filter <- paste0(opt_filter, 'FORMAT/', args$lp_field, '>=', args$min_lp)
     opt_filter <- paste0(opt_filter, '\'')
-  } else if (args$as) {
-    opt_filter <- paste0(" --include ", shQuote(paste0("sum(", args$as_field, ")>0")))
   } else opt_filter <- ''
   if (!is.null(args$region)) opt_regions <- paste0(' --regions ', shQuote(args$region)) else opt_regions <- ''
   if (!is.null(args$pheno)) opt_samples <- paste0(' --samples ', shQuote(args$pheno)) else opt_samples <- ''
@@ -205,6 +178,9 @@ if (!is.null(args$vcf) && any(grepl(',', df$alt, fixed = TRUE))) stop('Manhattan
 if (args$as) {
   counts <- c(df$as0, df$as1)
   if (any(!is.finite(counts) | counts < 0 | counts != floor(counts))) stop('Allelic-shift counts must be finite nonnegative integers')
+  positive_totals <- (df$as0 + df$as1) > 0
+  write(paste('Zero-total allelic-shift records:', sum(!positive_totals)), stderr())
+  df <- df[positive_totals, ]
   # A symmetric exact two-sided binomial probability cannot exceed one.
   df$lp = -pmin(0, log(2) + pbinom(pmin(df$as0, df$as1), df$as0 + df$as1, .5, log.p = TRUE)) / log(10)
   df <- df[df$lp >= args$min_lp & !is.na(df$lp),]
@@ -228,6 +204,18 @@ write(paste('Chromosome label policy:', args$chromosome_label_policy, '; labels 
 unknown <- setdiff(unique(df$chrom), names(chrlen))
 if (length(unknown)) stop(paste('Chromosome labels absent from the selected assembly:', paste(unknown, collapse = ', ')))
 if (any(!is.finite(df$pos) | df$pos < 1 | df$pos != floor(df$pos) | df$pos > chrlen[df$chrom])) stop('Positions must be valid one-based coordinates in the selected assembly')
+# The supported human assemblies share the same primary chromosome set.
+if (args$nauto > length(chrlen) - 1L) stop('--nauto exceeds the assembly autosome count')
+chrlen <- chrlen[c(seq_len(args$nauto), length(chrlen))]
+selected <- df$chrom %in% names(chrlen)
+write(paste('Records outside selected chromosomes:', sum(!selected)), stderr())
+df <- df[selected, ]
+if (!is.null(args$max_height)) {
+  selected <- df$lp <= args$max_height
+  write(paste('Points above configured plot ceiling:', sum(!selected)), stderr())
+  df <- df[selected, ]
+}
+if (nrow(df) == 0) stop('Nothing to be plotted within the selected chromosomes and plot ceiling')
 df$chrom <- factor(df$chrom, levels = names(chrlen))
 # Index offsets by chromosome name, never by subset factor codes.
 offsets <- setNames(c(0, head(cumsum(args$spacing * 1e6 + chrlen), -1)), names(chrlen))
@@ -244,7 +232,6 @@ if (is.null(args$height)) {
 
 if (!is.null(args$max_height)) {
   max_height <- args$max_height
-  write(paste('Points above configured plot ceiling:', sum(df$raw_lp > max_height)), stderr())
 } else {
   max_height <- max(df$lp, -log10(args$significance), -log10(args$suggestive))
 }
@@ -304,18 +291,6 @@ if (args$csq) {
   p <- p + geom_point(data = df[df$coding, ], size = 1/3, color = 'red')
 }
 
-if (!is.null(args$cytoband) && length(unique(df$chrom)) == 1) {
-  cyto_height <- (max_loglog - args$min_lp) / args$cyto_ratio
-  p <- p  +
-    geom_rect(data = df_cyto[df_cyto$chrom == unique(df$chrom) & df_cyto$gieStain != 'acen',], aes(x = NULL, y = NULL, xmin = chromStart/1e6, xmax = chromEnd/1e6, fill = gieStain, shape = NULL), ymin = args$min_lp - cyto_height, ymax = args$min_lp, color = 'black', linewidth = 1/4, show.legend = FALSE) +
-    scale_fill_manual(values = c('gneg' = 'white', 'gpos25' = 'lightgray', 'gpos50' = 'gray50', 'gpos75' = 'darkgray', 'gpos100' = 'black', 'gvar' = 'lightblue', 'stalk' = 'slategrey'))
-  if (exists('df_cen')) {
-    p <- p + geom_polygon(data = df_cen[df_cen$chrom == unique(df$chrom),], aes(x = x/1e6, y = args$min_lp + cyto_height * y, shape = NULL, group = name), color = 'black', fill = 'red', linewidth = 1/8)
-  }
-} else {
-  cyto_height <- 0
-}
-
 xlim <- FALSE
 if ( !is.null(args$region) ) {
   if (grepl(':', args$region) && grepl('-', args$region)) {
@@ -326,11 +301,11 @@ if ( !is.null(args$region) ) {
 }
 
 if (!is.null(args$max_height) && xlim) {
-  p <- p + coord_cartesian(xlim = c(left, right)/1e6, ylim = c(transform_lp(args$min_lp) - cyto_height, max_loglog))
+  p <- p + coord_cartesian(xlim = c(left, right)/1e6, ylim = c(transform_lp(args$min_lp), max_loglog))
 } else if (xlim) {
   p <- p + coord_cartesian(xlim = c(left, right)/1e6)
 } else if (!is.null(args$max_height)) {
-  p <- p + coord_cartesian(ylim = c(transform_lp(args$min_lp) - cyto_height, max_loglog))
+  p <- p + coord_cartesian(ylim = c(transform_lp(args$min_lp), max_loglog))
 }
 
 if (!is.null(args$pdf)) {

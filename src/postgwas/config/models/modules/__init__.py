@@ -17,7 +17,7 @@ from postgwas.config.models.modules.ld_clumping import LDClumpingConfig
 from postgwas.config.models.modules.ldsc import LDSCConfig
 from postgwas.config.models.modules.magma import MagmaConfig
 from postgwas.config.models.modules.magmacovar import MagmaCovarConfig
-from postgwas.config.models.modules.manhattan import ManhattanConfig
+from postgwas.config.models.modules.visualization import VisualizationConfig
 from postgwas.config.models.modules.mixer import MixerConfig
 from postgwas.config.models.modules.pops import PopsConfig
 from postgwas.config.models.modules.qc_summary import QCSummaryConfig

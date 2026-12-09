@@ -2150,12 +2150,12 @@ def get_assoc_plot_parser(add_help=False):
     """
     Parent-safe parser containing common assoc-plot arguments
     shared between DIRECT and PIPELINE modes. Every displayed
-    default is loaded from canonical ``modules.manhattan`` YAML.
+    default is loaded from canonical ``modules.visualization`` YAML.
     """
     from postgwas.config import load_configuration
     from postgwas.core.ui import help_with_default
 
-    defaults = load_configuration().modules.manhattan
+    defaults = load_configuration().modules.visualization
     parser = argparse.ArgumentParser(add_help=add_help)
     # ------------------------------------------------------------
     # OUTPUTS
@@ -2166,14 +2166,14 @@ def get_assoc_plot_parser(add_help=False):
         "--pdf",
         metavar="PATH",
         default=argparse.SUPPRESS,
-        help="Output PDF file (e.g., result.pdf)."
+        help="Output PDF path inside the output directory (e.g., result.pdf)."
     )
 
     output_group.add_argument(
         "--png",
         metavar="PATH",
         default=argparse.SUPPRESS,
-        help="Output PNG file (e.g., result.png)."
+        help="Output PNG path inside the output directory (e.g., result.png)."
     )
     # ------------------------------------------------------------
     # INPUTS
@@ -2220,7 +2220,7 @@ def get_assoc_plot_parser(add_help=False):
         default=argparse.SUPPRESS,
         metavar="N",
         help=help_with_default(
-            "Number of autosomes", defaults.autosome_count,
+            "Plot autosomes 1 through N and chromosome X", defaults.autosome_count,
         ),
     )
 
@@ -2252,16 +2252,6 @@ def get_assoc_plot_parser(add_help=False):
         help=help_with_default(
             "−log10(P) threshold for switching to log-log scale",
             defaults.loglog_pvalue,
-        ),
-    )
-
-    numeric_group.add_argument(
-        "--cyto-ratio",
-        type=float,
-        default=argparse.SUPPRESS,
-        metavar="RATIO",
-        help=help_with_default(
-            "Plot-height to cytoband-height ratio", defaults.cytoband_ratio,
         ),
     )
 

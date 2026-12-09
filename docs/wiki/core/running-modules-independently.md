@@ -21,7 +21,7 @@ do not meet the [study-VCF provenance boundary](input-output-contracts.md#postgw
 ## Downstream standalone commands
 
 Downstream modules with standalone commands include `formatter`,
-`imputation`, `annot_ldblock`, `ld_clump`, `manhattan`,
+`imputation`, `annot_ldblock`, `ld_clump`,
 `finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `magmacovar`, `single_cell`,
 `pops`, `kpops`, `caldera`, `flames`, `mixer`, and `pathway_enrichment`. Their
 exact installed names are shown by `postgwas --help`.
@@ -114,8 +114,7 @@ Pathway enrichment and harmonisation are standalone-only.
 
 ## Configuration and execution exceptions
 
-Most direct analysis commands accept `--run-config`, but direct `manhattan`
-and `pathway_enrichment` currently do not. Pipeline Manhattan does accept the
+Most direct analysis commands accept `--run-config`, but direct `pathway_enrichment` currently does not. The visualization pipeline accepts the
 pipeline run configuration. Pathway enrichment takes its gene list and provider
 credentials directly, runs a fixed provider workflow, and cannot be selected as
 a pipeline target. Its documented provider configuration is not a provider

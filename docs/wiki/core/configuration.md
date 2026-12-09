@@ -16,8 +16,7 @@ it on the CLI.
 | Pipeline run configuration | Supplies settings for the selected targets and their prerequisites | Does not download references or execute simply because it was exported |
 | CLI overrides | Changes the corresponding supported setting for this invocation | Does not make an incompatible file or undeclared method valid |
 
-Most direct commands accept `--run-config`. Direct `manhattan` and
-`pathway_enrichment` currently do not; pipeline Manhattan does. Enrichment's
+Most direct commands accept `--run-config`. `pathway_enrichment` currently does not. The visualization pipeline accepts `--run-config`. Enrichment's
 registered `providers` setting is not an implemented provider-selection
 interface. Follow the exact command's help rather than assuming that an exported
 YAML can drive every direct command. The pipeline requires target selection

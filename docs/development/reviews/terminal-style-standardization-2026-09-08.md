@@ -54,7 +54,7 @@ Files changed by this task, relative to the task-start working tree:
   `src/postgwas/modules/{caldera,flames,formatting,gcta_gene,imputation,kpops,ldsc,magma,magmacovar,mixer,pops,single_cell}/cli.py`.
 - Remaining module messages: `src/postgwas/modules/enrichment/main.py`,
   `src/postgwas/modules/harmonisation/shared/runtime.py`,
-  `src/postgwas/modules/manhattan/service.py`,
+  `src/postgwas/modules/visualization/service.py`,
   `src/postgwas/modules/qc_summary/{reporting,service}.py`.
 - Tests: new `tests/test_terminal_style.py`, `tests/test_core_helpers.py`,
   `tests/test_qc_summary_af.py`, `tests/test_cli_help.py`.
@@ -78,7 +78,7 @@ Broad focused regression: **449 passed, 1 skipped**.
 python -B -m pytest -q -p no:cacheprovider -ra \
   tests/test_terminal_style.py tests/test_screen_logging.py tests/test_core_helpers.py \
   tests/test_qc_summary_af.py tests/test_harmonisation_pvalue_inference_warning.py \
-  tests/test_manhattan.py tests/test_configuration.py tests/test_checkpointing.py \
+  tests/test_visualization.py tests/test_configuration.py tests/test_checkpointing.py \
   tests/test_direct_execution.py tests/test_pipeline_validation_presentation.py \
   tests/test_pipeline_validation_reporting.py tests/test_pipeline_pilot_regressions.py \
   tests/test_installation_script.py \
@@ -138,7 +138,7 @@ the final focused run. The other remains:
   the test remain outstanding; it is not a runtime-style failure.
 
 The skipped test is
-`tests/test_manhattan.py::test_native_coding_highlight_keeps_unannotated_sites`.
+`tests/test_visualization.py::test_native_coding_highlight_keeps_unannotated_sites`.
 Installed bcftools reports version 1.23.1, but `bcftools +split-vep -h` fails to
 load the plugin in this environment. Testing that native coding-highlight path
 requires a verified split-vep-enabled executable and

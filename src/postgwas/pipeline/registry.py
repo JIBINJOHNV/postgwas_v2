@@ -596,13 +596,13 @@ MODULES = (
         runner="postgwas.pipeline.runners:run_heritability_runner",
     ),
     ModuleSpec(
-        "manhattan",
-        "Generate a Manhattan plot.",
-        cli_entrypoint="postgwas.modules.manhattan.cli:main",
+        "visualization",
+        "Visualize GWAS association results with a Manhattan plot.",
         parser_factories=COMMON + ("postgwas.cli.common:get_assoc_plot_parser",),
         required_options=PIPELINE_REQUIRED_OPTIONS,
-        preflight="postgwas.pipeline.preflight:preflight_manhattan",
-        runner="postgwas.pipeline.runners:run_manhattan_runner",
+        pipeline_example_factory="postgwas.modules.visualization.cli:get_visualization_pipeline_examples",
+        preflight="postgwas.pipeline.preflight:preflight_visualization",
+        runner="postgwas.pipeline.runners:run_visualization_runner",
     ),
     ModuleSpec(
         "qc_summary",

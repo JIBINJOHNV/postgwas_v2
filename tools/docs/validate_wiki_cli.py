@@ -31,7 +31,7 @@ PIPELINE_CONTEXT_OPTIONS = (
     "--method", "--analysis", "--cojo-mode", "--gmt", "--fastbat-set-list",
 )
 PIPELINE_CONTEXT_FLAGS = (
-    "--apply-filter", "--apply-imputation", "--apply-manhattan",
+    "--apply-filter", "--apply-imputation", "--apply-visualization",
 )
 
 

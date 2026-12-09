@@ -211,7 +211,7 @@ cache and rebuild options. See also [Troubleshooting](../help/troubleshooting.md
 | **Summary-statistics formatting and LD-block annotation** | [bcftools](https://samtools.github.io/bcftools/bcftools.html) |
 | **Summary-statistics imputation** | [bcftools](https://samtools.github.io/bcftools/bcftools.html), [tabix](https://www.htslib.org/doc/tabix.html) for harmonising the imputed results |
 | **Genotype preparation and PCA** | [PLINK 1.9](https://www.cog-genomics.org/plink/1.9/), [PLINK 2.0](https://www.cog-genomics.org/plink/2.0/strat#pca) |
-| **Manhattan plots** | [R](https://www.r-project.org/), [ggplot2](https://ggplot2.tidyverse.org/) |
+| **Visualization** | [R](https://www.r-project.org/), [ggplot2](https://ggplot2.tidyverse.org/) |
 | **Locus discovery with COJO and conditional analysis** | [GCTA-COJO](https://yanglab.westlake.edu.cn/software/gcta/#COJO) |
 | **Fine-mapping** | [susieR](https://stephenslab.github.io/susieR/), [PLINK 1.9](https://www.cog-genomics.org/plink/1.9/), [PLINK 2.0](https://www.cog-genomics.org/plink/2.0/), [FINEMAP](https://www.christianbenner.com/), [LDstore](https://www.christianbenner.com/), [BGENIX](https://enkre.net/cgi-bin/code/bgen/dir?ci=tip) |
 | **Gene, gene-set, and gene-property analysis** | [MAGMA](https://cncr.nl/research/magma/), [GCTA](https://yanglab.westlake.edu.cn/software/gcta/) |

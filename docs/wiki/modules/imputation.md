@@ -230,7 +230,7 @@ that apply to the combined results.
 | --- | --- |
 | `--apply-filter` | Add variant filtering before and after imputation when used in this workflow. |
 | `--apply-imputation` | Add imputation to a workflow selected for another analysis. Selecting `--modules imputation` already includes this step. |
-| `--apply-manhattan` | Add a Manhattan plot to the workflow. |
+| `--apply-visualization` | Add a Manhattan plot to the workflow. |
 
 ### Re-harmonisation CLI options
 

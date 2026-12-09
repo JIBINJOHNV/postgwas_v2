@@ -111,7 +111,7 @@ Edit the export with your verified settings and resource paths, then validate
 it again. Configuration validation is not a check of every reference file.
 Harmonisation reads the sheet through `--sample-sheet` and this YAML through
 `--run-config`; keep them as separate files. Most direct commands accept run
-configuration, but direct Manhattan and pathway enrichment currently do not.
+configuration, but direct pathway enrichment currently does not.
 See [Configuration](../core/configuration.md) and follow the connected
 [Quick Start](quick-start.md) for complete analysis commands.
 

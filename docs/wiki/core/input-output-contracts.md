@@ -26,7 +26,7 @@ Pipeline help hides artifacts created by preceding steps and continues to show
 external resources that the workflow cannot create.
 
 Not every direct command accepts a `--run-config` file. In particular,
-standalone Manhattan and pathway enrichment currently expose no such option.
+standalone pathway enrichment currently exposes no such option.
 This does not remove their validation requirements; use their documented CLI
 inputs and see [Configuration](configuration.md) for the supported boundaries.
 

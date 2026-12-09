@@ -67,8 +67,8 @@ def validator():
             "--modules gcta_gene --method fastbat_set --fastbat-set-list sets.txt",
         ),
         (
-            "--modules magma heritability --apply-filter --apply-imputation --apply-manhattan",
-            "--modules magma heritability --apply-filter --apply-imputation --apply-manhattan",
+            "--modules magma heritability --apply-filter --apply-imputation --apply-visualization",
+            "--modules magma heritability --apply-filter --apply-imputation --apply-visualization",
         ),
         ("--apply-filter", "--apply-filter"),
     ],

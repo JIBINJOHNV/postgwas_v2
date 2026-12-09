@@ -126,7 +126,7 @@ default.
 | `--help`, `-h` | Show the options for the selected pipeline steps and exit. |
 | `--apply-filter` | Add filtering before another selected analysis. Use `--modules sumstat_filter` for a filtering-only run. |
 | `--apply-imputation` | Add [summary-statistics imputation](imputation.md) to the plan. |
-| `--apply-manhattan` | Add a [Manhattan plot](manhattan.md) to the plan. |
+| `--apply-visualization` | Add a [Manhattan plot](visualization.md) to the plan. |
 
 Additional analysis steps can have their own input or resource requirements. Inspect the help for the combined plan before you run it. If
 the plan includes both filtering and QC summary, a shared CLI policy flag

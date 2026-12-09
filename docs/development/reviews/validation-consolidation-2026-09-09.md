@@ -43,7 +43,7 @@ pre-existing working-tree changes.
 | Shared evidence and presentation | `src/postgwas/core/input_validation.py`, `src/postgwas/core/validation_reporting.py`, `src/postgwas/core/pipeline_logging.py`, `src/postgwas/core/ui/progress.py` |
 | Pipeline integration | `src/postgwas/pipeline/cli.py`, `src/postgwas/pipeline/validation_reporting.py` |
 | Configuration | `src/postgwas/config/defaults/application.yaml`, `src/postgwas/config/models/logging.py` |
-| Module integrations | `src/postgwas/modules/filtering/reporting.py`, `src/postgwas/modules/filtering/sumstat_filter.py`, `src/postgwas/modules/qc_summary/reporting.py`, `src/postgwas/modules/manhattan/service.py`, `src/postgwas/modules/flames/service.py`, `src/postgwas/modules/enrichment/main.py` |
+| Module integrations | `src/postgwas/modules/filtering/reporting.py`, `src/postgwas/modules/filtering/sumstat_filter.py`, `src/postgwas/modules/qc_summary/reporting.py`, `src/postgwas/modules/visualization/service.py`, `src/postgwas/modules/flames/service.py`, `src/postgwas/modules/enrichment/main.py` |
 | Regression tests | `tests/test_validation_consolidation.py` (new), `tests/test_file_validation_reporting.py`, `tests/test_pipeline_validation_reporting.py` |
 | Rules and documentation | `AGENTS.md`, `docs/wiki/core/pipeline-input-validation.md`, `docs/wiki/core/pipeline-workflow.md`, this verification record |
 
@@ -70,7 +70,7 @@ R_LIBS_USER=/dev/null python -B -m pytest -q -ra --tb=short -p no:cacheprovider 
   tests/test_flames_handoff.py tests/test_terminal_style.py \
   tests/test_screen_logging.py tests/test_core_helpers.py \
   tests/test_configuration.py tests/test_single_cell_file_validation.py \
-  tests/test_ld_annotation.py tests/test_manhattan.py
+  tests/test_ld_annotation.py tests/test_visualization.py
 ```
 
 The actual run set `--basetemp` to an invocation-owned temporary directory.
@@ -96,7 +96,7 @@ literature-based decision.
 
 ## Outstanding verification and pre-existing issues
 
-1. `tests/test_manhattan.py::test_native_coding_highlight_keeps_unannotated_sites`
+1. `tests/test_visualization.py::test_native_coding_highlight_keeps_unannotated_sites`
    is skipped: a tested split-vep-enabled executable is not configured. The local
    `bcftools plugin -l` lists only `liftover`. Remaining work: provide that
    executable through `POSTGWAS_TEST_SPLIT_VEP_BCFTOOLS` and rerun the native test.

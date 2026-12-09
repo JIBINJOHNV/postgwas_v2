@@ -22,7 +22,7 @@ inventory. The current public commands map to Wiki pages as follows.
 | `caldera` | PoPS plus fine-mapped credible sets | [CALDERA](../modules/caldera.md) |
 | `flames` | Validated FLAMES effector-gene prioritization | [FLAMES](../modules/flames.md) |
 | `mixer` | MiXeR/GSA-MiXeR | [MiXeR](../modules/mixer.md) |
-| `manhattan` | Association plots | [Manhattan Plots](../modules/manhattan.md) |
+| `visualization` (pipeline) | Association plots | [Visualization](../modules/visualization.md) |
 | `pathway_enrichment` | Multi-provider gene-list enrichment | [Pathway Enrichment](../modules/pathway-enrichment.md) |
 | `pipeline` | Dependency planning and execution | [Pipeline Workflow](../core/pipeline-workflow.md) |
 | `config` | Validate/show/export configuration | [Configuration](../core/configuration.md) |

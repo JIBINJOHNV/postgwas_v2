@@ -64,17 +64,17 @@ def preflight_formatter(
     )
 
 
-def preflight_manhattan(
+def preflight_visualization(
     args: argparse.Namespace,
     *,
     preflight_evidence=None,
 ) -> PipelinePreflightEvidence:
     require_pipeline_input_vcf(preflight_evidence)
-    from postgwas.modules.manhattan.service import resolve_plot_inputs
+    from postgwas.modules.visualization.service import resolve_plot_inputs
 
     _, indexed, rscript, runtime = resolve_plot_inputs(args)
     return pipeline_preflight_evidence(
-        "manhattan",
+        "visualization",
         preflight_evidence,
         resources={"rscript": rscript, "bcftools": indexed.bcftools, "runtime": runtime},
         deferred_checks=("Validate filtered point data and rendered plot before completion.",),
@@ -97,7 +97,7 @@ def preflight_qc_summary(
 
 __all__ = [
     "preflight_formatter",
-    "preflight_manhattan",
+    "preflight_visualization",
     "preflight_post_imputation_filter",
     "preflight_qc_summary",
     "preflight_sumstat_filter",

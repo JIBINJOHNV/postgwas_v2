@@ -398,13 +398,13 @@ def test_readme_connects_preparation_execution_and_result_review():
     assert "](docs/assets/postgwas-workflow.html)" not in text
     workflow = (REPOSITORY_ROOT / "docs/assets/postgwas-workflow.html").read_text(encoding="utf-8")
     # The figure's Manhattan-plot step is named "Visualization" and links to
-    # the module's direct-mode docs; the module produces a Manhattan plot
-    # only (see docs/wiki/modules/manhattan.md's own Limitations section --
+    # the module's pipeline-mode docs; the module produces a Manhattan plot
+    # only (see docs/wiki/modules/visualization.md's own Limitations section --
     # it explicitly does not also produce a QQ plot), so the figure and this
     # accessible fallback link must not claim otherwise.
     assert 'aria-label="PostGWAS workflow at a glance"' in workflow
     assert 'rel="noopener">Visualization</a>' in workflow
-    assert "docs/wiki/modules/manhattan.md#direct-mode" in workflow
+    assert "docs/wiki/modules/visualization.md#pipeline-mode" in workflow
 
 
 def test_readme_sample_sheet_summary_preserves_source_requirements():

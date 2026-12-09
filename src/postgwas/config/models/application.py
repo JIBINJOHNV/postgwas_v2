@@ -24,7 +24,7 @@ from postgwas.config.models.modules import (
     LDSCConfig,
     MagmaConfig,
     MagmaCovarConfig,
-    ManhattanConfig,
+    VisualizationConfig,
     MixerConfig,
     PopsConfig,
     QCSummaryConfig,
@@ -50,7 +50,7 @@ class ModulesConfig(StrictModel):
     ldsc: LDSCConfig
     magma: MagmaConfig
     magmacovar: MagmaCovarConfig
-    manhattan: ManhattanConfig
+    visualization: VisualizationConfig
     mixer: MixerConfig
     pops: PopsConfig
     qc_summary: QCSummaryConfig

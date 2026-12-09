@@ -65,7 +65,7 @@ BOXES = [
     # doesn't need their width. Right-aligned with row 1's right edge (158).
     dict(id="visualization", x=123, y=89, w=35, h=17, style=GREEN,
          title="Visualization",
-         href=wiki("docs/wiki/modules/manhattan.md#direct-mode"),
+         href=wiki("docs/wiki/modules/visualization.md#pipeline-mode"),
          desc=[]),
 
     # --- Downstream bar ---

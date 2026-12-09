@@ -55,7 +55,7 @@ for a downstream analysis, use the
 - [Filtering](modules/filtering.md)
 - [Formatting](modules/formatting.md)
 - [QC Summary](modules/qc-summary.md)
-- [Manhattan Plots](modules/manhattan.md)
+- [Visualization](modules/visualization.md)
 - [Imputation](modules/imputation.md)
 - [LD Annotation](modules/ld-annotation.md)
 - [LD Clumping](modules/ld-clumping.md)

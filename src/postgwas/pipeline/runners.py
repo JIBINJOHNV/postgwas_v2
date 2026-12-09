@@ -1512,13 +1512,13 @@ def run_heritability_runner(args, ctx):
         args.output_directory = root
 
 
-def run_manhattan_runner(args, ctx):
-    from postgwas.modules.manhattan.service import run_assoc_plot_direct
+def run_visualization_runner(args, ctx):
+    from postgwas.modules.visualization.service import run_visualization
 
-    root = setup_subdir(args, "manhattan")
+    root = setup_subdir(args, "visualization")
     try:
-        outputs = run_assoc_plot_direct(args)
-        ctx["manhattan"] = outputs
+        outputs = run_visualization(args)
+        ctx["visualization"] = outputs
         return outputs
     finally:
         args.output_directory = root

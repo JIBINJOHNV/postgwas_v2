@@ -134,7 +134,7 @@ stops validation before QC runs.
 | `--help`, `-h` | Show the options for the selected pipeline steps and exit. |
 | `--apply-filter` | Add [filtering](filtering.md) to the plan. This can change which variants reach QC. |
 | `--apply-imputation` | Add [summary-statistics imputation](imputation.md). This can change the VCF that reaches QC. |
-| `--apply-manhattan` | Add a [Manhattan plot](manhattan.md) to the workflow. |
+| `--apply-visualization` | Add a [Manhattan plot](visualization.md) to the workflow. |
 
 The last four switches add analyses with their own input or resource
 requirements. Inspect the help for the combined plan before you run it. If

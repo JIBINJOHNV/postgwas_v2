@@ -5,15 +5,15 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from postgwas.config.models.common import ModuleConfig
 
 
-class ManhattanConfig(ModuleConfig):
+class VisualizationConfig(ModuleConfig):
     model_config = ConfigDict(allow_inf_nan=False)
     significance_threshold: float = Field(gt=0, le=1)
     suggestive_threshold: float = Field(gt=0, le=1)
-    autosome_count: int = Field(gt=0)
+    # GRCh37 and GRCh38 both define 22 primary autosomes.
+    autosome_count: int = Field(gt=0, le=22)
     minimum_af: float = Field(ge=0, le=0.5)
     minimum_neglog10_p: float = Field(ge=0)
     loglog_pvalue: float = Field(gt=1)
-    cytoband_ratio: float = Field(gt=0)
     maximum_height: float | None = Field(gt=0)
     chromosome_spacing: int = Field(ge=0)
     width: float = Field(gt=0)

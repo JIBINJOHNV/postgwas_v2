@@ -64,7 +64,7 @@ postgwas/
     caldera/
     flames/
     ldsc/
-    manhattan/
+    visualization/
     enrichment/providers/
     mixer/
     gcta_gene/

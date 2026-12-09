@@ -325,7 +325,7 @@ def test_direct_failure_without_scientific_outputs_does_not_fingerprint_inputs(t
 
     def operation():
         screen = output / cfg.logging.screen_log_file
-        audit = output / cfg.logging.file_validation.direct_report_file.format(command="manhattan")
+        audit = output / cfg.logging.file_validation.direct_report_file.format(command="visualization")
         diagnostics = [screen, audit, screen.parent / cfg.logging.filename]
         if failure == "startup":
             diagnostics.append(output / "module_preflight_report.txt")
@@ -340,7 +340,7 @@ def test_direct_failure_without_scientific_outputs_does_not_fingerprint_inputs(t
 
     def invoke():
         return run_direct_with_checkpoint(
-            operation, module_name="manhattan", public_command="manhattan",
+            operation, module_name="visualization", public_command="visualization",
             arguments=("--vcf", str(source)), configuration=cfg, output_directory=output,
         )
 

@@ -150,7 +150,7 @@ the pipeline can start.
 | `--modules heritability` | **Required.** Select the LDSC heritability pipeline. The formatter runs automatically. |
 | `--apply-filter` | Add QC filtering before downstream analysis. [Variant filtering](filtering.md) |
 | `--apply-imputation` | Add summary-statistics imputation before downstream analysis. [Imputation](imputation.md) |
-| `--apply-manhattan` | Add a Manhattan plot. [Manhattan plots](manhattan.md) |
+| `--apply-visualization` | Add a Manhattan plot. [Manhattan plots](visualization.md) |
 
 ### Reference resources and executables
 

@@ -93,9 +93,9 @@ wiki:
       slug: QC-Summary
       source: docs/wiki/modules/qc-summary.md
       section: Analysis Modules
-    - title: Manhattan Plots
-      slug: Manhattan-Plots
-      source: docs/wiki/modules/manhattan.md
+    - title: Visualization
+      slug: Visualization
+      source: docs/wiki/modules/visualization.md
       section: Analysis Modules
     - title: Imputation
       slug: Imputation

@@ -96,7 +96,7 @@ the formatter contracts, executables and reference requirements are not.
 | `flames`, standard clumping | `ld_clump → formatter → magma → magmacovar → pops → finemap → flames` |
 | `heritability` | `formatter → heritability` |
 | `mixer` | `formatter → mixer` |
-| `manhattan` | `manhattan` |
+| `visualization` | Pipeline only |
 
 FLAMES receives evidence from fine-mapping, MAGMA, MAGMAcovar and PoPS.
 CALDERA consumes PoPS and credible sets, not K-POPS or MAGMAcovar outputs.
@@ -134,11 +134,11 @@ change both directory numbers and required references.
 
 List heritability as a target. With at least one explicit target, the
 pipeline can also add filtering, imputation, or plotting through
-`--apply-filter`, `--apply-imputation`, or `--apply-manhattan`.
+`--apply-filter`, `--apply-imputation`, or `--apply-visualization`.
 
 ```console
 postgwas pipeline \
-  --modules magma imputation manhattan heritability \
+  --modules magma imputation visualization heritability \
   --help
 ```
 

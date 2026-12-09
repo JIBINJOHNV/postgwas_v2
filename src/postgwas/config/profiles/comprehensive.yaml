@@ -11,7 +11,7 @@ pipeline:
     - pops
     - flames
     - ldsc
-    - manhattan
+    - visualization
     - qc_summary
 modules:
   filtering: {enabled: true}
@@ -25,5 +25,5 @@ modules:
   pops: {enabled: true}
   flames: {enabled: true}
   ldsc: {enabled: true}
-  manhattan: {enabled: true}
+  visualization: {enabled: true}
   qc_summary: {enabled: true}

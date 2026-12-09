@@ -228,7 +228,7 @@ RESOURCE_REPORTERS = {
     "sumstat_filter": _already_recorded,
     "post_imputation_filter": _already_recorded,
     "formatter": _already_recorded,
-    "manhattan": _already_recorded,
+    "visualization": _already_recorded,
     "qc_summary": _already_recorded,
     "annot_ldblock": _already_recorded,
     "magma": _already_recorded,

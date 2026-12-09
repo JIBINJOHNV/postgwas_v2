@@ -89,7 +89,7 @@ def build_pipeline_plan(
     *,
     apply_filter: bool = False,
     apply_imputation: bool = False,
-    apply_manhattan: bool = False,
+    apply_visualization: bool = False,
     registry: ModuleRegistry = REGISTRY,
     dependency_overrides: Mapping[str, Iterable[str]] | None = None,
 ) -> PipelinePlan:
@@ -107,8 +107,8 @@ def build_pipeline_plan(
         requested.insert(0, "sumstat_filter")
     if apply_imputation and "imputation" not in requested:
         requested.append("imputation")
-    if apply_manhattan and "manhattan" not in requested:
-        requested.append("manhattan")
+    if apply_visualization and "visualization" not in requested:
+        requested.append("visualization")
 
     active = _dependency_order(requested, registry, dependency_overrides or {})
     active_set = set(active)
@@ -162,8 +162,8 @@ def build_pipeline_plan(
         ):
             steps.append(name)
 
-    if "manhattan" in active_set:
-        steps.append("manhattan")
+    if "visualization" in active_set:
+        steps.append("visualization")
     if "qc_summary" in active_set:
         steps.append("qc_summary")
 
