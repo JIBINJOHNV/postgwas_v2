@@ -21,7 +21,7 @@ do not meet the [study-VCF provenance boundary](input-output-contracts.md#postgw
 ## Downstream standalone commands
 
 Downstream modules with standalone commands include `formatter`,
-`imputation`, `annot_ldblock`, `ld_clump`, `manhattan`, `heritability`,
+`imputation`, `annot_ldblock`, `ld_clump`, `manhattan`,
 `finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `magmacovar`, `single_cell`,
 `pops`, `kpops`, `caldera`, `flames`, `mixer`, and `pathway_enrichment`. Their
 exact installed names are shown by `postgwas --help`.

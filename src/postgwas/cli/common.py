@@ -1872,56 +1872,25 @@ def _parse_ldsc_chisq_max(value: str) -> float | str:
         raise argparse.ArgumentTypeError("expected a positive number or auto") from exc
 
 
-def get_ldsc_common_parser(
-    add_help: bool = False,
-    *,
-    pipeline_mode: bool = False,
-) -> argparse.ArgumentParser:
-    """
-    Arguments shared by LDSC DIRECT and PIPELINE modes.
-
-    DIRECT mode:
-        --ldsc-input    → formatter-created LDSC input table
-        --merge-alleles → HapMap3 SNP+allele list (w_hm3.snplist)
-        --ref-ld-chr    → eur_w_ld_chr/ (directory)
-        --w-ld-chr      → eur_w_ld_chr/ (directory)
-        --samp-prev / --pop-prev
-
-    PIPELINE mode:
-        formatter output is supplied to the service by the pipeline context
-        --merge-alleles → HapMap3 SNP+allele list (w_hm3.snplist)
-        --info-min / --maf-min used during munge_sumstats
-        (ref/w ld-chr + prevs also used)
-    """
+def get_ldsc_pipeline_parser(add_help: bool = False) -> argparse.ArgumentParser:
+    """Return LDSC options for the heritability pipeline target."""
     from postgwas.config import load_configuration
     from postgwas.config.models.common import GenomeBuild, Population
     from postgwas.core.ui import help_with_default
 
     defaults = load_configuration()
     module = defaults.modules.ldsc
-    if pipeline_mode:
-        sample_prevalence_help = (
-            "Optional sample-prevalence override for liability-scale h². When "
-            "population prevalence is set and no CLI or YAML sample prevalence "
-            "is supplied, PostGWAS uses the formatter-returned value; it does "
-            "not recalculate it"
-        )
-        population_prevalence_help = (
-            "Population prevalence that activates liability-scale h². Sample "
-            "prevalence comes from CLI or YAML, or from the formatter result "
-            "when neither supplies it"
-        )
-    else:
-        sample_prevalence_help = (
-            "Sample prevalence for liability-scale h². Direct mode requires "
-            "it from --samp-prev or YAML together with population prevalence; "
-            "PostGWAS does not calculate or infer it"
-        )
-        population_prevalence_help = (
-            "Population prevalence for liability-scale h². Direct mode also "
-            "requires sample prevalence from --samp-prev or YAML; omit population "
-            "prevalence to run observed-scale h² only"
-        )
+    sample_prevalence_help = (
+        "Optional sample-prevalence override for liability-scale h². When "
+        "population prevalence is set and no CLI or YAML sample prevalence "
+        "is supplied, PostGWAS uses the formatter-returned value; it does "
+        "not recalculate it"
+    )
+    population_prevalence_help = (
+        "Population prevalence that activates liability-scale h². Sample "
+        "prevalence comes from CLI or YAML, or from the formatter result "
+        "when neither supplies it"
+    )
     parser = argparse.ArgumentParser(add_help=add_help)
 
     reference_files = parser.add_argument_group("LDSC reference files")
@@ -2016,20 +1985,19 @@ def get_ldsc_common_parser(
             module.population_prevalence,
         ),
     )
-    if pipeline_mode:
-        prev.add_argument(
-            "--samp-prev-warning-threshold",
-            dest="ldsc_sample_prevalence_warning_threshold",
-            metavar="VALUE",
-            type=float,
-            default=argparse.SUPPRESS,
-            help=help_with_default(
-                "Absolute difference above which an explicit sample prevalence "
-                "and the formatter-derived value produce a warning; values are "
-                "expressed as proportions",
-                module.sample_prevalence_comparison.warning_absolute_difference,
-            ),
-        )
+    prev.add_argument(
+        "--samp-prev-warning-threshold",
+        dest="ldsc_sample_prevalence_warning_threshold",
+        metavar="VALUE",
+        type=float,
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Absolute difference above which an explicit sample prevalence "
+            "and the formatter-derived value produce a warning; values are "
+            "expressed as proportions",
+            module.sample_prevalence_comparison.warning_absolute_difference,
+        ),
+    )
 
     regression = parser.add_argument_group("LDSC heritability settings")
     regression.add_argument(
@@ -2176,14 +2144,6 @@ def get_ldsc_common_parser(
     )
 
     return parser
-
-
-def get_ldsc_pipeline_parser(
-    add_help: bool = False,
-) -> argparse.ArgumentParser:
-    """Return LDSC options with pipeline-specific prevalence guidance."""
-    return get_ldsc_common_parser(add_help=add_help, pipeline_mode=True)
-
 
 
 def get_assoc_plot_parser(add_help=False):

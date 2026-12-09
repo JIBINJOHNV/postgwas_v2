@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `heritability` command estimates single-trait SNP heritability with LDSC on
+The `heritability` pipeline target estimates single-trait SNP heritability with LDSC on
 formatter-created summary statistics, always on the observed scale and
 optionally on the liability scale.
 
@@ -33,55 +33,16 @@ traits with defensible prevalence values.
 
 ## Input requirements
 
-- `<dataset>_ldsc_input.tsv` from the formatter.
-- An existing HapMap3-style merge-alleles file. It is required by both the
-  direct `heritability` command and the heritability pipeline.
+- An indexed, single-sample PostGWAS-harmonised GWAS-VCF.
+- An existing HapMap3-style merge-alleles file.
 - Matching per-chromosome reference LD scores and regression weights.
 - Installed `munge_sumstats.py` and `ldsc.py` entry points.
-
-## Direct mode
-
-```text
-postgwas heritability --ldsc-input PATH [options]
-```
-
-### Observed-scale heritability
-
-```console
-postgwas heritability \
-  --ldsc-input formatted/STUDY_ldsc_input.tsv \
-  --merge-alleles reference/w_hm3.snplist \
-  --ref-ld-chr reference/eur_w_ld_chr \
-  --w-ld-chr reference/eur_w_ld_chr \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-### Observed and liability scales
-
-The prevalence values below illustrate a study with 20% cases and 1% population
-prevalence. Replace them with justified values for the study and target
-population; they are not recommended defaults.
-
-```console
-postgwas heritability \
-  --ldsc-input formatted/STUDY_ldsc_input.tsv \
-  --merge-alleles reference/w_hm3.snplist \
-  --ref-ld-chr reference/eur_w_ld_chr \
-  --w-ld-chr reference/eur_w_ld_chr \
-  --info-min 0.9 \
-  --maf-min 0.01 \
-  --samp-prev 0.20 \
-  --pop-prev 0.01 \
-  --dataset-id STUDY \
-  --output-directory results
-```
 
 ## Pipeline mode
 
 The pipeline begins with an indexed, single-sample PostGWAS-harmonised VCF and
 creates the LDSC formatter table. Supply the merge-alleles list, reference
-LD-score directory and weight directory; do not supply `--ldsc-input`.
+LD-score directory and weight directory.
 
 ### Observed-scale heritability
 
@@ -134,7 +95,7 @@ minimum INFO 0.9, minimum MAF 0.01, no explicit minimum N, chunk size 5,000,000,
 prevalence, explicit two-step cutoff, or explicit maximum chi-square. Covariance,
 delete-value, and retained-MAF outputs are off. Explicit CLI options override the
 matching YAML values; omitted CLI options do not own separate defaults. Run
-`postgwas heritability --help` for the complete override list.
+`postgwas pipeline --modules heritability --help` for the complete override list.
 
 The `null` values for `minimum_n`, `two_step`, and `chisq_max` mean that
 PostGWAS omits `--n-min`, `--two-step`, and `--chisq-max`; it does not calculate
@@ -220,8 +181,6 @@ continues after a warning and liability-scale h² uses the CLI/YAML value. To us
 the GWAS-VCF case fraction instead, stop the pre-run analysis and rerun without
 `--samp-prev`, also leaving `modules.ldsc.sample_prevalence` unset. The pipeline
 option `--samp-prev-warning-threshold` can override the YAML warning threshold.
-Direct execution has no formatter result to compare and therefore uses the
-provided value after schema validation.
 
 In the one pre-run terminal comparison block, the threshold breach and comparison
 status remain yellow warnings. When the difference exceeds the threshold, the
@@ -230,8 +189,7 @@ style. It states both prevalence values, identifies which value LDSC will use,
 and explains how to retain or replace that value. Screen logs remain plain text
 without terminal escape codes.
 
-Direct execution must supply both values for liability-scale analysis. If
-population prevalence is omitted, PostGWAS runs observed-scale heritability only;
+If population prevalence is omitted, PostGWAS runs observed-scale heritability only;
 a sample prevalence supplied on its own does not trigger liability conversion.
 
 When both prevalence values are available, PostGWAS keeps LDSC responsible for
@@ -270,9 +228,8 @@ Each reference chromosome requires its `.l2.ldscore.gz` file and the selected
 its `.l2.ldscore.gz` file; LDSC reads SNP counts from the reference files and
 does not read `.M` files from the weights path.
 
-`--merge-alleles` is deliberately the same option name in direct formatter,
-direct heritability, and pipeline modes. It is optional only for
-`postgwas formatter --format ldsc`; analysis modes require it.
+The heritability pipeline requires `--merge-alleles`. The standalone
+`postgwas formatter --format ldsc` command accepts it as an optional input.
 
 ## Processing steps
 
@@ -338,7 +295,7 @@ uninformative for low-heritability traits or mismatched LD references.
 Missing merge-alleles path, incompatible HapMap3 IDs/alleles, wrong reference
 population/build, missing chromosome LD-score files, invalid prevalence, or
 LDSC entry points absent from the active environment. Default resume reuses a
-completed direct run only when its shared checkpoint and outputs validate.
+completed pipeline stage only when its shared checkpoint and outputs validate.
 Existing files that cannot be reused or safely restarted through that
 checkpoint may instead stop execution before the LDSC service changes them.
 Review the reported files and restart decision; use `--overwrite` for an

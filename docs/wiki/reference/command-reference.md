@@ -11,7 +11,6 @@ inventory. The current public commands map to Wiki pages as follows.
 | `imputation` | PRED-LD summary-statistic imputation | [Imputation](../modules/imputation.md) |
 | `annot_ldblock` | LD-block INFO annotation | [LD Annotation](../modules/ld-annotation.md) |
 | `ld_clump` | Independent signals and loci | [LD Clumping](../modules/ld-clumping.md) |
-| `heritability` | Single-trait LDSC h² | [LDSC Heritability](../modules/ldsc.md) |
 | `finemap` | SuSiE-RSS or FINEMAP | [Fine Mapping](../modules/fine-mapping.md) |
 | `magma` | MAGMA gene/gene-set analysis | [MAGMA](../modules/magma.md) |
 | `gcta_gene` | GCTA fastBAT/mBAT-combo | [GCTA Gene Analysis](../modules/gcta-gene.md) |
@@ -45,7 +44,7 @@ column identifies the section below `modules` and the value supplied to
 | `annot_ldblock` | `annot_ldblock` | `ld_annotation` |
 | `ld_clump` | `ld_clump` | `ld_clumping` |
 | `finemap` | `finemap` | `fine_mapping` |
-| `heritability` | `heritability` | `ldsc` |
+| Pipeline only | `heritability` | `ldsc` |
 | Pipeline only | `qc_summary` | `qc_summary` |
 | `pathway_enrichment` | Standalone only | `enrichment` |
 

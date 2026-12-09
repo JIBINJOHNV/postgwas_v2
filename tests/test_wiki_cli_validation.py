@@ -417,6 +417,15 @@ def test_qc_is_available_only_as_a_pipeline_target():
     assert REGISTRY.require_pipeline_enabled("qc_summary").runner
 
 
+def test_heritability_is_available_only_as_a_pipeline_target():
+    from postgwas.pipeline.registry import REGISTRY
+
+    assert "heritability" not in REGISTRY.commands()
+    target = REGISTRY.require_pipeline_enabled("heritability")
+    assert target.runner
+    assert "formatter" in target.dependencies
+
+
 @pytest.mark.parametrize("width", [80, 120])
 def test_top_level_help_lists_all_public_commands_and_pipeline_targets(monkeypatch, width):
     from io import StringIO

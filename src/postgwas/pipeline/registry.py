@@ -584,7 +584,6 @@ MODULES = (
     ModuleSpec(
         "heritability",
         "Estimate SNP heritability with LDSC.",
-        cli_entrypoint="postgwas.modules.ldsc.cli:main",
         dependencies=("formatter",),
         parser_factories=COMMON + (
             "postgwas.cli.common:get_ldsc_pipeline_parser",
