@@ -1,125 +1,197 @@
-# LDSC Heritability
+# Run LDSC heritability
 
-## Purpose
+Use `postgwas pipeline --modules heritability` to estimate single-trait SNP
+heritability from a harmonised GWAS-VCF. The pipeline prepares the LDSC input,
+runs munging, and reports observed-scale h². For a binary trait, you can also
+report liability-scale h² by supplying the population prevalence.
 
-The `heritability` pipeline target estimates single-trait SNP heritability with LDSC on
-formatter-created summary statistics, always on the observed scale and
-optionally on the liability scale.
+## On this page
 
-## What the analysis does
+- [Input requirements](#input-requirements)
+- [Command examples](#command-examples)
+  - [Estimate observed-scale heritability](#estimate-observed-scale-heritability)
+  - [Report liability-scale heritability using the GWAS case fraction](#report-liability-scale-heritability-using-the-gwas-case-fraction)
+  - [Supply an explicit case fraction](#supply-an-explicit-case-fraction)
+  - [Export and inspect configuration](#export-and-inspect-configuration)
+- [LD-score references](#ld-score-references)
+- [CLI options](#cli-options)
+  - [Inputs and dataset selection](#inputs-and-dataset-selection)
+  - [Run controls](#run-controls)
+  - [Workflow selection](#workflow-selection)
+  - [Reference resources and executables](#reference-resources-and-executables)
+  - [Formatting and munging](#formatting-and-munging)
+  - [Regression and additional outputs](#regression-and-additional-outputs)
+  - [Liability scale](#liability-scale)
+- [Outputs](#outputs)
+- [Next steps](#next-steps)
 
-In the pipeline, it first supplies the merge-alleles list to the LDSC formatter
-so duplicated rsIDs can be resolved by compatible alleles. It then supplies the
-same file to CBIIT `munge_sumstats.py` with INFO/MAF thresholds and calls
-`ldsc.py --h2` with reference LD scores and regression weights. It always runs
-observed-scale heritability. When population prevalence is provided, it also
-runs liability-scale heritability using explicit or formatter-returned sample
-prevalence.
-
-The liability call repeats the same deterministic LD-score regression with the
-same munged statistics, reference scores, weights, estimator settings, and
-jackknife blocks. In the pinned CBIIT implementation, sample and population
-prevalence are passed only to the final summary: LDSC multiplies h² and its
-standard error by the liability conversion factor after fitting the regression.
-The intercept and attenuation ratio are therefore shared regression findings,
-not separate observed- and liability-scale estimates. PostGWAS requires both
-values to match between the two logs before publishing any scientific output.
-
-## When to use it
-
-Use it after LDSC formatting to estimate common-variant heritability and assess
-the LDSC intercept/ratio. Liability-scale reporting is for appropriate binary
-traits with defensible prevalence values.
+[Export and edit a YAML configuration](#export-and-inspect-configuration)
 
 ## Input requirements
 
-- An indexed, single-sample PostGWAS-harmonised GWAS-VCF.
-- An existing HapMap3-style merge-alleles file.
-- Matching per-chromosome reference LD scores and regression weights.
-- Installed `munge_sumstats.py` and `ldsc.py` entry points.
+- An indexed, single-sample GWAS-VCF from [PostGWAS harmonisation](../harmonisation/run-harmonisation.md).
+  Use the same genome build as your LD reference.
+- A HapMap3-style merge-alleles file with unique rsIDs and allele pairs. The
+  pipeline uses rsIDs automatically and creates the LDSC summary-statistics table.
+- Chromosome-split [reference LD scores and regression weights](#ld-score-references).
+- An active PostGWAS environment with LDSC installed. The installer exposes
+  `ldsc.py` on the environment’s PATH, where PostGWAS finds it automatically.
+  [Installation guide](../getting-started/installation.md)
 
-## Pipeline mode
+The examples use absolute paths. Replace them with paths on your machine
+or with paths visible inside your container.
 
-The pipeline begins with an indexed, single-sample PostGWAS-harmonised VCF and
-creates the LDSC formatter table. Supply the merge-alleles list, reference
-LD-score directory and weight directory.
+<a id="pipeline-mode"></a>
 
-### Observed-scale heritability
+## Command examples
 
-```console
-postgwas pipeline \
-  --modules heritability \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --merge-alleles reference/w_hm3.snplist \
-  --ref-ld-chr reference/eur_w_ld_chr \
-  --w-ld-chr reference/eur_w_ld_chr \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-### Observed and liability scales
-
-For a binary GWAS whose case/control counts support formatter sample-prevalence
-calculation, supply the population prevalence and let the pipeline pass the
-validated formatter value:
+### Estimate observed-scale heritability
 
 ```console
 postgwas pipeline \
   --modules heritability \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --merge-alleles reference/w_hm3.snplist \
-  --ref-ld-chr reference/eur_w_ld_chr \
-  --w-ld-chr reference/eur_w_ld_chr \
-  --pop-prev 0.01 \
+  --vcf /project/studies/study.vcf.gz \
+  --merge-alleles /project/references/ldsc/w_hm3.snplist \
+  --ref-ld-chr /project/references/ldsc/eur_w_ld_chr \
+  --w-ld-chr /project/references/ldsc/eur_w_ld_chr \
   --dataset-id STUDY \
-  --output-directory results/heritability_liability_pipeline
+  --output-directory /project/results/heritability
 ```
 
-Replace `0.01` with a defensible population prevalence. If the study design
-requires an explicit sample prevalence, add `--samp-prev VALUE`; that value is
-used after validation and compared with the formatter's case fraction as
-described below. Population prevalence is not inferred from sample prevalence.
+See [Chi-square cutoff](#chi-square-cutoff) for fixed and automatic SNP filtering.
 
-## Parameters
+### Report liability-scale heritability using the GWAS case fraction
+
+For a binary GWAS with valid case and control counts, the formatter calculates
+the case fraction and passes it to LDSC. Supply a population prevalence as a
+proportion, using a value appropriate for your trait.
 
 ```console
-postgwas config export --module ldsc --style full --output ldsc.yaml
+postgwas pipeline \
+  --modules heritability \
+  --vcf /project/studies/study.vcf.gz \
+  --merge-alleles /project/references/ldsc/w_hm3.snplist \
+  --ref-ld-chr /project/references/ldsc/eur_w_ld_chr \
+  --w-ld-chr /project/references/ldsc/eur_w_ld_chr \
+  --dataset-id STUDY \
+  --output-directory /project/results/heritability_liability \
+  --pop-prev 0.01
 ```
 
-`src/postgwas/config/defaults/modules/ldsc.yaml` is the only source of LDSC
-analysis defaults. Formatter-specific sample-prevalence aggregation remains in
-`src/postgwas/config/defaults/modules/formatting.yaml`. The LDSC analysis
-configuration matches the repository-pinned CBIIT LDSC 3.0.1 implementation:
-minimum INFO 0.9, minimum MAF 0.01, no explicit minimum N, chunk size 5,000,000,
-200 jackknife blocks, `.l2.M_5_50` files, and no constrained intercept,
-prevalence, explicit two-step cutoff, or explicit maximum chi-square. Covariance,
-delete-value, and retained-MAF outputs are off. Explicit CLI options override the
-matching YAML values; omitted CLI options do not own separate defaults. Run
-`postgwas pipeline --modules heritability --help` for the complete override list.
+### Supply an explicit case fraction
 
-The `null` values for `minimum_n`, `two_step`, and `chisq_max` mean that
-PostGWAS omits `--n-min`, `--two-step`, and `--chisq-max`; it does not calculate
-or substitute those values. The pinned LDSC implementation therefore retains
-its conditional defaults:
+Supply the study case fraction as a proportion when the study design calls
+for an explicit value or the formatter cannot establish it. If the formatter also provides a case fraction,
+PostGWAS compares the two values and uses the explicit value.
 
-- During munging, when the input contains per-variant `N`, the minimum sample
-  size is the pandas-default 90th percentile of `N` divided by 1.5. This is not
-  0.67 times the maximum `N` unless the sample sizes are effectively constant.
-- For heritability with one reference LD-score annotation and an unconstrained
-  intercept, LDSC uses its two-step estimator with a chi-square cutoff of 30.
-- For heritability with multiple reference LD-score annotations, LDSC does not
-  use that automatic two-step setting. When no explicit maximum is supplied,
-  it uses `max(0.001 × max(N), 80)` as the maximum chi-square statistic.
+```console
+postgwas pipeline \
+  --modules heritability \
+  --vcf /project/studies/study.vcf.gz \
+  --merge-alleles /project/references/ldsc/w_hm3.snplist \
+  --ref-ld-chr /project/references/ldsc/eur_w_ld_chr \
+  --w-ld-chr /project/references/ldsc/eur_w_ld_chr \
+  --dataset-id STUDY \
+  --output-directory /project/results/heritability_explicit_prevalence \
+  --samp-prev 0.20 \
+  --pop-prev 0.01
+```
 
-With the packaged defaults, these settings are delegated to the pinned
-external LDSC code. Use `--chisq-max VALUE|auto` to select a hard filter.
+### Export and inspect configuration
 
-### Chi-square cutoff
+```console
+postgwas config export --pipeline heritability --style full --output /project/configs/heritability.yaml
+postgwas pipeline --modules heritability --help
+```
+
+Edit the exported file and pass it with `--run-config /project/configs/heritability.yaml`.
+Explicit CLI values override matching YAML values.
+
+## LD-score references
+
+Choose an LD reference appropriate for the GWAS ancestry and genome build.
+Supply directories with chromosome-split files for autosomes 1–22. The
+reference directory needs `.l2.ldscore.gz` and `.l2.M_5_50` files for every
+chromosome by default. The weights directory needs `.l2.ldscore.gz` files and
+can be the same directory. If you use `--not-M-5-50`, provide `.l2.M` files in
+the reference directory. [Reference resources](../reference/reference-resources.md)
+
+## CLI options
+
+Run `postgwas pipeline --modules heritability --help` to see the options in
+your installed version. Explicit CLI settings take precedence over the
+corresponding YAML values. Options marked **Required** must resolve before
+the pipeline can start.
+
+<a id="inputs-outputs-and-run-control"></a>
+
+### Inputs and dataset selection
+
+| Option | What it does |
+| --- | --- |
+| `--vcf PATH` | **Required.** Indexed PostGWAS-harmonised study GWAS-VCF. |
+| `--dataset-id NAME` | **Required.** Study label used in output filenames. Use ASCII letters, digits, underscores, or hyphens. |
+| `--output-directory PATH` | **Required.** Directory for pipeline results and logs. |
+| `--run-config PATH` | Load YAML settings and resources. Explicit CLI values override matching YAML values. |
+| `-h`, `--help` | Show options and examples for the selected workflow. |
+
+### Run controls
+
+| Option | What it does |
+| --- | --- |
+| `--resume` | Reuse validated checkpoints and resume from the first incomplete step. Enabled by default. |
+| `--overwrite` | Force a restart and replace eligible PostGWAS-owned outputs. Mutually exclusive with `--resume`. |
+| `--hide-screen` | Hide terminal output while retaining the screen transcript. |
+
+### Workflow selection
+
+| Option | What it does |
+| --- | --- |
+| `--modules heritability` | **Required.** Select the LDSC heritability pipeline. The formatter runs automatically. |
+| `--apply-filter` | Add QC filtering before downstream analysis. [Variant filtering](filtering.md) |
+| `--apply-imputation` | Add summary-statistics imputation before downstream analysis. [Imputation](imputation.md) |
+| `--apply-manhattan` | Add a Manhattan plot. [Manhattan plots](manhattan.md) |
+
+### Reference resources and executables
+
+| Option | What it does |
+| --- | --- |
+| `--merge-alleles PATH` | **Required.** SNP-and-allele list used to select allele-compatible HapMap3 variants for formatting and munging. |
+| `--ref-ld-chr PATH` | **Required.** Directory containing reference LD scores and SNP counts. |
+| `--w-ld-chr PATH` | **Required.** Directory containing regression-weight LD scores. |
+| `--ldsc-population CODE` | Declare the reference population for provenance. Choices are `EUR`, `AFR`, `EAS`, `SAS`, and `AMR`. |
+| `--ldsc-genome-build BUILD` | Declare `GRCh37` or `GRCh38`. When supplied, PostGWAS verifies that it matches the GWAS-VCF build. |
+| `--munge-sumstats-executable PATH_OR_COMMAND` | Override the CBIIT munging executable, which defaults to `munge_sumstats.py`. |
+
+### Formatting and munging
+
+| Option | What it does |
+| --- | --- |
+| `--duplicate-id-policy POLICY` | Resolve conflicting rsID records after exact duplicates are collapsed and alleles are matched. `exclude_all` (default) discards ambiguous groups, and `error` stops. `most_significant`, `highest_maf`, and `highest_info` require a unique best record with valid rankings. `lowest_p` ranks by lowest P, breaks ties by input order, and ranks missing values last. |
+| `--info-min`, `--ldsc-minimum-info VALUE` | Set the minimum imputation quality during munging. Default is 0.9. |
+| `--maf-min`, `--ldsc-minimum-maf VALUE` | Set the minimum minor allele frequency during munging. Default is 0.01. |
+| `--n-min N` | Set the minimum per-variant sample size. If omitted, LDSC derives the cutoff from per-variant N as the 90th percentile divided by 1.5. |
+| `--chunksize N` | Set rows read per munging chunk. Default is 5,000,000. |
+| `--keep-maf`, `--no-keep-maf` | Include or omit the frequency column in the munged output. Omitted by default. |
+
+### Regression and additional outputs
+
+| Option | What it does |
+| --- | --- |
+| `--intercept-h2 VALUE` | Fix the regression intercept. By default, LDSC estimates it. An explicit constrained intercept cannot be combined with `--two-step`. |
+| `--two-step CHI_SQUARE` | Set the chi-square cutoff for the first stage of the two-step estimator. For one LD-score annotation with a free intercept, LDSC defaults to 30 for intercept fitting. Higher-statistic SNPs can still enter the heritability fit. |
+| `--chisq-max VALUE\|auto` | Filter SNPs by their GWAS chi-square statistic. Default: unset. See [Chi-square cutoff](#chi-square-cutoff). |
+| `--n-blocks N` | Set the block-jackknife block count. Default is 200. |
+| `--not-M-5-50` | Use reference `.l2.M` files instead of the default common-SNP `.l2.M_5_50` files. |
+| `--print-cov`, `--no-print-cov` | Enable or disable covariance matrix output. Disabled by default. |
+| `--print-delete-vals`, `--no-print-delete-vals` | Enable or disable block-jackknife delete-value outputs. Disabled by default. |
+
+#### Chi-square cutoff
 
 For SNP $i$, the regression uses the GWAS statistic $\chi_i^2 = Z_i^2$.
 
 | Setting | SNPs entering the heritability regression |
-|---|---|
+| --- | --- |
 | Unset (PostGWAS default) | Ordinary single-annotation Python LDSC applies no hard cutoff. Multiple-annotation Python LDSC uses its upstream default cutoff. |
 | Fixed, e.g. `--chisq-max 40` | Python LDSC keeps SNPs with $Z_i^2 < 40$. |
 | Automatic, `--chisq-max auto` | For single-annotation runs, PostGWAS keeps SNPs with $Z_i^2 \le C$ among complete, LD-matched SNPs. |
@@ -140,186 +212,34 @@ Automatic mode preserves the original munged file, writes
 `<dataset>.chisq_filtered.sumstats.gz`, and records the cutoff and SNP counts
 in the LDSC service log.
 
-The canonical `use_m_5_50: true` setting selects common-SNP `.l2.M_5_50`
-files. The public CLI exposes only the original LDSC `--not-M-5-50` switch,
-whose displayed default is derived from that YAML setting. With the packaged
-configuration, the switch is not used (`Default: false`) and `.l2.M_5_50` files
-remain selected. Supplying `--not-M-5-50` overrides the resolved setting to
-false and selects `.l2.M` files.
+### Liability scale
 
-`--intercept-h2 VALUE` constrains the LD-score regression intercept to that
-value; it does not set h². Omit it to retain upstream LDSC's default of
-estimating the intercept from the data. A constrained intercept cannot be
-combined with an explicit `--two-step` estimator cutoff.
-
-`modules.ldsc.population` and `modules.ldsc.genome_build` both default to
-`null`. When explicitly supplied through `--ldsc-population` or
-`--ldsc-genome-build`, they are validated and recorded as provenance only.
-PostGWAS does not infer either declaration from filenames, and neither setting
-changes the LDSC command or selects reference files.
-
-Population prevalence activates liability-scale analysis, which also requires
-sample prevalence. In a pipeline, when population prevalence is provided and
-`--samp-prev` is omitted, the LDSC service uses only the `sample_prev` value
-calculated from GWAS-VCF case/control counts and returned by the formatter. It
-does not read the formatted table or recalculate sample prevalence. An explicit
-`--samp-prev` overrides the GWAS-VCF case fraction.
-When an explicit CLI or YAML sample prevalence is used in a pipeline, PostGWAS
-always compares it with the GWAS-VCF case fraction before invoking
-LDSC. The single pre-run screen block, canonical log, and returned result record
-both values, their absolute difference, the configured warning threshold, the
-case-fraction aggregation and range, and the GWAS-VCF case/control count ranges.
-The final summary does not repeat this block; it retains the warning completion
-status and reports the selected sample prevalence with the main findings. A
-difference greater than
-`modules.ldsc.sample_prevalence_comparison.warning_absolute_difference` produces
-a scientific warning; the packaged value is `0.01`, meaning one percentage
-point. A difference equal to `0.01` does not exceed the threshold.
-
-The explicit value remains authoritative and is not silently replaced. The run
-continues after a warning and liability-scale h² uses the CLI/YAML value. To use
-the GWAS-VCF case fraction instead, stop the pre-run analysis and rerun without
-`--samp-prev`, also leaving `modules.ldsc.sample_prevalence` unset. The pipeline
-option `--samp-prev-warning-threshold` can override the YAML warning threshold.
-
-In the one pre-run terminal comparison block, the threshold breach and comparison
-status remain yellow warnings. When the difference exceeds the threshold, the
-complete `Important — value selected` field uses the shared white-on-red attention
-style. It states both prevalence values, identifies which value LDSC will use,
-and explains how to retain or replace that value. Screen logs remain plain text
-without terminal escape codes.
-
-If population prevalence is omitted, PostGWAS runs observed-scale heritability only;
-a sample prevalence supplied on its own does not trigger liability conversion.
-
-When both prevalence values are available, PostGWAS keeps LDSC responsible for
-the liability conversion rather than reimplementing its formula. It validates
-that the observed and liability logs contain identical intercept and ratio
-values, including constrained intercepts, undefined ratios, and LDSC's negative-
-ratio message. Any difference, or a missing ratio without a constrained
-intercept, stops the run before staged results are published. The terminal and
-canonical log therefore report the intercept and ratio once; the liability
-result is labelled as a conversion of observed-scale h².
-
-The pinned [CBIIT LDSC logger](https://github.com/CBIIT/ldsc/blob/6c673952cee74bd5c57aef1555a03b1c015399a0/ldsc.py#L67-L81)
-is designed to duplicate each report line to stdout and the configured `.log`.
-Some supported executions can nevertheless exit successfully with a complete
-stdout report and a zero-byte log because the upstream file handle is not
-explicitly flushed or closed. In exactly that condition, PostGWAS saves the
-captured stdout as the staged LDSC log, applies the same strict h², standard
-error, intercept, and ratio validation, and records the recovery in the
-canonical log. It still stops for a non-zero command, empty stdout, unparseable
-metrics, or any missing optional output explicitly requested by configuration.
-
-For binary traits, the formatter first calculates
-`N_CASE / (N_CASE + N_CONTROL)` for every valid LDSC output variant. It then
-uses `modules.formatting.ldsc_sample_prevalence.aggregation` to reduce those
-fractions to one value. The schema permits `median` (default) or `mean`; it
-rejects `sum` because variant rows repeatedly describe the study sample rather
-than independent participant groups. The formatter records the aggregation,
-variant count, range, and final value, and the pipeline passes that returned
-value to this LDSC service. Quantitative traits return no sample prevalence.
-
-Reference and weight paths are directories to which LDSC appends chromosome
-numbers and the configured suffixes. The pinned upstream chromosome-split reader
-requires autosomes 1–22; PostGWAS validates all required files before execution.
-Each reference chromosome requires its `.l2.ldscore.gz` file and the selected
-`.l2.M_5_50` or `.l2.M` file. Each regression-weight chromosome requires only
-its `.l2.ldscore.gz` file; LDSC reads SNP counts from the reference files and
-does not read `.M` files from the weights path.
-
-The heritability pipeline requires `--merge-alleles`. The standalone
-`postgwas formatter --format ldsc` command accepts it as an optional input.
-
-## Processing steps
-
-Resolve the effective YAML-plus-CLI configuration once and record it. Validate
-all paths, LDSC entry points, and chromosome-split reference files. In pipeline
-mode, format after rsID and allele matching against the merge-alleles table;
-direct formatter output can also request this step explicitly. Munge with the
-identical reference, validate the `.sumstats.gz`, run observed-scale h², and then
-run liability-scale h² when prevalence is complete. Require parseable
-h²/intercept results and require the intercept and ratio to remain unchanged
-across both runs. Commands run in a module-owned staging directory; result files
-are published only after every requested output and scientific invariant
-validates.
+| Option | What it does |
+| --- | --- |
+| `--pop-prev VALUE` | Supply the target-population prevalence as a proportion to activate liability-scale reporting. |
+| `--samp-prev VALUE` | Override the study case fraction as a proportion. When population prevalence is supplied and this option is unset, PostGWAS uses the formatter-derived case fraction if available. |
+| `--samp-prev-warning-threshold VALUE` | Warn when the absolute difference between the supplied and formatter-derived sample prevalence exceeds this threshold. Default is 0.01, or one percentage point. The supplied value remains in use. |
 
 ## Outputs
 
-With output prefix `<output>/<dataset>`:
+The `heritability` stage writes results beneath the pipeline output directory.
 
-- `<dataset>.sumstats.gz` and munge side outputs;
-- `<dataset>.chisq_filtered.sumstats.gz` when `--chisq-max auto` is selected;
-- `logs/<dataset>_ldsc_service.log`, the canonical PostGWAS command and status log;
-- `run_metadata/resolved_config.yaml`, the effective configuration;
-- `<dataset>_h2.log` and LDSC result side files for observed scale;
-- `<dataset>_liability_h2.log` and side files when prevalence is complete.
+| File | What to review |
+| --- | --- |
+| `<dataset>.sumstats.gz` | Original munged summary statistics. |
+| `<dataset>.chisq_filtered.sumstats.gz` | Regression input written by `--chisq-max auto`. |
+| `<dataset>_h2.log` | Observed-scale h² and standard error, intercept, attenuation ratio, and SNP counts. |
+| `<dataset>_liability_h2.log` | Liability-scale h² and standard error when prevalence was supplied. The intercept and attenuation ratio describe the same fitted regression. |
+| `logs/<dataset>_ldsc_service.log` and `run_metadata/resolved_config.yaml` | Commands, validation, warnings, and effective settings. |
 
-After successful output validation, PostGWAS displays a concise LDSC summary by
-default: observed-scale h², intercept, attenuation ratio, any liability-scale
-conversion, prevalence provenance, conversion check, and result/log paths.
-`--hide-screen` suppresses the terminal display while preserving the same
-summary in the configured screen transcript. The canonical LDSC service log
-records one intercept and ratio, the observed h², and the converted liability h²
-as structured results.
+If enabled, `.cov`, `.delete`, and `.part_delete` files contain regression-scale
+quantities. Liability conversion applies to the reported h² and its standard error.
 
-When enabled, `--print-cov` adds `.cov`; `--print-delete-vals` adds `.delete`
-and `.part_delete` for each requested run. LDSC writes these regression and
-jackknife files before applying prevalence in its summary method. The observed-
-and liability-prefixed copies are therefore shared regression-scale artifacts,
-not separately converted liability-scale files.
+## Next steps
 
-## QC and logs
-
-Review formatter counts for rsIDs absent from the reference, allele mismatches,
-and duplicate groups resolved or left ambiguous. Then review SNPs
-read/merged/retained by munging, mean chi-square, h² estimate and standard error,
-intercept, attenuation ratio, and warnings about weak signal. Check that alleles
-and sample-size columns match the formatter contract. A pipeline prevalence-
-warning means the explicit CLI/YAML value differs from the case fraction
-calculated from the formatted data by more than the configured absolute
-threshold. The analysis continues with the explicit value. Verify the study
-ascertainment and remove the override when the formatter value is the intended
-sample prevalence. Comparisons at or below the threshold remain visible as
-informational checks rather than scientific warnings.
-
-## Interpretation
-
-Observed-scale h² is not liability-scale h². Population prevalence is not the
-sample case fraction. The intercept and attenuation ratio describe the fitted
-regression and are not liability converted. LDSC estimates can be unstable or
-uninformative for low-heritability traits or mismatched LD references.
-
-## Common problems
-
-Missing merge-alleles path, incompatible HapMap3 IDs/alleles, wrong reference
-population/build, missing chromosome LD-score files, invalid prevalence, or
-LDSC entry points absent from the active environment. Default resume reuses a
-completed pipeline stage only when its shared checkpoint and outputs validate.
-Existing files that cannot be reused or safely restarted through that
-checkpoint may instead stop execution before the LDSC service changes them.
-Review the reported files and restart decision; use `--overwrite` for an
-intentional restart under the shared ownership safeguards, or choose another
-`--output-directory`. Expected user/configuration
-errors are reported without a Python traceback; unexpected internal errors keep
-their traceback for diagnosis.
-
-## Limitations
-
-The public command is single-trait heritability only; it does not expose genetic
-correlation in this interface. A merge-alleles table can distinguish duplicated
-rsIDs only when exactly one record has a compatible allele pair; genuine
-ambiguity remains an error. Standard LDSC LD-score files do not contain a
-machine-readable genome-build or ancestry manifest. PostGWAS records the
-declared `modules.ldsc.population` and `modules.ldsc.genome_build` values and
-validates file completeness, but the user must verify that LD scores, weights,
-merge-alleles list, GWAS build,
-and ancestry come from one compatible reference release.
-
-## Scientific references
-
-- [Bulik-Sullivan et al. 2015, LD Score regression](https://doi.org/10.1038/ng.3211)
-- [Pinned CBIIT `ldsc.py` defaults](https://github.com/CBIIT/ldsc/blob/6c673952cee74bd5c57aef1555a03b1c015399a0/ldsc.py)
-- [Pinned CBIIT `munge_sumstats.py` defaults](https://github.com/CBIIT/ldsc/blob/6c673952cee74bd5c57aef1555a03b1c015399a0/munge_sumstats.py)
-- [Pinned CBIIT heritability and reference readers](https://github.com/CBIIT/ldsc/blob/6c673952cee74bd5c57aef1555a03b1c015399a0/ldscore/sumstats.py)
-- [Pinned CBIIT liability conversion and h² summary](https://github.com/CBIIT/ldsc/blob/6c673952cee74bd5c57aef1555a03b1c015399a0/ldscore/regressions.py)
+Review the formatter and munging retention counts, mean chi-square, h² standard
+error, intercept, and warnings before interpreting the estimate. If the
+sample-prevalence warning appears, check the study ascertainment and the
+formatter-derived case fraction. [Output structure](../reference/output-structure.md)
+· [Troubleshooting](../help/troubleshooting.md)
+· [Pinned LDSC implementation](https://github.com/CBIIT/ldsc/blob/6c673952cee74bd5c57aef1555a03b1c015399a0/ldscore/sumstats.py)
