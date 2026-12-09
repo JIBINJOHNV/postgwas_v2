@@ -368,6 +368,7 @@ def _publish_staged_result(
     staged_paths = list(dict.fromkeys([
         Path(result["munged_sumstats"]),
         Path(result["munge_log"]),
+        *(Path(result[key]) for key in ("chisq_filtered_sumstats",) if key in result),
         *(Path(value) for value in result["observed_outputs"]),
         *(Path(value) for value in result["liability_outputs"]),
     ]))
@@ -391,8 +392,8 @@ def _publish_staged_result(
         staged.replace(final)
         replacements[str(staged)] = str(final)
 
-    for key in ("munged_sumstats", "munge_log", "h2_observed", "h2_liability"):
-        if result[key] is not None:
+    for key in ("munged_sumstats", "munge_log", "h2_observed", "h2_liability", "chisq_filtered_sumstats"):
+        if result.get(key) is not None:
             result[key] = replacements[result[key]]
     for key in ("observed_outputs", "liability_outputs"):
         result[key] = [replacements[value] for value in result[key]]
@@ -867,8 +868,9 @@ def run_ldsc_direct(
             })
             for name in (
                 "munged_sumstats", "munge_log", "h2_observed", "h2_liability",
+                "chisq_filtered_sumstats",
             ):
-                if result[name] is not None:
+                if result.get(name) is not None:
                     logger.record("OUTPUT", name, path=result[name])
             _record_findings(logger, result)
             logger.record(

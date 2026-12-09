@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import math
 import os
 from dataclasses import dataclass
@@ -27,6 +28,8 @@ class LDSCReferenceValidation:
     reference_directory: Path
     weights_directory: Path
     required_files: tuple[Path, ...]
+    reference_ld_files: tuple[Path, ...]
+    weight_ld_files: tuple[Path, ...]
 
 
 _ESTIMATE_WITH_SE = re.compile(
@@ -225,6 +228,10 @@ def validate_ldsc_reference_resources(
         missing_message="LDSC chromosome-split reference files are missing or empty",
         error_type=LDSCError,
     )
+    if configuration.chisq_max == "auto":
+        for path in dict.fromkeys(reference_ld_files + weight_ld_files):
+            with gzip.open(path, "rt", encoding="utf-8") as stream:
+                _require_single_ld_score(stream.readline().split(), path)
     directory_fields = (
         (("info", "ldsc_shared_reference_directory", reference, True),)
         if reference == weights
@@ -267,7 +274,106 @@ def validate_ldsc_reference_resources(
         reference_directory=reference,
         weights_directory=weights,
         required_files=tuple(required_files),
+        reference_ld_files=tuple(reference_ld_files),
+        weight_ld_files=tuple(weight_ld_files),
     )
+
+
+def _require_single_ld_score(header: list[str], path: Path) -> None:
+    """Use the metadata columns understood by the CBIIT chromosome reader."""
+    metadata = {"CHR", "SNP", "BP"}
+    if {"CM", "MAF"} <= set(header):
+        metadata.update(("CM", "MAF"))
+    annotations = [column for column in header if column not in metadata]
+    if not {"CHR", "SNP", "BP"} <= set(header) or len(annotations) != 1:
+        raise LDSCError(
+            "--chisq-max auto requires chromosome-split LD scores with one "
+            "annotation and CHR, SNP, and BP columns: %s" % path
+        )
+
+
+def _ld_score_snp_ids(paths: tuple[Path, ...]) -> set[str]:
+    snps: set[str] = set()
+    for path in paths:
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            header = stream.readline().split()
+            _require_single_ld_score(header, path)
+            snp_column = header.index("SNP")
+            for line in stream:
+                row = line.split()
+                if not row:
+                    continue
+                if len(row) != len(header):
+                    raise LDSCError("Malformed chromosome LD-score row in %s" % path)
+                snps.add(row[snp_column])
+    return snps
+
+
+def _auto_chisq_filter(
+    source: Path, target: Path, reference: LDSCReferenceValidation,
+) -> dict[str, int | float]:
+    """Apply Genomic SEM's per-trait cutoff to complete, LD-matched SNPs."""
+    matched = _ld_score_snp_ids(reference.reference_ld_files)
+    if reference.weight_ld_files != reference.reference_ld_files:
+        matched.intersection_update(_ld_score_snp_ids(reference.weight_ld_files))
+
+    eligible: dict[str, float] = {}
+    maximum_n = 0.0
+    input_rows = 0
+    missing = {"", "NA", "NaN", "nan", "."}
+    with gzip.open(source, "rt", encoding="utf-8") as stream:
+        header_line = stream.readline()
+        header = header_line.split()
+        tab_separated = "\t" in header_line
+        if not all(header.count(column) == 1 for column in ("SNP", "A1", "A2", "N", "Z")):
+            raise LDSCError("--chisq-max auto requires unique SNP, A1, A2, N, and Z columns.")
+        snp_column, n_column, z_column = (header.index(name) for name in ("SNP", "N", "Z"))
+        for line in stream:
+            input_rows += 1
+            row = line.rstrip("\r\n").split("\t") if tab_separated else line.split()
+            if len(row) != len(header):
+                raise LDSCError("Malformed munged LDSC row %d in %s" % (input_rows, source))
+            row = [value.strip() for value in row]
+            snp = row[snp_column]
+            if snp not in matched or not missing.isdisjoint(row):
+                continue
+            try:
+                n = float(row[n_column])
+                z = float(row[z_column])
+            except ValueError as exc:
+                raise LDSCError("Invalid N or Z in matched LDSC SNP %s" % snp) from exc
+            if not math.isfinite(n) or n <= 0 or not math.isfinite(z):
+                raise LDSCError("Expected finite Z and finite positive N for matched LDSC SNP %s" % snp)
+            if snp in eligible:
+                raise LDSCError("Duplicate matched SNP in munged LDSC input: %s" % snp)
+            eligible[snp] = z * z
+            maximum_n = max(maximum_n, n)
+    if not eligible:
+        raise LDSCError("--chisq-max auto found no complete SNPs matching both LD-score resources.")
+
+    # Genomic SEM ldsc() defines the floor and N multiplier.
+    cutoff = max(80.0, 0.001 * maximum_n)
+    kept = {snp for snp, statistic in eligible.items() if statistic <= cutoff}
+    if not kept:
+        raise LDSCError("--chisq-max auto removed every complete LD-matched SNP.")
+    with (
+        gzip.open(source, "rt", encoding="utf-8") as stream,
+        gzip.open(target, "wt", encoding="utf-8") as output,
+    ):
+        output.write(stream.readline())
+        for line in stream:
+            row = line.rstrip("\r\n").split("\t") if tab_separated else line.split()
+            if row[snp_column].strip() in kept and missing.isdisjoint(value.strip() for value in row):
+                output.write(line)
+    return {
+        "cutoff": cutoff,
+        "maximum_n": maximum_n,
+        "munged_snps": input_rows,
+        "complete_matched_snps": len(eligible),
+        "excluded_unmatched_or_incomplete": input_rows - len(eligible),
+        "excluded_above_cutoff": len(eligible) - len(kept),
+        "retained_snps": len(kept),
+    }
 
 
 def extract_ldsc_metrics(log_file: str | Path) -> dict[str, str]:
@@ -475,6 +581,7 @@ def ldsc_owned_output_paths(
     layout = configuration.output_layout
     paths = [
         Path(str(prefix) + layout.munged_sumstats_suffix),
+        Path(str(prefix) + layout.chisq_filtered_sumstats_suffix),
         Path(str(prefix) + layout.upstream_log_suffix),
     ]
     for prefix_suffix in (
@@ -564,18 +671,28 @@ def run_ldsc(
         expected_outputs=[munged_sumstats, munge_log],
     )
 
+    regression_sumstats = munged_sumstats
+    chisq_max = configuration.chisq_max
+    chisq_filter = None
+    if chisq_max == "auto":
+        regression_sumstats = Path(str(prefix) + layout.chisq_filtered_sumstats_suffix)
+        chisq_filter = _auto_chisq_filter(munged_sumstats, regression_sumstats, validated_reference)
+        if logger is not None and hasattr(logger, "record"):
+            logger.record("PASS", "ldsc_auto_chisq_filter", **chisq_filter)
+        chisq_max = None
+
     observed_prefix = Path(str(prefix) + layout.observed_prefix_suffix)
     observed_outputs = _analysis_outputs(observed_prefix, configuration)
     observed_metrics = _run_h2_analysis(
         build_h2_command(
             ldsc_executable,
-            sumstats=munged_sumstats,
+            sumstats=regression_sumstats,
             reference_ld_directory=reference,
             weights_ld_directory=weights,
             output_prefix=observed_prefix,
             intercept=configuration.intercept,
             two_step=configuration.two_step,
-            chisq_max=configuration.chisq_max,
+            chisq_max=chisq_max,
             n_blocks=configuration.n_blocks,
             use_m_5_50=configuration.use_m_5_50,
             print_covariance=configuration.print_covariance,
@@ -597,19 +714,22 @@ def run_ldsc(
         "liability_outputs": [],
         "liability_metrics": None,
     }
+    if chisq_filter is not None:
+        result["chisq_filtered_sumstats"] = str(regression_sumstats)
+        result["chisq_filter"] = chisq_filter
     if configuration.population_prevalence is not None:
         liability_prefix = Path(str(prefix) + layout.liability_prefix_suffix)
         liability_outputs = _analysis_outputs(liability_prefix, configuration)
         liability_metrics = _run_h2_analysis(
             build_h2_command(
                 ldsc_executable,
-                sumstats=munged_sumstats,
+                sumstats=regression_sumstats,
                 reference_ld_directory=reference,
                 weights_ld_directory=weights,
                 output_prefix=liability_prefix,
                 intercept=configuration.intercept,
                 two_step=configuration.two_step,
-                chisq_max=configuration.chisq_max,
+                chisq_max=chisq_max,
                 n_blocks=configuration.n_blocks,
                 use_m_5_50=configuration.use_m_5_50,
                 print_covariance=configuration.print_covariance,

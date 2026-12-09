@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -45,6 +45,7 @@ class LDSCOutputLayout(StrictModel):
     resolved_config_file: str
     service_log_file: str
     munged_sumstats_suffix: str
+    chisq_filtered_sumstats_suffix: str
     upstream_log_suffix: str
     observed_prefix_suffix: str
     liability_prefix_suffix: str
@@ -69,7 +70,7 @@ class LDSCOutputLayout(StrictModel):
         return value
 
     @field_validator(
-        "munged_sumstats_suffix", "upstream_log_suffix",
+        "munged_sumstats_suffix", "chisq_filtered_sumstats_suffix", "upstream_log_suffix",
         "observed_prefix_suffix", "liability_prefix_suffix",
         "covariance_suffix", "delete_values_suffix",
         "partitioned_delete_values_suffix",
@@ -95,6 +96,7 @@ class LDSCOutputLayout(StrictModel):
         ]
         outputs = [
             self.munged_sumstats_suffix,
+            self.chisq_filtered_sumstats_suffix,
             self.upstream_log_suffix,
             *analysis_outputs,
         ]
@@ -131,7 +133,7 @@ class LDSCConfig(ModuleConfig):
     chunksize: int = Field(ge=1)
     keep_maf: bool
     two_step: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    chisq_max: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    chisq_max: Annotated[float, Field(gt=0, allow_inf_nan=False)] | Literal["auto"] | None = None
     n_blocks: int = Field(gt=1)
     use_m_5_50: bool
     print_covariance: bool

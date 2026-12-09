@@ -150,9 +150,34 @@ its conditional defaults:
   use that automatic two-step setting. When no explicit maximum is supplied,
   it uses `max(0.001 × max(N), 80)` as the maximum chi-square statistic.
 
-These rules are implemented by the pinned external LDSC code, not duplicated
-inside PostGWAS. PostGWAS tests instead protect the required boundary: the YAML
-values remain `null`, and the corresponding command-line flags remain absent.
+With the packaged defaults, these settings are delegated to the pinned
+external LDSC code. Use `--chisq-max VALUE|auto` to select a hard filter.
+
+### Chi-square cutoff
+
+For SNP $i$, the regression uses the GWAS statistic $\chi_i^2 = Z_i^2$.
+
+| Setting | SNPs entering the heritability regression |
+|---|---|
+| Unset (PostGWAS default) | Ordinary single-annotation Python LDSC applies no hard cutoff. Multiple-annotation Python LDSC uses its upstream default cutoff. |
+| Fixed, e.g. `--chisq-max 40` | Python LDSC keeps SNPs with $Z_i^2 < 40$. |
+| Automatic, `--chisq-max auto` | For single-annotation runs, PostGWAS keeps SNPs with $Z_i^2 \le C$ among complete, LD-matched SNPs. |
+
+$$C = \max(80,\; 0.001 \times N_{\max})$$
+
+$N_{\max}$ is the largest per-SNP sample size among complete munged SNPs
+matching both the reference LD scores and regression weights. For example,
+$N_{\max} = 130{,}644$ gives $C = 130.644$.
+
+Genomic SEM's `ldsc()` uses this automatic cutoff by default. In PostGWAS,
+request it with `--chisq-max auto`. Both cutoff settings use the Python LDSC
+estimator. [Genomic SEM filter](https://github.com/GenomicSEM/GenomicSEM/blob/master/R/ldsc.R)
+· [Pinned Python LDSC estimator](https://github.com/CBIIT/ldsc/blob/6c673952cee74bd5c57aef1555a03b1c015399a0/ldscore/sumstats.py)
+
+The same regression input and cutoff apply to observed- and liability-scale h².
+Automatic mode preserves the original munged file, writes
+`<dataset>.chisq_filtered.sumstats.gz`, and records the cutoff and SNP counts
+in the LDSC service log.
 
 The canonical `use_m_5_50: true` setting selects common-SNP `.l2.M_5_50`
 files. The public CLI exposes only the original LDSC `--not-M-5-50` switch,
@@ -267,6 +292,7 @@ validates.
 With output prefix `<output>/<dataset>`:
 
 - `<dataset>.sumstats.gz` and munge side outputs;
+- `<dataset>.chisq_filtered.sumstats.gz` when `--chisq-max auto` is selected;
 - `logs/<dataset>_ldsc_service.log`, the canonical PostGWAS command and status log;
 - `run_metadata/resolved_config.yaml`, the effective configuration;
 - `<dataset>_h2.log` and LDSC result side files for observed scale;

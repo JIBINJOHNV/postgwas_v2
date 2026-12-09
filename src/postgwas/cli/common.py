@@ -1863,6 +1863,15 @@ def _add_ldsc_merge_alleles_argument(
     )
 
 
+def _parse_ldsc_chisq_max(value: str) -> float | str:
+    if value == "auto":
+        return value
+    try:
+        return float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected a positive number or auto") from exc
+
+
 def get_ldsc_common_parser(
     add_help: bool = False,
     *,
@@ -2049,11 +2058,16 @@ def get_ldsc_common_parser(
     regression.add_argument(
         "--chisq-max",
         dest="ldsc_chisq_max",
-        metavar="VALUE",
-        type=float,
+        metavar="VALUE|auto",
+        type=_parse_ldsc_chisq_max,
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Maximum chi-square statistic retained by LDSC",
+            "A positive value keeps SNPs with Z² strictly below the cutoff. "
+            "For single-annotation LDSC, auto keeps Z² at or below "
+            "max(80, 0.001 × max(N)), calculated from complete munged SNPs "
+            "matching reference LD scores and regression weights. When unset, "
+            "ordinary single-annotation LDSC applies no hard cutoff. "
+            "Both cutoff modes use Python LDSC for regression",
             module.chisq_max,
         ),
     )

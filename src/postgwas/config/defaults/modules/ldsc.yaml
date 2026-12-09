@@ -47,6 +47,7 @@ output_layout:
   resolved_config_file: run_metadata/resolved_config.yaml
   service_log_file: 'logs/{dataset_id}_ldsc_service.log'
   munged_sumstats_suffix: .sumstats.gz
+  chisq_filtered_sumstats_suffix: .chisq_filtered.sumstats.gz
   upstream_log_suffix: .log
   observed_prefix_suffix: _h2
   liability_prefix_suffix: _liability_h2
