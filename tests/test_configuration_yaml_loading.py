@@ -85,7 +85,7 @@ def test_nonmapping_configuration_roots_remain_invalid(tmp_path, monkeypatch, pa
 def test_all_packaged_default_documents_match_standard_safe_parser():
     paths = ["defaults/application.yaml", "defaults/pipeline.yaml", "defaults/resources.yaml"]
     paths.extend("defaults/modules/%s.yaml" % name for name in loader.MODULE_NAMES)
-    assert len(paths) == 25
+    assert len(paths) == 27
     for path in paths:
         text = loader.files("postgwas.config").joinpath(path).read_text(encoding="utf-8")
         expected = yaml.safe_load(text) or {}

@@ -50,23 +50,31 @@ def build_gcta_command(
     if exclude_variants_file is not None:
         common.extend(["--exclude", str(exclude_variants_file)])
     if module_config.method.startswith("fastbat_"):
-        command = [
-            *common,
-            "--fastBAT", str(input_file),
-            "--fastBAT-ld-cutoff", str(module_config.fastbat_ld_cutoff),
-        ]
-        if module_config.method == "fastbat_gene":
-            command.extend([
-                "--fastBAT-gene-list", str(annotation_file),
-                "--fastBAT-wind", str(module_config.gene_window_kb),
-            ])
-        elif module_config.method == "fastbat_segment":
-            command.extend(["--fastBAT-seg", str(module_config.segment_size_kb)])
-        else:
-            command.extend(["--fastBAT-set-list", str(annotation_file)])
-        if module_config.write_snpset:
-            command.append("--fastBAT-write-snpset")
-        return command
+        return _build_fastbat_command(common, input_file, annotation_file, module_config)
+    return _build_mbat_combo_command(common, input_file, annotation_file, module_config)
+
+
+def _build_fastbat_command(common, input_file, annotation_file, module_config):
+    command = [
+        *common,
+        "--fastBAT", str(input_file),
+        "--fastBAT-ld-cutoff", str(module_config.fastbat_ld_cutoff),
+    ]
+    if module_config.method == "fastbat_gene":
+        command.extend([
+            "--fastBAT-gene-list", str(annotation_file),
+            "--fastBAT-wind", str(module_config.gene_window_kb),
+        ])
+    elif module_config.method == "fastbat_segment":
+        command.extend(["--fastBAT-seg", str(module_config.segment_size_kb)])
+    else:
+        command.extend(["--fastBAT-set-list", str(annotation_file)])
+    if module_config.write_snpset:
+        command.append("--fastBAT-write-snpset")
+    return command
+
+
+def _build_mbat_combo_command(common, input_file, annotation_file, module_config):
     command = [
         *common,
         "--mBAT-combo", str(input_file),

@@ -37,13 +37,18 @@ and any filters. A directory name such as `EUR` is not sufficient provenance.
 | COJO clumping / GCTA-COJO | Build- and ancestry-matched PLINK reference; method-specific conditioning inputs when requested | [LD clumping](../modules/ld-clumping.md), [GCTA-COJO](../modules/gcta-cojo.md) |
 | Fine-mapping | Matching PLINK genotypes; pipeline mode also needs the standard-clumping pairwise-LD bundle, while direct mode takes a locus file and engine-specific summary-statistic table | [Fine-mapping](../modules/fine-mapping.md#input-requirements) |
 | Imputation | Prepared PRED-LD LD/variant resources plus the full harmonisation reference tree for re-harmonising imputed output | [Imputation](../modules/imputation.md#input-requirements) |
-| LDSC heritability | Reference LD scores, regression-weight LD scores, and the required HapMap3 SNP/allele merge list | [LDSC heritability](../modules/ldsc.md#input-requirements) |
+| Trait Architecture, LDSC | Reference LD scores, regression-weight LD scores, and a HapMap3 SNP/allele merge list | [LDSC inputs](../modules/ldsc.md#input-requirements) |
+| Trait Architecture, univariate MiXeR | Per-chromosome BIM and LD files and the configured replicate SNP lists | [Univariate MiXeR inputs](../modules/mixer.md#input-requirements) |
+| Trait Architecture, HDL | HDL LD eigenvalue/eigenvector blocks and the reference sample size | [HDL reference guide](https://github.com/zhenin/HDL/wiki/Reference-panels) |
+| Trait Architecture, SumHer | LDAK tagging file for the selected heritability model | [LDAK tagging documentation](https://dougspeed.com/calculate-taggings/) |
+| Trait Architecture, SBayesS | Compatible GCTB LD matrix prefix with its native files | [GCTB documentation](https://gctbhub.cloud.edu.au/software/gctb/) |
+| Gene Association | Build- and population-compatible PLINK panel, plus method-specific MAGMA mapping or GCTA gene-coordinate files | [Gene Association](../modules/gene-association.md#input-requirements) |
 | MAGMA | Matching PLINK genotypes and gene mapping; matching-ID gene sets for competitive gene-set analysis | [MAGMA](../modules/magma.md#input-requirements) |
 | GCTA gene/segment/set tests | Matching PLINK genotypes; gene coordinates for gene tests/GMT conversion; a native SNP-set list or GMT for set tests; fixed segments need no gene list | [GCTA gene analysis](../modules/gcta-gene.md#input-requirements) |
 | MAGMAcovar / single-cell integration | Gene-property matrices, an H5AD atlas and ID mapping for scDRS, or cell-type LD scores and `.ldcts` inputs for LDSC cell-type analysis | [MAGMAcovar](../modules/magmacovar.md#input-requirements), [Single-cell](../modules/single-cell.md#input-requirements) |
 | PoPS / K-POPS | Matching gene annotation and feature matrix or kernel resources | [PoPS](../modules/pops.md#input-requirements), [K-POPS](../modules/kpops.md#input-requirements) |
 | CALDERA / FLAMES | Compatible upstream results and method-specific annotations; selected FLAMES local modes also need VEP/CADD data | [CALDERA](../modules/caldera.md), [FLAMES](../modules/flames.md#input-requirements) |
-| MiXeR / GSA-MiXeR | Complete BIM/LD patterns; GSA annotation and GO tables for GSA analysis | [MiXeR](../modules/mixer.md#input-requirements) |
+| GSA-MiXeR | BIM and annotation files, baseline/model/test GO tables, and LD or compatible load-library files | [MiXeR](../modules/mixer.md#input-requirements) |
 | Pathway enrichment | Gene symbols, network access, BioGRID key, registered DAVID email, and DSigDB GMT when that provider is needed | [Pathway enrichment](../modules/pathway-enrichment.md#input-requirements) |
 
 This table is a navigation checklist, not a universal directory schema. The

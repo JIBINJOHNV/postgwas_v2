@@ -46,7 +46,7 @@ Every configured structural and GWAS-VCF FORMAT field must be declared in the
 header; individual values may remain missing where a selected target does not
 require them.
 `--merge-alleles` is optional for a direct LDSC formatter run and required when
-the formatter is planned for the `heritability` workflow.
+the Trait Architecture workflow selects LDSC.
 
 The formatter is not a second harmonisation stage. The VCF must already contain
 the configured PostGWAS version, dataset, status, and genome-build metadata; its
@@ -233,7 +233,7 @@ one input record is allele-compatible. Zero matches are excluded; multiple
 compatible records are passed to the shared configured duplicate policy.
 Without this option, direct LDSC formatting applies the same shared policy
 directly. It never keeps the first duplicated row arbitrarily. The
-heritability pipeline requires this option and passes the same file to both the
+LDSC method in Trait Architecture requires this option and passes the same file to both the
 formatter and `munge_sumstats.py`.
 
 `--custom-output FILE` activates the additional custom table. `--id NAME` is

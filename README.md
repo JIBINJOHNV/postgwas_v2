@@ -6,7 +6,8 @@
 PostGWAS harmonises GWAS summary statistics into indexed GWAS-VCFs and runs
 downstream analyses. In each GWAS-VCF, the reported effects and allele
 frequencies refer to the alternate allele (`ALT`).
-[Browse the user guide](docs/wiki/home.md).
+[Browse the user guide](docs/wiki/home.md). See the [command reference](docs/wiki/reference/command-reference.md)
+for public command and configuration names.
 
 ## Contents
 
@@ -157,12 +158,11 @@ Find the analysis you want below, then open its guide for the inputs you need, e
 | [Visualization](docs/wiki/modules/visualization.md) | Draws Manhattan and QQ plots and saves each as PDF, PNG, and SVG by default. |
 | [Input preparation for analysis tools](docs/wiki/modules/formatting.md) | Converts a harmonised GWAS-VCF into the input formats required by tools such as [MAGMA](https://cncr.nl/research/magma/), [GCTA](https://github.com/JianYang-Lab/GCTA), [SuSiE-RSS](https://stephenslab.github.io/susieR/reference/susie_rss.html), [FINEMAP](https://www.christianbenner.com/), [PRED-LD](https://github.com/pbagos/PRED-LD), [LDSC](https://github.com/bulik/ldsc), and [MiXeR](https://github.com/precimed/mixer). |
 | [LD-block annotation](docs/wiki/modules/ld-annotation.md) | Uses [bcftools](https://samtools.github.io/bcftools/bcftools.html#annotate) to label variants with the population-specific linkage disequilibrium (LD) blocks they fall within. |
-| [SNP heritability](docs/wiki/modules/ldsc.md) | Uses [LDSC](https://github.com/bulik/ldsc) to estimate the proportion of trait variation attributable to the SNPs represented in the analysis. |
-| [Polygenic architecture](docs/wiki/modules/mixer.md) | Uses [MiXeR](https://github.com/precimed/mixer) to estimate how many variants influence a trait and how large their effects tend to be. |
+| [Trait Architecture](docs/wiki/modules/trait-architecture.md) | Use `postgwas pipeline --modules trait_architecture` for LDSC SNP heritability, or select `--method mixer` for univariate MiXeR. Select `--method all` for LDSC, univariate MiXeR, HDL, LDAK SumHer, and GCTB SBayesS in one HTML report. |
 | [Association signals and loci](docs/wiki/modules/ld-clumping.md) | Identifies representative association signals and groups them into genomic loci. Available methods use LD blocks, LD r² clumping, or [GCTA-COJO](https://github.com/JianYang-Lab/GCTA) selection. |
 | [Conditional and joint association analysis](docs/wiki/modules/gcta-cojo.md) | Uses [GCTA-COJO](https://github.com/JianYang-Lab/GCTA) to assess each SNP’s association while accounting for other selected SNPs and to estimate their effects jointly. |
 | [Fine-mapping](docs/wiki/modules/fine-mapping.md) | Uses [SuSiE-RSS](https://stephenslab.github.io/susieR/reference/susie_rss.html) or [FINEMAP](https://www.christianbenner.com/) to estimate posterior probabilities for candidate causal variants and identify credible sets within associated loci. |
-| [Gene-based association testing](docs/wiki/modules/magma.md#positional-gene-association) | Combines GWAS evidence across variants assigned to each gene. Methods include [MAGMA](https://cncr.nl/research/magma/), [GCTA fastBAT](docs/wiki/modules/gcta-gene.md#gene-based-fastbat), and [GCTA mBAT-combo](docs/wiki/modules/gcta-gene.md#gene-based-mbat-combo). |
+| [Gene Association](docs/wiki/modules/gene-association.md) | Use `postgwas pipeline --modules gene_association` to choose one or more tests that combine GWAS evidence across variants assigned to each gene. Methods include [MAGMA](https://cncr.nl/research/magma/), [GCTA fastBAT](docs/wiki/modules/gcta-gene.md#gene-based-fastbat), and [GCTA mBAT-combo](docs/wiki/modules/gcta-gene.md#gene-based-mbat-combo). |
 | [Gene-set and pathway association testing](docs/wiki/modules/magma.md#positional-gene-and-gene-set-association) | [MAGMA](https://cncr.nl/research/magma/) tests whether genes in a set show stronger GWAS association than other genes. [GCTA fastBAT](docs/wiki/modules/gcta-gene.md#pathway-fastbat-from-a-gmt) tests variants mapped to a pathway as a set. [GSA-MiXeR](docs/wiki/modules/mixer.md#gsa-gene-set-analysis-1) estimates heritability enrichment in gene sets. Native GCTA also supports `--mBAT-set-list` for pathway-level mBAT-combo testing (see [GCTA's option parser](https://github.com/JianYang-Lab/GCTA/blob/master/main/option.cpp)), but PostGWAS currently exposes mBAT-combo for gene-based testing only. |
 | [Gene property analysis](docs/wiki/modules/magmacovar.md) | Uses [MAGMA](https://cncr.nl/research/magma/) to test whether gene properties, such as expression in a tissue, are related to the strength of gene-level GWAS associations. |
 | [Cell-type and single-cell analysis](docs/wiki/modules/single-cell.md) | [MAGMA cell typing](https://fuma.ctglab.nl/tutorial#cell-type) tests whether genes expressed more highly in a cell type show stronger GWAS associations. [scDRS](https://martinjzhang.github.io/scDRS/) scores individual cells for trait relevance. [LDSC-SEG](https://github.com/bulik/ldsc/wiki/Cell-type-specific-analyses) tests whether SNP heritability is enriched in annotations around genes specifically expressed in a cell type or tissue. |
@@ -242,6 +242,16 @@ If you already have an indexed PostGWAS-harmonised GWAS-VCF, browse the
 [downstream analyses](#downstream-analyses) to choose a module and find out which
 reference files it needs. The [pipeline guide](docs/wiki/core/pipeline-workflow.md)
 explains how PostGWAS runs the required steps and passes files between them.
+
+Use `qc_summary` to review how many variants pass or fail your QC rules. Use
+`sumstat_filter` to write an indexed GWAS-VCF containing the variants that pass.
+Both offer `--missing-study-af-action` and `--missing-reference-af-action` so
+you can decide separately what happens when the study or reference allele
+frequency is missing. Both settings default to `remove`. For example, set
+`--missing-reference-af-action keep` to allow a variant with no reference
+frequency to pass the allele-frequency difference check. All other rules
+still apply. See the [QC options](docs/wiki/modules/qc-summary.md#qc-options)
+and [filtering options](docs/wiki/modules/filtering.md#filtering-options).
 
 If you’ve already prepared the input files for a specific tool, you can run just
 that module in **direct mode**. The

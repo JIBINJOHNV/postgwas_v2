@@ -67,6 +67,13 @@ def _normalize_step_prefix(step):
         return s
 
 
+def _method_html_options(args):
+    """Keep HTML publication with the Trait Architecture report stage."""
+    if "trait_architecture" in getattr(args, "_pipeline_requested_modules", ()):
+        return {"include_html": False}
+    return {}
+
+
 def setup_subdir(args, base_name):
     """
     Dynamically creates subdirectories based on execution order.
@@ -1032,7 +1039,10 @@ def run_formatter_runner(args, ctx):
     try:
         if gcta_only_progress:
             start_gcta_preflight("formatted_input")
-        formatter_result = run_formatter_direct(args, ctx)
+        formatter_result = run_formatter_direct(
+            args, ctx,
+            **_method_html_options(args),
+        )
         if not gcta_only_progress:
             return formatter_result
 
@@ -1508,6 +1518,7 @@ def run_heritability_runner(args, ctx):
             args,
             ctx,
             pipeline_resources=resources,
+            **_method_html_options(args),
         )
         ctx["heritability"] = outputs
         return outputs
@@ -1570,6 +1581,26 @@ def run_mixer_runner(args, ctx):
         args.output_directory = root
 
 
+def run_gene_association_report(args, ctx):
+    from postgwas.modules.gene_association.reporting import write_gene_association_report
+
+    root = setup_subdir(args, "gene_association")
+    try:
+        report = write_gene_association_report(
+            args.output_directory, args.dataset_id, args._gene_association_reporting,
+            ctx, dry_run=bool(getattr(args, "dry_run", False)),
+            provenance={
+                "variant_id_observations": getattr(args, "variant_id_observations", {}),
+                "analysis_vcf": getattr(args, "vcf", None),
+            },
+        )
+        ctx["gene_association"] = {"html_report": str(report)}
+        print(screen_field("success", "Gene association HTML report", str(report), indent=6))
+        return ctx["gene_association"]
+    finally:
+        args.output_directory = root
+
+
 def run_gcta_gene_runner(args, ctx):
     from postgwas.modules.gcta_gene.service import (
         GctaGenePipelineResources,
@@ -1577,21 +1608,20 @@ def run_gcta_gene_runner(args, ctx):
     )
 
     root = setup_subdir(args, "gcta_gene")
-    preflight = (
-        ctx.validation("gcta_gene") if hasattr(ctx, "validation") else None
-    )
-    resources = preflight.resources if preflight is not None else None
-    if not isinstance(resources, GctaGenePipelineResources):
-        raise RuntimeError(
-            "GCTA gene execution requires completed pipeline resource "
-            "preflight evidence."
-        )
     try:
-        return run_gcta_gene_direct(
-            args,
-            ctx,
-            pipeline_resources=resources,
-        )
+        preflight = ctx.validation("gcta_gene") if hasattr(ctx, "validation") else None
+        resources = preflight.resources if preflight is not None else None
+        if not isinstance(resources, GctaGenePipelineResources):
+            raise RuntimeError(
+                "GCTA gene execution requires completed pipeline resource preflight evidence."
+            )
+        methods = getattr(args, "gcta_gene_methods", ())
+        if len(methods) < 2:
+            return run_gcta_gene_direct(args, ctx, pipeline_resources=resources)
+
+        from postgwas.modules.gene_association.gcta import run_gcta_methods
+
+        return run_gcta_methods(args, ctx, resources, methods)
     finally:
         args.output_directory = root
 

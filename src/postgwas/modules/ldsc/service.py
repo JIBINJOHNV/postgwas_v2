@@ -74,7 +74,6 @@ GLOBAL_CLI_OVERRIDES = {
     "memory_gb": "execution.memory_gb",
     "seed": "execution.random_seed",
     "overwrite": "run.overwrite",
-    "ldsc_executable": "resources.executables.ldsc",
     "munge_sumstats_executable": "resources.executables.munge_sumstats",
 }
 
@@ -663,9 +662,10 @@ def _render_summary(
             indent=6, label_width=label_width,
         ))
     for label, key in (("HTML report", "html_report"), ("CSV summary", "csv_summary")):
-        lines.append(screen_field(
-            "success", label, result[key], indent=6, label_width=label_width,
-        ))
+        if result.get(key) is not None:
+            lines.append(screen_field(
+                "success", label, result[key], indent=6, label_width=label_width,
+            ))
     lines.extend([
         screen_field(
             "info", "Full PostGWAS log", log_path,
@@ -682,6 +682,7 @@ def run_ldsc_direct(
     *,
     configuration=None,
     pipeline_resources: LDSCPipelineResources | None = None,
+    include_html: bool = True,
 ) -> dict[str, Any]:
     """Resolve, validate, run, and atomically publish one LDSC analysis."""
     if pipeline_resources is not None and configuration is not None:
@@ -904,6 +905,7 @@ def run_ldsc_direct(
                     result, staged_prefix, module, dataset=dataset,
                     prevalence_source=prevalence_source,
                     prevalence_comparison=prevalence_comparison, formatter=formatter,
+                    include_html=include_html,
                     files={
                         label: relpath(path, final_prefix.parent) if path else None
                         for label, path in files.items()

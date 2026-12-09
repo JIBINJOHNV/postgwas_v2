@@ -1,0 +1,4 @@
+enabled: false
+methods: [magma]
+html_report: "reports/{dataset_id}_gene_association.html"
+report_sections_directory: ".report_sections"

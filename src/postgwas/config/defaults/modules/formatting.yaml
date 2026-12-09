@@ -12,6 +12,9 @@ module_formats:
   finemap: [susie, finemap]
   fine_mapping: [susie, finemap]
   mixer: [mixer]
+  hdl: [mixer]
+  sumher: [mixer]
+  sbayess: [gcta_gene]
   gcta_cojo: [gcta_gene]
   gcta_gene: [gcta_gene]
 

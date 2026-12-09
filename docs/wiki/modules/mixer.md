@@ -37,6 +37,12 @@ model-based gene-set enrichment with build- and ancestry-matched references.
   - [Processing steps](#processing-steps)
   - [Scientific references](#scientific-references)
 
+For univariate MiXeR from a harmonised GWAS-VCF, use
+`postgwas pipeline --modules trait_architecture --method mixer`. The
+[Trait Architecture workflow](trait-architecture.md) also supports running
+LDSC and univariate MiXeR together. The GSA-MiXeR commands below run the
+separate gene-set analysis.
+
 ## Input requirements
 
 Formatter `<dataset>_mixer.sumstats.gz`; per-chromosome BIM and LD patterns

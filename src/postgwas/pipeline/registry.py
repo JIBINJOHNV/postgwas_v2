@@ -44,6 +44,7 @@ class ModuleSpec:
     unavailable_reason: str | None = None
     internal: bool = False
     pipeline_target: bool = True
+    pipeline_group: bool = False
     owns_top_level_progress: bool = False
     owns_direct_progress: bool = False
     compact_file_validation: bool = False
@@ -582,6 +583,71 @@ MODULES = (
         direct_checkpoint="native",
     ),
     ModuleSpec(
+        "gene_association",
+        "Run selected MAGMA and GCTA gene association tests.",
+        dependencies=("magma",),
+        parser_factories=("postgwas.modules.gene_association.cli:get_method_parser",),
+        pipeline_dependency_override_factory=(
+            "postgwas.modules.gene_association.cli:method_dependencies"
+        ),
+        runner="postgwas.pipeline.runners:run_gene_association_report",
+        pipeline_group=True,
+    ),
+    ModuleSpec(
+        "hdl",
+        "Estimate SNP heritability with HDL.h2.",
+        dependencies=("formatter",),
+        parser_factories=("postgwas.modules.trait_architecture.hdl:get_parser",),
+        required_options=(
+            RequiredOption("hdl_ld_directory", "--hdl-ld-directory",
+                           "modules.trait_architecture.hdl.ld_directory"),
+            RequiredOption("hdl_reference_n", "--hdl-reference-n",
+                           "modules.trait_architecture.hdl.reference_n"),
+        ),
+        preflight="postgwas.modules.trait_architecture.hdl:preflight",
+        runner="postgwas.modules.trait_architecture.hdl:run",
+        internal=True,
+    ),
+    ModuleSpec(
+        "sumher",
+        "Estimate SNP heritability with LDAK SumHer.",
+        dependencies=("formatter",),
+        parser_factories=("postgwas.modules.trait_architecture.sumher:get_parser",),
+        required_options=(
+            RequiredOption("sumher_tagging_file", "--sumher-tagging-file",
+                           "modules.trait_architecture.sumher.tagging_file"),
+        ),
+        preflight="postgwas.modules.trait_architecture.sumher:preflight",
+        runner="postgwas.modules.trait_architecture.sumher:run",
+        internal=True,
+    ),
+    ModuleSpec(
+        "sbayess",
+        "Estimate heritability and genetic architecture with GCTB SBayesS.",
+        dependencies=("formatter",),
+        parser_factories=("postgwas.modules.trait_architecture.sbayess:get_parser",),
+        required_options=(
+            RequiredOption("sbayess_ld_prefix", "--sbayess-ld-prefix",
+                           "modules.trait_architecture.sbayess.ld_prefix"),
+        ),
+        preflight="postgwas.modules.trait_architecture.sbayess:preflight",
+        runner="postgwas.modules.trait_architecture.sbayess:run",
+        internal=True,
+    ),
+    ModuleSpec(
+        "trait_architecture",
+        "Estimate SNP heritability and characterize genetic effects.",
+        parser_factories=(
+            "postgwas.modules.trait_architecture.cli:get_method_parser",
+        ),
+        pipeline_dependency_override_factory=(
+            "postgwas.modules.trait_architecture.cli:method_dependencies"
+        ),
+        pipeline_group=True,
+        required_options=PIPELINE_REQUIRED_OPTIONS,
+        runner="postgwas.modules.trait_architecture.reporting:run_report",
+    ),
+    ModuleSpec(
         "heritability",
         "Estimate SNP heritability with LDSC.",
         dependencies=("formatter",),
@@ -702,7 +768,7 @@ class ModuleRegistry:
 
     def require_pipeline_enabled(self, name: str) -> ModuleSpec:
         spec = self.get(name)
-        if not spec.pipeline_enabled or not spec.runner:
+        if not spec.pipeline_enabled or not (spec.runner or spec.pipeline_group):
             reason = spec.unavailable_reason or "no pipeline runner is registered"
             raise PipelinePlanningError("Module '%s' is unavailable in pipeline mode: %s" % (name, reason))
         return spec

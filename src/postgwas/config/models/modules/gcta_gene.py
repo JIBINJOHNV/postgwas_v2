@@ -14,6 +14,7 @@ from postgwas.config.models.common import (
     StrictModel,
 )
 from postgwas.config.models.gcta import GctaBackedModuleConfig, GctaReferenceConfig
+from postgwas.core.io.reports import REPORT_SECTION_SUFFIX
 
 
 GctaGeneMethod = Literal[
@@ -235,8 +236,8 @@ class GctaGeneOutputLayout(StrictModel):
                 raise ValueError(
                     "primary_results.%s must contain {dataset_id}" % method
                 )
-        if not self.html_report.lower().endswith(".html"):
-            raise ValueError("html_report must end with .html")
+        if not self.html_report.lower().endswith((".html", REPORT_SECTION_SUFFIX)):
+            raise ValueError("html_report must end with .html or .section")
         return self
 
 

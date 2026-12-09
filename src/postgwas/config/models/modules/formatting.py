@@ -9,6 +9,7 @@ from postgwas.config.models.common import (
     ModuleConfig,
     StrictModel,
 )
+from postgwas.core.io.reports import REPORT_SECTION_SUFFIX
 from postgwas.core.variant_identifiers import (
     IDENTIFIER_TEMPLATE_FIELDS,
     VariantIdentifierType,
@@ -536,7 +537,7 @@ class FormattingStudyDesign(StrictModel):
 
 class FormattingRuntimeConfig(StrictModel):
     log_file: str
-    html_report_file: str
+    html_report_file: str | None
     resolved_config_file: str
     completion_manifest_file: str
     temporary_table_prefix: str
@@ -550,7 +551,7 @@ class FormattingRuntimeConfig(StrictModel):
     io_buffer_bytes: int = Field(gt=0)
 
     @field_validator(
-        "log_file", "html_report_file", "resolved_config_file",
+        "log_file", "resolved_config_file",
         "completion_manifest_file",
         "temporary_table_prefix",
         "temporary_table_suffix", "atomic_output_suffix",
@@ -564,9 +565,9 @@ class FormattingRuntimeConfig(StrictModel):
 
     @field_validator("html_report_file")
     @classmethod
-    def html_report_suffix(cls, value: str) -> str:
-        if not value.endswith(".html"):
-            raise ValueError("html_report_file must end with .html")
+    def html_report_suffix(cls, value: str | None) -> str | None:
+        if value is not None and not value.endswith((".html", REPORT_SECTION_SUFFIX)):
+            raise ValueError("html_report_file must end with .html or .section")
         return value
 
     @field_validator("table_delimiter")

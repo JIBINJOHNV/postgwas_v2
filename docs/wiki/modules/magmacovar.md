@@ -1,5 +1,7 @@
 # Run MAGMAcovar
 
+Add `magmacovar` to a [Gene Association](gene-association.md) run to test gene properties using its MAGMA results.
+
 <a id="magmacovar"></a>
 
 <a id="purpose"></a>

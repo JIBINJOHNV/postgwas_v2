@@ -451,7 +451,7 @@ def test_top_level_help_lists_all_public_commands_and_pipeline_targets(monkeypat
     assert {direct for direct, _ in rows} - {"", "—"} == set(REGISTRY.commands())
     assert {target for _, target in rows} - {"", "—"} == {
         name for name in REGISTRY.names()
-        if (spec := REGISTRY.get(name)).pipeline_enabled and spec.runner
+        if (spec := REGISTRY.get(name)).pipeline_enabled and (spec.runner or spec.pipeline_group)
     }
     assert "--modules qc_summary --help" in help_text
 

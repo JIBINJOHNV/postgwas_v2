@@ -40,7 +40,7 @@ equivalent direct recipe uses `results/formatted/` and `results/magma_direct/`.
 
 - Primary results: harmonised VCFs, filtered data, formatted tables, clumps,
   fine-mapping results, gene results, prioritization scores, enrichment tables,
-  single-trait heritability/polygenic-architecture estimates, or plots.
+  Trait Architecture estimates, or plots.
 - Indexes and tool inputs: tabix indexes, converted tables, locus files, LD
   matrices, and external-tool parameter files.
 - QC evidence: input and output counts, exclusions by reason, missingness,
@@ -74,8 +74,9 @@ The module guide names the required outputs for the selected analysis:
 | K-POPS | Gene scores, kernel/training design and gene-universe compatibility | [K-POPS outputs](../modules/kpops.md#outputs) |
 | CALDERA | Locus-relative probabilities and component evidence; inspect candidate genes and missing evidence | [CALDERA outputs](../modules/caldera.md#outputs) |
 | FLAMES | Prioritised genes, component evidence, annotation coverage and model/run validation | [FLAMES outputs](../modules/flames.md#outputs) |
-| LDSC heritability | Observed/liability result logs, munged input, and canonical findings | [LDSC outputs](../modules/ldsc.md#outputs) |
-| MiXeR | Native fit/test results, YAML/TSV summaries, and enabled QQ/power diagnostics | [MiXeR outputs](../modules/mixer.md#outputs) |
+| Gene Association | One HTML report with significance counts, overlap plots, file inventories and QC, plus native and normalized method results. | [Gene Association](../modules/gene-association.md) |
+| Trait Architecture | One HTML report for the selected methods, plus each selected method's native results, machine-readable summaries, logs, and enabled diagnostics. | [Trait Architecture](../modules/trait-architecture.md) |
+| GSA-MiXeR | Baseline and full model outputs, the native enrichment table, and gene-set summaries | [GSA-MiXeR outputs](../modules/mixer.md#outputs) |
 | Visualization | Separate Manhattan and QQ figures in PDF, PNG and SVG by default, an R transcript, and optional gzip-compressed point CSVs with `--save-plot-data` | [Visualization outputs](../modules/visualization.md#outputs) |
 | Pathway enrichment | The needed providers' tables/network outputs and failures separately | [Enrichment outputs](../modules/pathway-enrichment.md#outputs) |
 

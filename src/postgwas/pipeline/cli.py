@@ -113,6 +113,7 @@ def _require_pipeline_arguments(
     configuration,
     *,
     explicitly_requested_modules=(),
+    architecture_mixer=False,
 ):
     """Validate resolved pipeline requirements through the shared contract."""
     checked_modules = list(modules)
@@ -146,6 +147,22 @@ def _require_pipeline_arguments(
 
         requirements.extend(single_cell_required_arguments(
             configuration, pipeline=True, args=args,
+        ))
+    if architecture_mixer:
+        from postgwas.modules.mixer.service import mixer_pipeline_required_arguments
+
+        for item in mixer_pipeline_required_arguments(
+            configuration.modules.mixer, analysis="univariate",
+        ):
+            dest = item.option[2:].replace("-", "_")
+            requirements.append(RequiredArgument(
+                item.option, item.configuration_path, getattr(args, dest, item.value),
+            ))
+    if getattr(args, "gcta_gene_methods", ()):
+        path = "modules.gcta_gene.gene_annotation.file"
+        requirements.append(RequiredArgument(
+            "--gene-list", path,
+            getattr(args, "gene_list", None) or get_dotted(configuration, path),
         ))
     require_resolved_arguments(requirements)
 
@@ -558,6 +575,16 @@ def main():
         _print_error("Pipeline Planning Error:", exc)
         sys.exit(2)
 
+    association_methods = ()
+    if "gene_association" in plan.requested_modules:
+        from postgwas.modules.gene_association.cli import resolve_methods
+
+        association_methods = resolve_methods(tuple(sys.argv[1:]), configuration)
+    association_gcta = tuple(method for method in association_methods if method != "magma")
+    trait_architecture_selected = "trait_architecture" in plan.requested_modules
+    architecture_mixer = trait_architecture_selected and "mixer" in (
+        dependency_overrides.get("trait_architecture", ())
+    )
     execution_modules = list(plan.steps)
     parser_modules = list(plan.active_modules)
 
@@ -594,6 +621,30 @@ def main():
                     parent = factory(configuration=configuration, paired_defaults=paired_defaults)
                 elif reference == "postgwas.cli.common:get_ld_clump_parser" and filtering_selected:
                     parent = factory(configuration=configuration, filtering_selected=True)
+                elif m in {"trait_architecture", "gene_association"}:
+                    parent = factory(configuration=configuration)
+                elif association_gcta and m == "gcta_gene" and reference.endswith(
+                    ":get_gcta_gene_parser"
+                ):
+                    parent = factory(
+                        method_option=None,
+                        gene_overlap_option=(
+                            "--gcta-minimum-gene-id-overlap" if "magma" in parser_modules
+                            else "--minimum-gene-id-overlap"
+                        ),
+                    )
+                elif trait_architecture_selected and m == "gcta_gene" and reference.endswith(
+                    ":get_gcta_gene_parser"
+                ):
+                    parent = factory(method_option="--gcta-gene-method")
+                elif (trait_architecture_selected or association_methods) and reference.endswith(
+                    ":get_common_pops_parser"
+                ):
+                    parent = factory(method_option="--pops-method")
+                elif architecture_mixer and m == "mixer" and reference.endswith(
+                    ":get_mixer_parser"
+                ):
+                    parent = factory(univariate_only=True)
                 else:
                     parent = factory()
                 # argparse copies each parent's group-level handler when
@@ -628,6 +679,16 @@ def main():
         ).pipeline_example_factory
         if example_factory:
             workflow_examples.extend(resolve_reference(example_factory)())
+    if association_methods and set(plan.requested_modules) <= {"gene_association", "magmacovar"}:
+        from postgwas.modules.gene_association.cli import get_pipeline_examples
+
+        workflow_examples.extend(get_pipeline_examples(
+            association_methods, gene_properties="magmacovar" in plan.requested_modules,
+        ))
+    if trait_architecture_selected and len(plan.requested_modules) == 1:
+        from postgwas.modules.trait_architecture.cli import get_pipeline_examples
+
+        workflow_examples.extend(get_pipeline_examples(plan.steps))
     if not workflow_examples:
         workflow_examples.append(
             (
@@ -649,8 +710,16 @@ def main():
         conflict_handler='resolve',
         usage=custom_usage,
         epilog=None,
+        allow_abbrev=not association_methods,
     )
     parser._postgwas_help_arguments = tuple(sys.argv[1:])
+    if trait_architecture_selected:
+        parser._postgwas_pipeline_step_names = {"heritability": "LDSC"}
+        if architecture_mixer:
+            parser._postgwas_pipeline_step_names["mixer"] = "Univariate MiXeR"
+            parser._postgwas_pipeline_step_descriptions = {
+                "mixer": "Estimate SNP heritability, polygenicity, and discoverability.",
+            }
 
     if len(plan.requested_modules) == 1:
         customizer = REGISTRY.get(
@@ -719,9 +788,19 @@ def main():
         ) == ["pred_ld"]
         if automatic_imputation_ids:
             pipeline_supplied_destinations.add("variant_id_type")
+    ldsc_only = (
+        set(execution_modules).difference({"trait_architecture"}) == {"formatter", "heritability"}
+        and "formatter" not in plan.requested_modules
+    )
+    help_hidden_destinations = set(pipeline_supplied_destinations)
+    if ldsc_only:
+        # HapMap3 requires rsIDs. Neither active stage uses the shared compute
+        # controls for scheduling or randomization.
+        help_hidden_destinations.update(("variant_id_type", "threads", "memory_gb", "seed"))
     for action in parser._actions:
         if action.dest in pipeline_supplied_destinations:
             action.required = False
+        if action.dest in help_hidden_destinations:
             action.help = argparse.SUPPRESS
 
     mark_cli_required_help(
@@ -741,6 +820,19 @@ def main():
                 configuration, pipeline=True, args=a1,
             )
         ))
+
+    if architecture_mixer:
+        from postgwas.modules.mixer.service import mixer_pipeline_required_arguments
+
+        mark_cli_required_help(parser, (
+            item.option[2:].replace("-", "_")
+            for item in mixer_pipeline_required_arguments(
+                configuration.modules.mixer, analysis="univariate",
+            )
+        ))
+
+    if association_gcta:
+        mark_cli_required_help(parser, ("gene_list",))
 
     # Re-add CLI Flags
     workflow = parser.add_argument_group("Choose analyses")
@@ -789,6 +881,11 @@ def main():
     # 5. Parse & Validate
     try:
         args = parser.parse_args()
+        if association_gcta:
+            args.gcta_gene_methods = association_gcta
+            args.gcta_gene_method = association_gcta[0]
+        if architecture_mixer:
+            args.analysis = "univariate"
         if automatic_imputation_ids and getattr(args, "variant_id_type", None) is not None:
             parser.error("Remove --variant-id-type. Imputation detects variant IDs from TOP-LD.")
     except ValueError as e:
@@ -797,9 +894,31 @@ def main():
         sys.exit(2)
 
     try:
-        resolved_configuration = load_configuration(
-            getattr(args, "run_config", None)
-        )
+        resolved_configuration = configuration
+        if association_methods:
+            group = configuration.modules.gene_association.model_copy(
+                update={"methods": list(association_methods)},
+            )
+            args._gene_association_reporting = group
+            args._gene_association_report_configuration = configuration
+            modules = configuration.modules.model_copy(update={"gene_association": group})
+            resolved_configuration = configuration.model_copy(update={"modules": modules})
+        if trait_architecture_selected and hasattr(args, "trait_architecture_methods"):
+            from postgwas.modules.trait_architecture.cli import resolve_methods
+
+            resolved_configuration = load_configuration(
+                getattr(args, "run_config", None),
+                cli_overrides={
+                    "modules.trait_architecture.methods": list(
+                        resolve_methods(tuple(sys.argv[1:]), configuration)
+                    )
+                },
+            )
+        if architecture_mixer and not resolved_configuration.modules.mixer.reporting.enabled:
+            raise ConfigurationError(
+                "Set modules.mixer.reporting.enabled: true to include MiXeR "
+                "in the Trait Architecture HTML report."
+            )
         _resolve_pipeline_genome_build(
             args, parser_modules, resolved_configuration,
         )
@@ -820,6 +939,7 @@ def main():
             parser_modules,
             resolved_configuration,
             explicitly_requested_modules=raw_modules,
+            architecture_mixer=architecture_mixer,
         )
     except MissingRequiredArgumentsError as exc:
         _print_error(

@@ -29,6 +29,7 @@ from postgwas.core.contracts import Artifact, ModuleResult
 from postgwas.core.errors import ConfigurationError
 from postgwas.core.gene_coordinates import read_gene_coordinates
 from postgwas.core.genomic_scope import resolve_genomic_analysis_scope
+from postgwas.core.input_validation import validate_once
 from postgwas.core.io.reports import write_yaml_report
 from postgwas.core.paths import configured_output_path, resolve_executable
 from postgwas.core.pipeline_logging import PipelineLogger, write_log_record
@@ -255,6 +256,11 @@ def _resolved_configuration(args):
         "mhc_end": "mhc.region_override.end",
         "exclude_chromosomes": "chromosomes.exclude",
     })
+    from postgwas.modules.gene_association.reporting import section_path_override
+
+    module_overrides.update(section_path_override(
+        args, "output_layout.html_report", "gcta_gene",
+    ))
     set_list_override = module_overrides.pop("set_annotation.file", None)
     gmt_override = module_overrides.pop("set_annotation.gmt_file", None)
     global_overrides = explicit_overrides(args, {
@@ -746,16 +752,8 @@ def _prepare_variant_exclusion_list(
     )
 
 
-def _prepare_scoped_gene_list(
-    source: Path,
-    output: Path,
-    dataset_id: str,
-    module,
-    analysis_scope: dict,
-    *,
-    overwrite: bool,
-) -> tuple[Path, Path | None, dict, set[str]]:
-    """Remove excluded chromosome/MHC-overlapping tested gene intervals."""
+def _read_scoped_gene_list(source, module, analysis_scope, chromosome_policy):
+    """Compute the immutable, method-compatible part of gene-scope preparation."""
     column_index = {
         role: index for index, role in enumerate(module.gene_annotation.columns)
     }
@@ -774,11 +772,7 @@ def _prepare_scoped_gene_list(
             fields = raw.split()
             chromosome = _normalise_chromosome(
                 fields[column_index["chromosome"]],
-                (
-                    module.set_annotation.conversion.chromosome_label_policy
-                    if module.method == "fastbat_set"
-                    else module.variant_harmonisation.chromosome_label_policy
-                ),
+                chromosome_policy,
             )
             start = int(fields[column_index["start"]])
             end = int(fields[column_index["end"]])
@@ -815,6 +809,33 @@ def _prepare_scoped_gene_list(
         "retained_gene_chromosomes": sorted(retained_gene_chromosomes),
         "mhc_gene_interval_definition": "gene_coordinates_plus_configured_window",
     }
+    return retained_lines, excluded_lines, metrics, excluded_gene_ids
+
+
+def _prepare_scoped_gene_list(
+    source: Path,
+    output: Path,
+    dataset_id: str,
+    module,
+    analysis_scope: dict,
+    *,
+    overwrite: bool,
+) -> tuple[Path, Path | None, dict, set[str]]:
+    """Remove excluded chromosome/MHC-overlapping tested gene intervals."""
+    chromosome_policy = (
+        module.set_annotation.conversion.chromosome_label_policy
+        if module.method == "fastbat_set"
+        else module.variant_harmonisation.chromosome_label_policy
+    )
+    retained_lines, excluded_lines, metrics, excluded_gene_ids = validate_once(
+        (source,),
+        (
+            "gcta_gene.scoped_gene_list", tuple(module.gene_annotation.columns),
+            module.gene_window_kb, chromosome_policy, analysis_scope,
+        ),
+        lambda: _read_scoped_gene_list(source, module, analysis_scope, chromosome_policy),
+        error_type=GctaGeneError,
+    )
     if not excluded_lines:
         return source, None, metrics, excluded_gene_ids
     if not retained_lines:
@@ -1665,6 +1686,13 @@ def _completion_fingerprint(path: Path) -> dict:
     }
 
 
+def _completion_input_fingerprint(path: Path) -> dict:
+    return validate_once(
+        (path,), "gcta_gene.completion_input_fingerprint", lambda: _completion_fingerprint(path),
+        error_type=GctaGeneError,
+    )
+
+
 def _completion_files(
     source: Path,
     source_annotation_file: Path | None,
@@ -1722,7 +1750,7 @@ def _write_gcta_completion_manifest(
                 _gcta_report_configuration_digest(configuration)
             ),
             "inputs": {
-                name: _completion_fingerprint(file_path)
+                name: _completion_input_fingerprint(file_path)
                 for name, file_path in inputs.items()
             },
             "outputs": {
@@ -1785,7 +1813,7 @@ def _validate_gcta_completion_manifest(
             "--overwrite after review." % ", ".join(mismatched)
         )
     current_inputs = {
-        name: _completion_fingerprint(file_path)
+        name: _completion_input_fingerprint(file_path)
         for name, file_path in _completion_files(
             source,
             source_annotation_file,

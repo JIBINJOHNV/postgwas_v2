@@ -110,7 +110,20 @@ def build_pipeline_plan(
     if apply_visualization and "visualization" not in requested:
         requested.append("visualization")
 
-    active = _dependency_order(requested, registry, dependency_overrides or {})
+    overrides = dict(dependency_overrides or {})
+    unresolved_groups = [
+        name for name in requested
+        if registry.require_pipeline_enabled(name).pipeline_group and name not in overrides
+    ]
+    if unresolved_groups:
+        from postgwas.config import load_configuration
+
+        defaults = resolve_pipeline_dependency_overrides(
+            (), load_configuration(), registry=registry,
+        )
+        overrides.update((name, defaults[name]) for name in unresolved_groups)
+
+    active = _dependency_order(requested, registry, overrides)
     active_set = set(active)
     steps = []
 
@@ -129,7 +142,7 @@ def build_pipeline_plan(
     downstream = (
         "ld_clump", "magma", "magmacovar", "single_cell", "pops", "kpops", "finemap",
         "caldera", "flames",
-        "heritability", "mixer", "gcta_cojo", "gcta_gene",
+        "heritability", "mixer", "hdl", "sumher", "sbayess", "gcta_cojo", "gcta_gene",
     )
     active_positions = {name: index for index, name in enumerate(active)}
     ld_clump_before_formatter = (
@@ -166,6 +179,11 @@ def build_pipeline_plan(
         steps.append("visualization")
     if "qc_summary" in active_set:
         steps.append("qc_summary")
+
+    for name in requested:
+        spec = registry.get(name)
+        if spec.pipeline_group and spec.runner:
+            steps.append(name)
 
     for step in steps:
         registry.require_pipeline_enabled(step)

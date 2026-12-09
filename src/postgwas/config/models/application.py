@@ -1,6 +1,8 @@
 from pydantic import Field, model_validator
 
 from postgwas.config.models.common import StrictModel
+from postgwas.config.models.modules.gene_association import GeneAssociationConfig
+from postgwas.config.models.modules.trait_architecture import TraitArchitectureConfig
 from postgwas.config.models.execution import ExecutionConfig
 from postgwas.config.models.logging import LoggingConfig
 from postgwas.config.models.pipeline import PipelineConfig
@@ -42,11 +44,13 @@ class ModulesConfig(StrictModel):
     formatting: FormattingConfig
     gcta_cojo: GctaCojoConfig
     gcta_gene: GctaGeneConfig
+    gene_association: GeneAssociationConfig
     harmonisation: HarmonisationConfig
     imputation: ImputationConfig
     kpops: KPopsConfig
     ld_annotation: LDAnnotationConfig
     ld_clumping: LDClumpingConfig
+    trait_architecture: TraitArchitectureConfig
     ldsc: LDSCConfig
     magma: MagmaConfig
     magmacovar: MagmaCovarConfig

@@ -1,0 +1,17 @@
+enabled: false
+methods: [ldsc]
+html_report_file: '{dataset_id}_trait_architecture.html'
+native_output_prefix: '{method}'
+native_log_file: native.log
+native_summary_file: summary.yaml
+hdl:
+  ld_directory: null
+  reference_n: null
+  r_library: null
+sumher:
+  tagging_file: null
+sbayess:
+  ld_prefix: null
+  chains: 4
+  chain_length: 25000
+  burn_in: 5000

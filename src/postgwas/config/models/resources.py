@@ -19,6 +19,8 @@ class ExecutableResources(StrictModel):
     ldstore: str
     finemap: str
     gcta: str
+    ldak: str
+    gctb: str
     rscript: str
     python: str
     mixer: str

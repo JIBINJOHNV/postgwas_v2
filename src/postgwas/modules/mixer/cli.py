@@ -21,7 +21,7 @@ from postgwas.config.models.modules.mixer import MixerAnalysis, MixerExecutionBa
 from postgwas.modules.mixer.service import MixerError, run_mixer_direct
 
 
-def get_mixer_parser(add_help=False, *, direct_controls=False):
+def get_mixer_parser(add_help=False, *, direct_controls=False, univariate_only=False):
     defaults = load_configuration()
     mixer_defaults = defaults.modules.mixer
     chromosome_placeholder = mixer_defaults.workflow.chromosome_placeholder
@@ -75,55 +75,57 @@ def get_mixer_parser(add_help=False, *, direct_controls=False):
             "for univariate/all",
         ),
     )
-    gsa = parser.add_argument_group("GSA-MiXeR reference inputs")
-    gsa.add_argument(
-        "--gsa-annotation-file-pattern",
-        metavar="PATTERN",
-        default=argparse.SUPPRESS,
-        help=help_with_conditional_requirement(
-            "Per-chromosome SNP annotation path containing %s"
-            % chromosome_placeholder,
-            "for gsa/all",
-        ),
-    )
-    gsa.add_argument(
-        "--gsa-loadlib-file-pattern",
-        metavar="PATTERN",
-        default=argparse.SUPPRESS,
-        help=(
-            "Optional precomputed GSA load-library path containing %s. When "
-            "omitted, GSA-MiXeR uses --ld-file-pattern."
-            % chromosome_placeholder
-        ),
-    )
-    for option, label in (
-        ("baseline", "baseline annotation"),
-        ("model", "full-model gene annotation"),
-        ("test", "gene-set test annotation"),
-    ):
+    if not univariate_only:
+        gsa = parser.add_argument_group("GSA-MiXeR reference inputs")
         gsa.add_argument(
-            "--gsa-%s-go-file" % option,
-            type=validate_path(
-                must_exist=True, must_be_file=True, must_not_be_empty=True,
-            ),
-            metavar="PATH",
+            "--gsa-annotation-file-pattern",
+            metavar="PATTERN",
             default=argparse.SUPPRESS,
             help=help_with_conditional_requirement(
-                "GSA-MiXeR %s table" % label,
+                "Per-chromosome SNP annotation path containing %s"
+                % chromosome_placeholder,
                 "for gsa/all",
             ),
         )
+        gsa.add_argument(
+            "--gsa-loadlib-file-pattern",
+            metavar="PATTERN",
+            default=argparse.SUPPRESS,
+            help=(
+                "Optional precomputed GSA load-library path containing %s. When "
+                "omitted, GSA-MiXeR uses --ld-file-pattern."
+                % chromosome_placeholder
+            ),
+        )
+        for option, label in (
+            ("baseline", "baseline annotation"),
+            ("model", "full-model gene annotation"),
+            ("test", "gene-set test annotation"),
+        ):
+            gsa.add_argument(
+                "--gsa-%s-go-file" % option,
+                type=validate_path(
+                    must_exist=True, must_be_file=True, must_not_be_empty=True,
+                ),
+                metavar="PATH",
+                default=argparse.SUPPRESS,
+                help=help_with_conditional_requirement(
+                    "GSA-MiXeR %s table" % label,
+                    "for gsa/all",
+                ),
+            )
     settings = parser.add_argument_group("MiXeR execution")
-    settings.add_argument(
-        "--analysis",
-        choices=get_args(MixerAnalysis),
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Single-trait analysis to run: architecture only (univariate), "
-            "gene-set enrichment only (gsa), or both (all)",
-            mixer_defaults.analysis,
-        ),
-    )
+    if not univariate_only:
+        settings.add_argument(
+            "--analysis",
+            choices=get_args(MixerAnalysis),
+            default=argparse.SUPPRESS,
+            help=help_with_default(
+                "Single-trait analysis to run: architecture only (univariate), "
+                "gene-set enrichment only (gsa), or both (all)",
+                mixer_defaults.analysis,
+            ),
+        )
     settings.add_argument(
         "--mixer-backend",
         choices=get_args(MixerExecutionBackend),

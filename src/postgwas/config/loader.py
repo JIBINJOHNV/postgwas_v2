@@ -32,6 +32,9 @@ CONFIG_ALIASES = {
     "finemap": "fine_mapping",
     "ld_clump": "ld_clumping",
     "heritability": "ldsc",
+    "hdl": "trait_architecture",
+    "sumher": "trait_architecture",
+    "sbayess": "trait_architecture",
     "pathway_enrichment": "enrichment",
 }
 _ROOT_OVERRIDE_PREFIXES = (

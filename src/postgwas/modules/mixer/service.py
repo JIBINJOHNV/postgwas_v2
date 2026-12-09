@@ -1067,11 +1067,11 @@ def _gsa_resources(module) -> dict[str, str]:
     return resources
 
 
-def _require_mixer_pipeline_arguments(configuration) -> None:
-    """Validate all mode-dependent external MiXeR requirements together."""
-    module = configuration.modules.mixer
-    run_univariate = module.analysis in {"univariate", "all"}
-    run_gsa = module.analysis in {"gsa", "all"}
+def mixer_pipeline_required_arguments(module, *, analysis=None) -> list[RequiredArgument]:
+    """Return the external MiXeR requirements for the selected analysis."""
+    selected_analysis = analysis or module.analysis
+    run_univariate = selected_analysis in {"univariate", "all"}
+    run_gsa = selected_analysis in {"gsa", "all"}
     requirements = [RequiredArgument(
         "--bim-file-pattern", "modules.mixer.bim_file_pattern",
         module.bim_file_pattern,
@@ -1110,7 +1110,11 @@ def _require_mixer_pipeline_arguments(configuration) -> None:
                 module.gsa.test_go_file,
             ),
         ])
-    require_resolved_arguments(requirements)
+    return requirements
+
+
+def _require_mixer_pipeline_arguments(configuration) -> None:
+    require_resolved_arguments(mixer_pipeline_required_arguments(configuration.modules.mixer))
 
 
 def _existing_output_mount_directory(output_directory: str | Path) -> Path:

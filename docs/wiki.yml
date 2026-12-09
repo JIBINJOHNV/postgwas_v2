@@ -153,6 +153,14 @@ wiki:
       slug: FLAMES
       source: docs/wiki/modules/flames.md
       section: Analysis Modules
+    - title: Gene Association
+      slug: Gene-Association
+      source: docs/wiki/modules/gene-association.md
+      section: Analysis Modules
+    - title: Trait Architecture
+      slug: Trait-Architecture
+      source: docs/wiki/modules/trait-architecture.md
+      section: Analysis Modules
     - title: MiXeR
       slug: MiXeR
       source: docs/wiki/modules/mixer.md

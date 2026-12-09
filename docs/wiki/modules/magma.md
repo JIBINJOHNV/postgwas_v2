@@ -4,6 +4,8 @@
 
 <a id="purpose"></a>
 
+For a combined report with GCTA gene tests, see [Gene Association](gene-association.md).
+
 MAGMA maps GWAS variants to genes, tests gene association, and optionally runs
 competitive gene-set analysis with multiple-testing correction. Configured
 positional MAGMA, eMAGMA, H-MAGMA, nMAGMA, and chromMAGMA mappings can run alone

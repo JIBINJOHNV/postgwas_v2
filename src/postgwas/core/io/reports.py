@@ -14,6 +14,9 @@ from typing import Any, Mapping, Sequence
 import yaml
 
 
+REPORT_SECTION_SUFFIX = ".section"
+
+
 WORKFLOW_REPORT_STYLES = """
 :root{--ink:#172b3a;--muted:#536777;--line:#d8e2e8;--panel:#fff;--canvas:#f3f6f8;--brand:#165c64;--ok:#166534;--warn:#854d0e;--error:#991b1b}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:20px}
@@ -400,7 +403,7 @@ def collect_html_reports(results: Mapping[str, Any] | None) -> list[dict[str, st
     return reports
 
 
-def render_html_path(value: Any) -> str:
+def render_html_path(value: Any, *, filename_only: bool = False) -> str:
     """Render an escaped file link or the report placeholder for a missing path."""
     if value is None or value == "":
         return '<span class="muted">Not generated</span>'
@@ -409,7 +412,7 @@ def render_html_path(value: Any) -> str:
         href = path.resolve().as_uri()
     except (OSError, ValueError):
         href = ""
-    label = escape(str(value))
+    label = escape(path.name if filename_only else str(value))
     if not href:
         return '<span class="path">%s</span>' % label
     return '<a class="path" href="%s">%s</a>' % (

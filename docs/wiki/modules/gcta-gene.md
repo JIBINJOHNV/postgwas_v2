@@ -1,5 +1,7 @@
 # Run GCTA Gene Analysis
 
+For a combined report with MAGMA gene tests, see [Gene Association](gene-association.md).
+
 <a id="gcta-gene-analysis"></a>
 
 <a id="purpose"></a>

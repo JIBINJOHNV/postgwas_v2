@@ -362,7 +362,7 @@ def discover_input_files(
     # resolved copies in a pipeline Namespace. Explicit upstream artifact paths
     # outside these settings remain inputs and retain checksum validation.
     for _, raw_value in _iter_scalars(
-        values, excluded_key_suffixes=("output_directory", "output_layout"),
+        values, excluded_key_suffixes=("output_directory", "output_layout", "output_names"),
     ):
         text = str(raw_value).strip()
         if not text or text in {".", ".."} or "{" in text or "}" in text:

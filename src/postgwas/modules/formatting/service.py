@@ -182,6 +182,11 @@ def _resolved_configuration(args):
         },
     )
 
+    from postgwas.modules.gene_association.reporting import section_path_override
+
+    module_overrides.update(section_path_override(
+        args, "runtime.html_report_file", "formatting",
+    ))
     return load_run_configuration_for_module(
         "formatting",
         getattr(args, "run_config", None),
@@ -544,11 +549,14 @@ def run_formatter_direct(
     *,
     configuration=None,
     emit_terminal_summary: bool = True,
+    include_html: bool = True,
 ):
     """Create all requested tool inputs from one checked VCF extraction."""
     pipeline_mode = ctx is not None
     try:
         configuration = configuration or _resolved_configuration(args)
+        if not include_html:
+            configuration.modules.formatting.runtime.html_report_file = None
     except BaseException as exc:
         fallback = load_run_configuration_for_module("formatting")
         failure_output = Path(
@@ -678,9 +686,7 @@ def run_formatter_direct(
             module,
             configuration=configuration,
         )
-        html_report_path = Path(
-            output_destinations["formatter.html_report"]
-        )
+        html_report_path = output_destinations.get("formatter.html_report")
         completion_manifest_path = configured_output_path(
             output_directory,
             module.runtime.completion_manifest_file,
@@ -879,7 +885,7 @@ def run_formatter_direct(
                 resume_lines.extend([
                     "",
                     screen_line("analysis", "Reports and logs", indent=6),
-                    screen_field(
+                    *([screen_field(
                         "success",
                         "Detailed HTML report",
                         str(html_report_path),
@@ -888,7 +894,7 @@ def run_formatter_direct(
                             configuration.logging.terminal_label_width
                         ),
                         path_value=True,
-                    ),
+                    )] if html_report_path is not None else []),
                     screen_field(
                         "info",
                         "Full formatter log",
@@ -1361,32 +1367,33 @@ def run_formatter_direct(
                 ],
             )
 
-        for result in results.values():
-            result["html_report"] = str(html_report_path)
-        write_formatter_html_report(
-            html_report_path,
-            dataset_id=dataset_id,
-            input_vcf=vcf,
-            output_directory=output_directory,
-            study_design=study_design,
-            results=results,
-            schema_reports=schema_reports,
-            output_destinations=output_destinations,
-            log_path=log_path,
-            resolved_config_path=resolved_config_path,
-            completion_manifest_path=completion_manifest_path,
-            case_count_column=module.study_design.case_count_column,
-            control_count_column=module.study_design.control_count_column,
-            variant_id_observations=variant_id_observations,
-            resolved_bcftools=resolved_bcftools,
-            module=module,
-        )
-        logger.record(
-            "OUTPUT",
-            "formatter_html_report",
-            path=str(html_report_path),
-            evidence_source="validated_formatter_result_metadata",
-        )
+        if html_report_path is not None:
+            for result in results.values():
+                result["html_report"] = str(html_report_path)
+            write_formatter_html_report(
+                html_report_path,
+                dataset_id=dataset_id,
+                input_vcf=vcf,
+                output_directory=output_directory,
+                study_design=study_design,
+                results=results,
+                schema_reports=schema_reports,
+                output_destinations=output_destinations,
+                log_path=log_path,
+                resolved_config_path=resolved_config_path,
+                completion_manifest_path=completion_manifest_path,
+                case_count_column=module.study_design.case_count_column,
+                control_count_column=module.study_design.control_count_column,
+                variant_id_observations=variant_id_observations,
+                resolved_bcftools=resolved_bcftools,
+                module=module,
+            )
+            logger.record(
+                "OUTPUT",
+                "formatter_html_report",
+                path=str(html_report_path),
+                evidence_source="validated_formatter_result_metadata",
+            )
         write_formatter_completion_manifest(
             output_directory=output_directory,
             dataset_id=dataset_id,
@@ -1408,7 +1415,7 @@ def run_formatter_direct(
                 study_design,
                 results,
                 str(log_path),
-                str(html_report_path),
+                html_report_path,
                 module.study_design.case_count_column,
                 module.study_design.control_count_column,
                 configuration.logging.terminal_label_width,

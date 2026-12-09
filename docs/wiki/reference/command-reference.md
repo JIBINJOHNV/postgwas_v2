@@ -11,6 +11,7 @@ inventory. The current public commands map to Wiki pages as follows.
 | `annot_ldblock` (pipeline) | LD-block INFO annotation | [LD Annotation](../modules/ld-annotation.md) |
 | `ld_clump` (pipeline) | Independent signals and loci | [LD Clumping](../modules/ld-clumping.md) |
 | `finemap` | SuSiE-RSS or FINEMAP | [Fine Mapping](../modules/fine-mapping.md) |
+| `gene_association` (pipeline) | MAGMA, gene-based fastBAT, and mBAT-combo | [Gene Association](../modules/gene-association.md) |
 | `magma` | MAGMA gene/gene-set analysis | [MAGMA](../modules/magma.md) |
 | `gcta_gene` | GCTA fastBAT/mBAT-combo | [GCTA Gene Analysis](../modules/gcta-gene.md) |
 | `gcta_cojo` | GCTA-COJO conditional and joint analysis | [GCTA-COJO](../modules/gcta-cojo.md) |
@@ -20,6 +21,7 @@ inventory. The current public commands map to Wiki pages as follows.
 | `kpops` | Kernel-based K-POPS gene prioritization | [K-POPS](../modules/kpops.md) |
 | `caldera` | PoPS plus fine-mapped credible sets | [CALDERA](../modules/caldera.md) |
 | `flames` | Validated FLAMES effector-gene prioritization | [FLAMES](../modules/flames.md) |
+| `trait_architecture` (pipeline) | LDSC, univariate MiXeR, HDL, SumHer, and SBayesS | [Trait Architecture](../modules/trait-architecture.md) |
 | `mixer` | MiXeR/GSA-MiXeR | [MiXeR](../modules/mixer.md) |
 | `visualization` (pipeline) | Association plots | [Visualization](../modules/visualization.md) |
 | `pathway_enrichment` | Multi-provider gene-list enrichment | [Pathway Enrichment](../modules/pathway-enrichment.md) |
@@ -44,7 +46,9 @@ column identifies the section below `modules` and the value supplied to
 | Pipeline only | `ld_clump` | `ld_clumping` |
 | `finemap` | `finemap` | `fine_mapping` |
 | Pipeline only | `imputation` | `imputation` |
-| Pipeline only | `heritability` | `ldsc` |
+| Pipeline only | `gene_association` | `gene_association` (selection and report), `magma` and `gcta_gene` (method settings) |
+| Pipeline only | `trait_architecture` | `trait_architecture` (selection, HDL, SumHer and SBayesS), `ldsc` and `mixer` (method settings) |
+| Pipeline only | `heritability` (legacy) | `ldsc` |
 | Pipeline only | `qc_summary` | `qc_summary` |
 | `pathway_enrichment` | Standalone only | `enrichment` |
 

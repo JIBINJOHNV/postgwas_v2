@@ -107,7 +107,7 @@ def _heritability_p(estimate, se):
 
 def write_heritability_reports(
     result, prefix, module, *, dataset, prevalence_source, prevalence_comparison,
-    formatter, files,
+    formatter, files, include_html=True,
 ):
     """Write both reports inside the same staging area as the validated logs."""
     layout = module.output_layout
@@ -230,11 +230,110 @@ def write_heritability_reports(
     }
     row = {name: value for fields in sections.values() for name, value in fields.items()}
     write_delimited_report([row], csv_path, fieldnames=list(row), delimiter=",", null_value="")
-    write_html_report(_render(dataset, sections, csv_path.name), html_path)
-    return {"html_report": str(html_path), "csv_summary": str(csv_path)}
+    output = {"csv_summary": str(csv_path)}
+    if include_html:
+        write_html_report(render_trait_html(dataset, sections, csv_path.name), html_path)
+        output["html_report"] = str(html_path)
+    else:
+        output["report_sections"] = sections
+    return output
 
 
-def _render(dataset, sections, csv_name):
+def _trait_method_comparison(sections, cell):
+    """Show method estimates together without mixing their scales or uncertainty."""
+    rows = []
+    mixer_note = ""
+    ldsc = sections.get("Heritability estimates")
+    if ldsc:
+        for scale in ("Observed-scale", "Liability-scale"):
+            estimate = ldsc.get(f"{scale} h²")
+            if estimate is not None:
+                low = ldsc.get(f"{scale} h² 95% CI lower")
+                high = ldsc.get(f"{scale} h² 95% CI upper")
+                interval = f"95% CI {low:g}–{high:g}" if low is not None and high is not None else None
+                rows.append(("LDSC", scale, estimate, interval, None, None, None))
+    mixer = sections.get("Univariate MiXeR")
+    if mixer:
+        qc = sections.get("MiXeR variant accounting", {})
+        mode = sections.get("MiXeR execution", {}).get("replicate_mode")
+        aic = sections.get("MiXeR model fit", {}).get("mixture_vs_infinitesimal_delta_aic")
+        interpretation = []
+        if mode == "exploratory":
+            interpretation.append("This exploratory fit is for workflow validation only.")
+        if aic is not None and aic <= 0:
+            interpretation.append(
+                f"Fit ΔAIC {aic:.4g} does not support the finite-mixture model. "
+                "Treat the MiXeR estimates as fit diagnostics."
+            )
+        if interpretation:
+            mixer_note = f'<p class="important-note"><strong>MiXeR interpretation</strong> {escape(" ".join(interpretation))}</p>'
+        mixer_note += (
+            '<p class="section-note">The 90% count estimates how many variants account for '
+            '90% of the model-estimated SNP heritability. Polygenicity is the estimated '
+            'percentage of reference variants with non-zero effects. Discoverability is '
+            'the variance of effect sizes among those variants.</p>'
+        )
+        counts = (
+            ("Reference-compatible SNPs", "reference_compatible_variants"),
+            ("Mean SNPs per fit", "fit_tag_variants_mean"),
+            ("Full-data test SNPs", "variants_analysed"),
+        )
+        markers = " · ".join(
+            f"<strong>{label}</strong> {qc[key]:,.0f}"
+            for label, key in counts if qc.get(key) is not None
+        )
+        if markers:
+            mixer_note += f'<p class="section-note">{markers}</p>'
+        pi = mixer.get("polygenicity_pi")
+        count = mixer.get("variants_explaining_90_percent_h2")
+        stats = (mixer.get("uncertainty") or {}).get("h2") or {}
+        sd = stats.get("std")
+        discoverability = mixer.get("discoverability_sig2_beta")
+        rows.append((
+            "Univariate MiXeR", "Native scale" + (" (exploratory)" if mode == "exploratory" else ""),
+            mixer.get("native_snp_heritability"),
+            f"Across-fit SD {sd:.6g}" if sd is not None and mode != "exploratory" else None,
+            f"{pi:.4%}" if pi is not None else None,
+            f"{count:,.0f}" if count is not None else None,
+            f"{discoverability:.3e}" if discoverability is not None else None,
+        ))
+    for method in ("HDL", "SumHer", "SBayesS"):
+        values = sections.get(method)
+        if not values:
+            continue
+        estimate = values["SNP h²"]
+        se = values.get("SE")
+        interval = None
+        if se is not None and se > 0:
+            margin = NormalDist().inv_cdf(0.975) * se
+            interval = f"95% CI {estimate - margin:.6g}–{estimate + margin:.6g}"
+        elif values.get("Posterior SD") is not None:
+            interval = f"Posterior SD {values['Posterior SD']:.6g}"
+        pi = values.get("Polygenicity π")
+        rows.append((method, values["Scale"], estimate, interval,
+                     f"{pi:.4%}" if pi is not None else None, None, None))
+    if not rows:
+        return ""
+    body = "".join(
+        "<tr>" + "".join(
+            f"<td>{cell(format(value, '.6g') if isinstance(value, float) else value)}</td>"
+            for value in row
+        ) + "</tr>"
+        for row in rows
+    )
+    return (
+        '<section class="overview" aria-labelledby="method-comparison">'
+        '<h2 id="method-comparison">Method comparison</h2>'
+        '<div class="table-wrap"><table><thead><tr><th>Method</th><th>Scale</th>'
+        '<th>SNP h²</th><th>Uncertainty</th><th>Polygenicity π</th>'
+        '<th>Variants explaining 90% of SNP heritability</th><th>Discoverability</th>'
+        f'</tr></thead><tbody>{body}</tbody></table></div>{mixer_note}</section>'
+    )
+
+
+def render_trait_html(dataset, sections, csv_name=None, *, title="LDSC heritability report",
+                      compare_methods=False, field_labels=None):
+    """Render one report with optional LDSC summary panels and shared sections."""
     def cell(value, link=False):
         if value is None:
             return '<span class="muted">—</span>'
@@ -245,37 +344,45 @@ def _render(dataset, sections, csv_name):
 
     panels = []
     navigation = []
-    for index, (title, fields) in enumerate(sections.items(), start=1):
-        linked = title == "Input and output files"
+    for index, (section_title, fields) in enumerate(sections.items(), start=1):
+        linked = section_title == "Input and output files"
         rows = "".join(
-            f"<tr><td>{escape(name)}</td><td>{cell(value, linked)}</td></tr>"
+            f"<tr><td>{escape((field_labels or {}).get(name, name))}</td><td>{cell(value, linked)}</td></tr>"
             for name, value in fields.items()
         )
-        navigation.append(f'<li><a href="#section-{index}">{escape(title)}</a></li>')
+        navigation.append(f'<li><a href="#section-{index}">{escape(section_title)}</a></li>')
         panels.append(
-            f'<section class="report-section" id="section-{index}"><h3>{escape(title)}</h3>'
+            f'<section class="report-section" id="section-{index}"><h3>{escape(section_title)}</h3>'
             '<table class="key-value"><thead><tr><th>Field</th><th>Value</th></tr></thead>'
             f"<tbody>{rows}</tbody></table></section>"
         )
-    summary = _at_a_glance(sections, cell)
-    overview = _overview(sections, cell)
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{escape(dataset)} — PostGWAS heritability report</title>
-<style>{WORKFLOW_REPORT_STYLES}</style></head><body>
-<header class="page-header"><p class="eyebrow">PostGWAS</p>
-<h1>{escape(dataset)}</h1><p class="lede">LDSC heritability report</p></header>
-<main class="container">
-{summary}
-{overview}
-<div class="provenance-note">
+    comparison = _trait_method_comparison(sections, cell) if compare_methods else ""
+    has_ldsc = "Heritability estimates" in sections
+    summary = _at_a_glance(sections, cell) if has_ldsc else ""
+    overview = _overview(sections, cell) if has_ldsc else ""
+    csv_button = (
+        f'<a class="button" href="{quote(csv_name)}">Download LDSC CSV summary</a>'
+        if csv_name else ""
+    )
+    notes = """<div class="provenance-note">
 The two scales use the same regression SNPs. The liability estimate rescales
 observed h² using sample and population prevalence. The intercept cutoff applies
 only to the first step of the two-step estimator. A dash indicates unavailable
 or inapplicable evidence. The merge-alleles list is normally HapMap3. SNP counts
 in the reference LD files and regression weights describe their full input sets.
-</div><article class="dataset"><a class="button" href="{quote(csv_name)}">Download CSV summary</a>
+</div>""" if has_ldsc else ""
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(dataset)} — {escape(title)}</title>
+<style>{WORKFLOW_REPORT_STYLES}</style></head><body>
+<header class="page-header"><p class="eyebrow">PostGWAS</p>
+<h1>{escape(dataset)}</h1><p class="lede">{escape(title)}</p></header>
+<main class="container">
+{comparison}
+{summary}
+{overview}
+{notes}<article class="dataset">{csv_button}
 <nav class="section-nav" aria-label="Report sections"><ol>{"".join(navigation)}</ol></nav>
 {"".join(panels)}</article></main></body></html>
 """

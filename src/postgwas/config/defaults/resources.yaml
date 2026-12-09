@@ -12,6 +12,8 @@ executables:
   bgenix: bgenix
   ldstore: ldstore
   finemap: finemap
+  ldak: ldak
+  gctb: gctb
   gcta: gcta64
   rscript: Rscript
   python: python

@@ -70,6 +70,8 @@ for a downstream analysis, use the
 - [K-POPS](modules/kpops.md)
 - [CALDERA](modules/caldera.md)
 - [FLAMES](modules/flames.md)
+- [Gene Association](modules/gene-association.md)
+- [Trait Architecture](modules/trait-architecture.md)
 - [MiXeR](modules/mixer.md)
 - [Pathway Enrichment](modules/pathway-enrichment.md)
 

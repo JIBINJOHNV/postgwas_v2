@@ -111,14 +111,14 @@ def formatter_output_paths(
     configuration=None,
 ) -> dict[str, Path]:
     """Resolve the canonical configured path for every selected artifact."""
-    destinations: dict[str, Path] = {
-        "formatter.html_report": configured_output_path(
+    destinations: dict[str, Path] = {}
+    if module.runtime.html_report_file is not None:
+        destinations["formatter.html_report"] = configured_output_path(
             output_directory,
             module.runtime.html_report_file,
             error_type=FormattingError,
             dataset_id=dataset_id,
-        ),
-    }
+        )
     for target in selected:
         schema = module.exports[target]
         if schema.output_file is not None:
@@ -360,9 +360,10 @@ def _recorded_artifact_paths(
                 "Formatter completion manifest has no reusable results for %s."
                 % target
             )
-        report_paths.add(_required_result_path(
-            result, "html_report", "%s.html_report" % target,
-        ))
+        if module.runtime.html_report_file is not None:
+            report_paths.add(_required_result_path(
+                result, "html_report", "%s.html_report" % target,
+            ))
         if target == CUSTOM_OUTPUT_TARGET:
             result_key = SINGLE_OUTPUT_RESULT_KEYS[CUSTOM_OUTPUT_TARGET]
             artifacts[target] = _required_result_path(result, result_key, target)
@@ -451,12 +452,13 @@ def _recorded_artifact_paths(
         auxiliary["%s.log_file" % target] = _required_result_path(
             result, "log_file", "%s.log_file" % target,
         )
-    if len(report_paths) != 1:
-        raise FormattingError(
-            "Formatter completion manifest results do not identify one shared "
-            "HTML report."
-        )
-    artifacts["formatter.html_report"] = next(iter(report_paths))
+    if module.runtime.html_report_file is not None:
+        if len(report_paths) != 1:
+            raise FormattingError(
+                "Formatter completion manifest results do not identify one shared "
+                "HTML report."
+            )
+        artifacts["formatter.html_report"] = next(iter(report_paths))
     return artifacts, auxiliary
 
 

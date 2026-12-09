@@ -368,7 +368,10 @@ def _with_configured_default(description: str, value) -> str:
     )
 
 
-def get_gcta_gene_parser(add_help=False, *, direct_controls=False):
+def get_gcta_gene_parser(
+    add_help=False, *, direct_controls=False, method_option="--method",
+    gene_overlap_option="--minimum-gene-id-overlap",
+):
     """Return reusable GCTA options without assigning CLI-owned defaults."""
     defaults = load_configuration()
     module = defaults.modules.gcta_gene
@@ -461,14 +464,15 @@ def get_gcta_gene_parser(add_help=False, *, direct_controls=False):
     matching = parser.add_argument_group("GCTA variant matching")
     pathway = parser.add_argument_group("GCTA pathway conversion")
     reporting = parser.add_argument_group("GCTA result reporting")
-    settings.add_argument(
-        "--method",
-        dest="gcta_gene_method",
-        choices=get_args(GctaGeneMethod),
-        metavar="METHOD",
-        default=argparse.SUPPRESS,
-        help=_method_help(module.method),
-    )
+    if method_option is not None:
+        settings.add_argument(
+            method_option,
+            dest="gcta_gene_method",
+            choices=get_args(GctaGeneMethod),
+            metavar="METHOD",
+            default=argparse.SUPPRESS,
+            help=_method_help(module.method),
+        )
     exclusions.add_argument(
         "--mhc-policy",
         choices=MHC_POLICIES,
@@ -578,7 +582,7 @@ def get_gcta_gene_parser(add_help=False, *, direct_controls=False):
         ),
     )
     pathway.add_argument(
-        "--minimum-gene-id-overlap",
+        gene_overlap_option,
         dest="gcta_minimum_gene_id_overlap",
         type=float,
         metavar="FRACTION",

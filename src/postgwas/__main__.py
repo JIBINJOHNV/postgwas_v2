@@ -48,7 +48,7 @@ def print_global_help(prog: str = "postgwas") -> None:
     }
     pipeline_targets = {
         name for name in REGISTRY.names()
-        if (spec := REGISTRY.get(name)).pipeline_enabled and spec.runner
+        if (spec := REGISTRY.get(name)).pipeline_enabled and (spec.runner or spec.pipeline_group)
     }
     for name in sorted(direct_commands.keys() | pipeline_targets, key=lambda name: direct_commands.get(name, name)):
         table.add_row(

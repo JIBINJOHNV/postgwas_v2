@@ -4,7 +4,8 @@ The PostGWAS user guide is maintained as canonical Markdown in the main
 repository. The root [`README.md`](../../README.md) introduces installation,
 available analyses and the first workflow. The [user-guide home](home.md)
 contains the complete manifest-ordered documentation index, so all pages can
-be browsed directly without GitHub Wiki access.
+be browsed directly without GitHub Wiki access. See [Gene Association](modules/gene-association.md)
+and [Trait Architecture](modules/trait-architecture.md) for the grouped workflows.
 
 ## Source contract
 

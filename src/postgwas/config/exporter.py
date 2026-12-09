@@ -29,6 +29,7 @@ from postgwas.pipeline.planner import (
     resolve_pipeline_dependency_overrides,
 )
 from postgwas.modules.formatting.contracts import required_formats
+from postgwas.pipeline.registry import REGISTRY
 
 
 EXPORT_STYLES = ("full", "minimal", "values")
@@ -739,9 +740,12 @@ def render_pipeline_configuration(
     plan = build_pipeline_plan(
         targets, dependency_overrides=dependency_overrides or None,
     )
-    selected = list(
-        dict.fromkeys(canonical_module_name(step) for step in plan.steps)
+    groups = tuple(
+        target for target in plan.requested_modules if REGISTRY.get(target).pipeline_group
     )
+    selected = list(dict.fromkeys(
+        canonical_module_name(name) for name in (*plan.steps, *groups)
+    ))
     supporting = single_cell_supporting_configurations(single_cell_tools)
     rendered_modules = []
     for name in selected:

@@ -4,7 +4,7 @@ This preparer installs pinned GRCh37/EUR inputs for conventional MAGMA,
 eMAGMA, H-MAGMA, nMAGMA, and chromMAGMA. It verifies every downloaded archive,
 publishes the resource tree atomically, records per-file SHA-256 checksums, and
 generates a schema-validated PostGWAS configuration usable in direct and
-pipeline modes.
+pipeline modes, including the MAGMA method in [Gene Association](../../../docs/wiki/modules/gene-association.md).
 
 The validated bundle contains 88 mapping definitions: 1 positional, 47 eMAGMA,
 35 H-MAGMA, 4 nMAGMA, and 1 chromMAGMA.

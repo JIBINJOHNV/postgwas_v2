@@ -139,6 +139,11 @@ def _resolved_configuration(args):
             "overwrite": "run.overwrite",
         },
     )
+    from postgwas.modules.gene_association.reporting import section_path_override
+
+    module_overrides.update(section_path_override(
+        args, "output_layout.pipeline_summary_html", "magma",
+    ))
     return load_run_configuration_for_module(
         "magma",
         getattr(args, "run_config", None),

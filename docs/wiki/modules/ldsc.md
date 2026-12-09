@@ -1,6 +1,6 @@
 # Run LDSC heritability
 
-Use `postgwas pipeline --modules heritability` to estimate single-trait SNP
+Use `postgwas pipeline --modules trait_architecture --method ldsc` to estimate single-trait SNP
 heritability from a harmonised GWAS-VCF. The pipeline prepares the LDSC input,
 runs munging, and reports observed-scale h². For a binary trait, you can also
 report liability-scale h² by supplying the population prevalence.
@@ -49,7 +49,8 @@ or with paths visible inside your container.
 
 ```console
 postgwas pipeline \
-  --modules heritability \
+  --modules trait_architecture \
+  --method ldsc \
   --vcf /project/studies/study.vcf.gz \
   --merge-alleles /project/references/ldsc/w_hm3.snplist \
   --ref-ld-chr /project/references/ldsc/eur_w_ld_chr \
@@ -68,7 +69,8 @@ proportion, using a value appropriate for your trait.
 
 ```console
 postgwas pipeline \
-  --modules heritability \
+  --modules trait_architecture \
+  --method ldsc \
   --vcf /project/studies/study.vcf.gz \
   --merge-alleles /project/references/ldsc/w_hm3.snplist \
   --ref-ld-chr /project/references/ldsc/eur_w_ld_chr \
@@ -86,7 +88,8 @@ PostGWAS compares the two values and uses the explicit value.
 
 ```console
 postgwas pipeline \
-  --modules heritability \
+  --modules trait_architecture \
+  --method ldsc \
   --vcf /project/studies/study.vcf.gz \
   --merge-alleles /project/references/ldsc/w_hm3.snplist \
   --ref-ld-chr /project/references/ldsc/eur_w_ld_chr \
@@ -100,8 +103,8 @@ postgwas pipeline \
 ### Export and inspect configuration
 
 ```console
-postgwas config export --pipeline heritability --style full --output /project/configs/heritability.yaml
-postgwas pipeline --modules heritability --help
+postgwas config export --pipeline trait_architecture --style full --output /project/configs/heritability.yaml
+postgwas pipeline --modules trait_architecture --method ldsc --help
 ```
 
 Edit the exported file and pass it with `--run-config /project/configs/heritability.yaml`.
@@ -118,7 +121,7 @@ the reference directory. [Reference resources](../reference/reference-resources.
 
 ## CLI options
 
-Run `postgwas pipeline --modules heritability --help` to see the options in
+Run `postgwas pipeline --modules trait_architecture --method ldsc --help` to see the options in
 your installed version. Explicit CLI settings take precedence over the
 corresponding YAML values. Options marked **Required** must resolve before
 the pipeline can start.
@@ -147,7 +150,8 @@ the pipeline can start.
 
 | Option | What it does |
 | --- | --- |
-| `--modules heritability` | **Required.** Select the LDSC heritability pipeline. The formatter runs automatically. |
+| `--modules trait_architecture` | **Required.** Select the [Trait Architecture workflow](trait-architecture.md). The formatter runs automatically. |
+| `--method ldsc` | Select LDSC. This is the default method. |
 | `--apply-filter` | Add QC filtering before downstream analysis. [Variant filtering](filtering.md) |
 | `--apply-imputation` | Add summary-statistics imputation before downstream analysis. [Imputation](imputation.md) |
 | `--apply-visualization` | Add a Manhattan plot. [Manhattan plots](visualization.md) |
@@ -222,11 +226,13 @@ in the LDSC service log.
 
 ## Outputs
 
-The `heritability` stage writes results beneath the pipeline output directory.
+The LDSC stage writes data and logs beneath the pipeline output directory.
+[Trait Architecture](trait-architecture.md) assembles the HTML report after
+all selected methods finish.
 
 | File | What to review |
 | --- | --- |
-| `<dataset>_heritability_report.html` | Dataset report with SNP counts from formatting to regression, reference-list overlap, cutoff, estimates, prevalence, diagnostics, and linked evidence. |
+| `<dataset>_trait_architecture.html` | Single HTML report with LDSC estimates, confidence intervals, diagnostics, and any other selected Trait Architecture method. The legacy `heritability` target retains `<dataset>_heritability_report.html`. |
 | `<dataset>_heritability_summary.csv` | One row for the dataset with the same fields. Blank cells indicate unavailable or inapplicable values. |
 | `<dataset>.sumstats.gz` | Original munged summary statistics. |
 | `<dataset>.chisq_filtered.sumstats.gz` | Regression input written by `--chisq-max auto`. |

@@ -94,7 +94,9 @@ the formatter contracts, executables and reference requirements are not.
 | `kpops` | `formatter → magma → kpops` |
 | `caldera`, standard clumping | `formatter → ld_clump → magma → pops → finemap → caldera` |
 | `flames`, standard clumping | `ld_clump → formatter → magma → magmacovar → pops → finemap → flames` |
-| `heritability` | `formatter → heritability` |
+| `gene_association` | Shared input preparation, the selected MAGMA and GCTA gene tests, and one HTML report. |
+| `trait_architecture` | One formatter stage, the selected trait methods, and one HTML report. |
+| `heritability` | Legacy LDSC-only target. |
 | `mixer` | `formatter → mixer` |
 | `visualization` | Pipeline only |
 
@@ -132,13 +134,15 @@ change both directory numbers and required references.
 
 ## Optional workflow stages
 
-List heritability as a target. With at least one explicit target, the
+Select `trait_architecture` to run LDSC, univariate MiXeR, HDL, SumHer, or SBayesS.
+With at least one explicit target, the
 pipeline can also add filtering, imputation, or plotting through
 `--apply-filter`, `--apply-imputation`, or `--apply-visualization`.
 
 ```console
 postgwas pipeline \
-  --modules magma imputation visualization heritability \
+  --modules magma imputation visualization trait_architecture \
+  --method ldsc \
   --help
 ```
 

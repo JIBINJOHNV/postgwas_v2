@@ -1203,7 +1203,7 @@ def get_tabix_binary_parser(add_help=False):
     return parser
 
 
-def get_common_pops_parser(add_help=False):
+def get_common_pops_parser(add_help=False, *, method_option="--method"):
     """Return reusable PoPS options whose defaults come only from YAML."""
     from typing import get_args
 
@@ -1435,7 +1435,8 @@ def get_common_pops_parser(add_help=False):
 
     grp_misc = parser.add_argument_group("PoPS model settings")
     grp_misc.add_argument(
-        "--method",
+        method_option,
+        dest="method",
         choices=get_args(PopsMethod),
         metavar="METHOD",
         default=argparse.SUPPRESS,
@@ -1943,15 +1944,6 @@ def get_ldsc_pipeline_parser(add_help: bool = False) -> argparse.ArgumentParser:
     )
 
     software = parser.add_argument_group("LDSC executables")
-    software.add_argument(
-        "--ldsc-executable",
-        metavar="PATH_OR_COMMAND",
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "CBIIT ldsc.py executable path or command name",
-            defaults.resources.executables.ldsc,
-        ),
-    )
     software.add_argument(
         "--munge-sumstats-executable",
         metavar="PATH_OR_COMMAND",
