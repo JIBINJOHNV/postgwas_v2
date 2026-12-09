@@ -1178,6 +1178,13 @@ count. The dataset summary is then written atomically with one header. It is
 not reopened and rewritten during QC preparation, so a failed final write
 cannot truncate the previous validated audit.
 
+When an adapter archive from an earlier run shares a filename with a
+current input, PostGWAS reports the collision and builds a new archive from
+the current TSV. It checks that the new archive decompresses to the same
+bytes, then replaces the old file and removes the uncompressed TSV. This
+uses temporary space for one chromosome archive at a time and does not
+prompt for overwrite confirmation.
+
 #### Post-merge step 4 — QC assessment
 
 One extraction calculates

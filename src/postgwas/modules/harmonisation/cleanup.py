@@ -436,10 +436,24 @@ def remove_merged_gwas2vcf_intermediate(
 
 
 def _compress(paths, threads, executable=None, logger=None):
-    """Compress each file with pigz, falling back to Python's gzip."""
-    paths = [Path(p) for p in paths if Path(p).is_file()]
+    """Publish current-run archives without an interactive overwrite prompt."""
+    paths = [Path(path) for path in paths]
     if not paths:
         return []
+    targets = [path.with_name(path.name + ".gz") for path in paths]
+    for path, target in zip(paths, targets, strict=True):
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"Invalid GWAS-to-VCF input for compression: {path}")
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise RuntimeError(f"Refusing to replace an invalid GWAS-to-VCF archive: {target}")
+    stale_count = sum(target.exists() for target in targets)
+    if stale_count:
+        _emit(
+            logger,
+            f"Found {stale_count} previous GWAS-to-VCF archive(s). "
+            "Replacing them as each current-run archive is validated.",
+        )
+
     done = []
     pigz = None
     if executable:
@@ -451,32 +465,35 @@ def _compress(paths, threads, executable=None, logger=None):
                 "%s; compressing with Python gzip instead." % exc,
                 warn=True,
             )
-    if pigz:
-        try:
-            run_checked_command(
-                [pigz, "-p", str(threads), *[str(path) for path in paths]],
-                "Compressing archived GWAS-to-VCF inputs",
-                logger=logger,
-                error_type=RuntimeError,
-            )
-            return [p.with_name(p.name + ".gz") for p in paths]
-        except RuntimeError as exc:
-            _emit(
-                logger,
-                "pigz failed (%s); compressing with Python instead. The files "
-                "themselves are safe either way." % exc,
-                warn=True,
-            )
-    for path in paths:
-        target = path.with_name(path.name + ".gz")
-        try:
-            with path.open("rb") as raw, gzip.open(str(target), "wb") as packed:
-                shutil.copyfileobj(raw, packed)
-        except OSError as exc:
-            _emit(logger, "Could not compress %s: %s" % (path, exc), warn=True)
-            continue
-        path.unlink()
-        done.append(target)
+    with TemporaryDirectory(prefix=".adapter-archive-", dir=paths[0].parent) as staging:
+        for path, target in zip(paths, targets, strict=True):
+            temporary = Path(staging) / target.name
+            if pigz:
+                try:
+                    # Streaming to stdout keeps pigz away from the existing
+                    # destination and prevents its interactive overwrite prompt.
+                    run_checked_command(
+                        [pigz, "-c", "-p", str(threads), str(path)],
+                        "Compress GWAS-to-VCF input",
+                        stdout_path=temporary,
+                        logger=logger,
+                        error_type=RuntimeError,
+                    )
+                except RuntimeError as exc:
+                    _emit(logger, f"pigz failed for {path}: {exc}. Using Python gzip.", warn=True)
+                    pigz = None
+            if not pigz:
+                with path.open("rb") as raw, gzip.open(temporary, "wb") as packed:
+                    shutil.copyfileobj(raw, packed)
+            with path.open("rb") as raw, gzip.open(temporary, "rb") as packed:
+                for chunk in iter(lambda: raw.read(shutil.COPY_BUFSIZE), b""):
+                    if chunk != packed.read(len(chunk)):
+                        raise RuntimeError(f"Compressed GWAS-to-VCF input differs from {path}")
+                if packed.read(1):
+                    raise RuntimeError(f"Compressed GWAS-to-VCF input contains extra data for {path}")
+            temporary.replace(target)
+            path.unlink()
+            done.append(target)
     return done
 
 
@@ -737,14 +754,19 @@ def finalise_harmonisation_outputs(
     }
 
     # ------------------------------------------------------------------
-    # 2. Park the gwas2vcf input files, then compress them in place.
+    # 2. Park and archive the current GWAS-to-VCF input files.
     # ------------------------------------------------------------------
     target_dir = configured_output_path(
-        outdir, output_layout["adapter_input_archive"], **values,
+        outdir, output_layout["adapter_input_archive"], reject_symlinks=True, **values,
     )
-    vcf_inputs = sorted(configured_output_matches(
-        outdir, output_layout["adapter_input"], literal_fields=("dataset_id",), **values,
-    ))
+    vcf_inputs = []
+    for chromosome in chromosomes:
+        source = configured_output_path(
+            outdir, output_layout["adapter_input"], reject_symlinks=True,
+            dataset_id=name, chromosome=chromosome,
+        )
+        if source.is_file():
+            vcf_inputs.append(source)
     moved = []
     not_moved = []
     try:
@@ -762,6 +784,8 @@ def finalise_harmonisation_outputs(
         vcf_inputs = []
     for source in vcf_inputs:
         destination = target_dir / source.name
+        if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+            raise RuntimeError(f"Refusing to replace an invalid GWAS-to-VCF input path: {destination}")
         try:
             shutil.move(str(source), str(destination))
         except (OSError, shutil.Error) as exc:

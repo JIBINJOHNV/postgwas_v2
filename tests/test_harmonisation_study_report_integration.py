@@ -1135,6 +1135,68 @@ def test_raw_p_side_output_uses_validated_inputs_and_keeps_vcf_lp(
             assert [row["PVAL"] for row in csv.DictReader(handle, delimiter=adapter["delimiter"])] == expected
 
 
+@pytest.mark.parametrize("use_pigz", [True, False])
+def test_archive_compression_replaces_stale_archive_without_prompt(tmp_path, capsys, use_pigz):
+    from shutil import which
+
+    from postgwas.modules.harmonisation.cleanup import _compress
+
+    pigz = which("pigz") if use_pigz else None
+    if use_pigz and pigz is None:
+        pytest.skip("pigz is needed to exercise the native compressor")
+    current = tmp_path / "study_chr13_vcf_input.tsv"
+    target = current.with_suffix(".tsv.gz")
+    current.write_bytes(b"SNP\tP\nrs1\t0.42\n")
+    target.write_bytes(gzip.compress(b"old run\n"))
+    unrelated = tmp_path / "other_study_chr13_vcf_input.tsv.gz"
+    unrelated.write_bytes(gzip.compress(b"another study\n"))
+
+    assert _compress([current], 1, executable=pigz) == [target]
+    assert gzip.decompress(target.read_bytes()) == b"SNP\tP\nrs1\t0.42\n"
+    assert gzip.decompress(unrelated.read_bytes()) == b"another study\n"
+    assert not current.exists()
+    assert set(tmp_path.iterdir()) == {target, unrelated}
+    assert "Found 1 previous GWAS-to-VCF archive" in capsys.readouterr().out
+
+
+def test_archive_compression_preserves_sources_on_validation_failure(tmp_path, monkeypatch):
+    from postgwas.modules.harmonisation import cleanup
+
+    current = tmp_path / "study_chr13_vcf_input.tsv"
+    target = current.with_suffix(".tsv.gz")
+    current.write_bytes(b"SNP\tP\nrs1\t0.42\n")
+    previous = gzip.compress(b"old run\n")
+    target.write_bytes(previous)
+
+    def compress_incorrect_data(arguments, purpose, *, stdout_path, **kwargs):
+        assert "-c" in arguments
+        stdout_path.write_bytes(gzip.compress(b"incorrect data\n"))
+
+    monkeypatch.setattr(cleanup, "resolve_executable", lambda executable, _label: executable)
+    monkeypatch.setattr(cleanup, "run_checked_command", compress_incorrect_data)
+    with pytest.raises(RuntimeError, match="differs from"):
+        cleanup._compress([current], 1, executable="pigz")
+    assert current.read_bytes() == b"SNP\tP\nrs1\t0.42\n"
+    assert target.read_bytes() == previous
+    assert set(tmp_path.iterdir()) == {current, target}
+
+
+def test_archive_compression_refuses_symlink_destination(tmp_path):
+    from postgwas.modules.harmonisation.cleanup import _compress
+
+    current = tmp_path / "study_chr13_vcf_input.tsv"
+    current.write_bytes(b"current input\n")
+    protected = tmp_path / "protected.gz"
+    protected.write_bytes(gzip.compress(b"protected\n"))
+    target = current.with_suffix(".tsv.gz")
+    target.symlink_to(protected)
+    with pytest.raises(RuntimeError, match="Refusing to replace"):
+        _compress([current], 1)
+    assert current.is_file()
+    assert target.is_symlink()
+    assert gzip.decompress(protected.read_bytes()) == b"protected\n"
+
+
 def test_raw_p_side_output_refuses_incomplete_rows_before_replacing_previous_file(tmp_path):
     from postgwas.modules.harmonisation.cleanup import _write_raw_p_output
 
