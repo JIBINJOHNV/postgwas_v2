@@ -18,6 +18,8 @@ allele_frequency:
   reference_info_tag: null
   # Inherit the shared QC cutoff unless an imputation-only cutoff is supplied.
   maximum_difference: null
+  # Interior boundaries for report-only absolute frequency difference bands.
+  report_difference_breakpoints: [0.05, 0.10]
   signed_ld_handoff_file: '{dataset_id}_PREDLD_signed_ld_handoff.tsv.gz'
   signed_ld_handoff_af_column: signed_ld_estimated_or_observed_alt_af
 sample_counts:
@@ -30,6 +32,9 @@ engines:
     minimum_maf: 0.001
     mode: TOP_LD
     correlation_method: pearson
+    overlap_comparison:
+      minimum_observed_af: 0.01
+      maximum_palindromic_maf: 0.42
     imputed_dataset_suffix: _imputed
     # Resource-aware scheduling controls. These affect performance only; they
     # do not change the PRED-LD statistical model or output interpretation.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+from decimal import Decimal
 import gzip
 import os
 from pathlib import Path
@@ -20,11 +21,12 @@ import polars as pl
 import psutil
 from scipy.stats import norm, spearmanr
 
-from postgwas.config.models.modules.imputation import ImputationPalindromicAction
+from postgwas.config.models.modules.imputation import ImputationPalindromicAction, PredLDOverlapConfig
 from postgwas.core.execution.runtime import safe_thread_count
 from postgwas.core.paths import configured_output_path
 from postgwas.core.reference_resources import require_file_inventory, validate_table_header
 from postgwas.core.ui import MeasuredProgress
+from postgwas.modules.harmonisation.shared.variant_columns import palindromic_snp_expression
 from postgwas.modules.imputation.allele_frequency import (
     SignedFrequencyReference,
     add_reference_frequency_qc,
@@ -566,6 +568,51 @@ def run_pred_ld_parallel(
         progress.close()
 
 
+def overlap_correlations(pairs: pl.DataFrame, method: str, comparison: PredLDOverlapConfig | None):
+    """Summarise the original matched pairs and independent observed-frequency subsets."""
+    def correlate(frame, column):
+        first = frame[f"{column}_imp"].to_numpy()
+        second = frame[f"{column}_nonimp"].to_numpy()
+        valid = np.isfinite(first) & np.isfinite(second)
+        first, second = first[valid], second[valid]
+        if len(first) < 2 or first.min() == first.max() or second.min() == second.max():
+            return None
+        if method == "pearson":
+            return float(np.corrcoef(first, second)[0, 1])
+        if method == "spearman":
+            return float(spearmanr(first, second).statistic)
+        raise AssertionError("validated PRED-LD correlation method was lost")
+
+    result = {
+        "overlap_pairs": pairs.height,
+        "beta_corr": correlate(pairs, "beta"),
+        "z_corr": correlate(pairs, "z"),
+    }
+    if comparison is None:
+        return result
+
+    af = pl.col("observed_af")
+    known = pairs.filter(af.is_finite() & af.is_between(0, 1))
+    maximum_maf = comparison.maximum_palindromic_maf
+    upper_af = float(1 - Decimal(str(maximum_maf)))
+    high_maf_palindromic = (
+        palindromic_snp_expression(pl.col("observed_a1"), pl.col("observed_a2"))
+        & af.is_between(maximum_maf, upper_af, closed="none")
+    )
+    result["overlap_pairs_missing_af"] = pairs.height - known.height
+    for label, selection in (
+        ("minimum_af", af >= comparison.minimum_observed_af),
+        ("palindromic_maf", ~high_maf_palindromic),
+    ):
+        retained = known.filter(selection)
+        result.update({
+            f"overlap_{label}_pairs": retained.height,
+            f"overlap_{label}_beta_corr": correlate(retained, "beta"),
+            f"overlap_{label}_z_corr": correlate(retained, "z"),
+        })
+    return result
+
+
 def process_pred_ld_results_all_parallel(
     folder_path: str,
     output_path: str,
@@ -580,6 +627,7 @@ def process_pred_ld_results_all_parallel(
     info_score_method: str,
     palindromic_action: ImputationPalindromicAction,
     palindromic_maf_cutoff: float,
+    overlap_comparison: PredLDOverlapConfig | None = None,
 ):
     """
     Production-ready PRED-LD postprocessing pipeline.
@@ -617,14 +665,6 @@ def process_pred_ld_results_all_parallel(
         if not existing:
             return df
         return df.drop(existing)
-
-    def paired_correlation(first, second) -> float:
-        """Apply the resolved QC correlation method to aligned observations."""
-        if corr_method == "pearson":
-            return float(np.corrcoef(first, second)[0, 1])
-        if corr_method == "spearman":
-            return float(spearmanr(first, second).statistic)
-        raise AssertionError("validated PRED-LD correlation method was lost")
 
     def write_gzip(source: Path, destination: Path) -> None:
         """Compress one file without invoking a shell or an external compressor."""
@@ -724,34 +764,24 @@ def process_pred_ld_results_all_parallel(
             imputed_dups = safe_drop(imputed_dups, ["NC", "SS", "AF", "LP", "SI"])
 
             nonimp_dups = duplicated.filter(pl.col("imputed") != 1)
-            nonimp_dups = safe_drop(nonimp_dups, ["NC", "SS", "AF", "LP", "SI"])
-
-            beta_corr = z_corr = np.nan
-            dup_beta = (
+            overlap_pairs = (
                 imputed_dups
                 .select(["snp", "beta", "z"])
                 .rename({"beta": "beta_imp", "z": "z_imp"})
                 .join(
                     nonimp_dups
-                    .select(["snp", "beta", "z"])
-                    .rename({"beta": "beta_nonimp", "z": "z_nonimp"}),
+                    .select(
+                        "snp", pl.col("beta").alias("beta_nonimp"), pl.col("z").alias("z_nonimp"),
+                        pl.col("AF").alias("observed_af"), pl.col("A1").alias("observed_a1"),
+                        pl.col("A2").alias("observed_a2"),
+                    ),
                     on="snp",
                     how="inner"
                 )
             )
 
-            if dup_beta.height >= 2:
-                beta_corr = paired_correlation(
-                    dup_beta["beta_imp"].to_numpy(),
-                    dup_beta["beta_nonimp"].to_numpy()
-                )
-
-                z_corr = paired_correlation(
-                    dup_beta["z_imp"].to_numpy(),
-                    dup_beta["z_nonimp"].to_numpy()
-                )
-            else:
-                beta_corr = z_corr = np.nan
+            comparisons = overlap_correlations(overlap_pairs, corr_method, overlap_comparison)
+            del overlap_pairs
             # -------------------------------------------------------------
             # NON-IMPUTED summary statistics
             # -------------------------------------------------------------
@@ -868,8 +898,7 @@ def process_pred_ld_results_all_parallel(
                 "imputed_markers": imputed.height,
                 "n_dups_imputed": imputed_dups.height,
                 "n_dups_nonimputed": nonimp_dups.height,
-                "beta_corr": float(beta_corr) if beta_corr == beta_corr else None,
-                "z_corr": float(z_corr) if z_corr == z_corr else None,
+                **comparisons,
             }
 
             return final_df, summary, None

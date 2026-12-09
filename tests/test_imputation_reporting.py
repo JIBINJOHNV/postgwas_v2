@@ -7,7 +7,50 @@ import json
 import polars as pl
 import pytest
 
-from postgwas.modules.imputation.reporting import write_imputation_run_report
+from postgwas.config.models.modules.imputation import PredLDOverlapConfig
+from postgwas.modules.imputation.engines.pred_ld.pred_ld_runner import overlap_correlations
+from postgwas.modules.imputation.reporting import _reference_af_difference_bands, write_imputation_run_report
+
+
+def test_reference_difference_bands_use_the_agreement_cutoff_and_keep_ties():
+    imputed = pl.DataFrame({
+        "af_qc": ["concordant"] * 5 + ["discordant", "reference_unavailable"],
+        "af_reference_difference": [.01, .05, .08, .3 - .2, .2, .201, None],
+    })
+    assert _reference_af_difference_bands(imputed, .2, [.05, .1]) == [
+        ("Below 5", 1, 1), ("5 to below 10", 2, 3), ("10 to 20 inclusive", 2, 5),
+    ]
+    tighter = imputed.filter(pl.col("af_reference_difference") <= .05)
+    assert _reference_af_difference_bands(tighter, .05, [.05, .1]) == [
+        ("At or below 5", 2, 2),
+    ]
+
+
+def test_overlap_comparisons_use_observed_af_and_independent_filters():
+    pairs = pl.DataFrame({
+        "observed_af": [.009, .01, .42, .421, .58, .579, .99, .5, None],
+        "observed_a1": ["A"] * 9,
+        "observed_a2": ["T"] * 7 + ["C", "T"],
+        "beta_imp": list(range(9)), "beta_nonimp": list(reversed(range(9))),
+        "z_imp": list(range(9)), "z_nonimp": list(range(9)),
+    })
+    cfg = PredLDOverlapConfig(minimum_observed_af=.01, maximum_palindromic_maf=.42)
+    actual = overlap_correlations(pairs, "pearson", cfg)
+    assert actual["overlap_pairs"] == 9
+    assert actual["overlap_pairs_missing_af"] == 1
+    assert actual["overlap_minimum_af_pairs"] == 7
+    assert actual["overlap_palindromic_maf_pairs"] == 6
+    assert actual["overlap_minimum_af_beta_corr"] == pytest.approx(-1)
+    assert actual["overlap_palindromic_maf_z_corr"] == pytest.approx(1)
+
+    changed = cfg.model_copy(update={"minimum_observed_af": .99, "maximum_palindromic_maf": .5})
+    actual = overlap_correlations(pairs, "spearman", changed)
+    assert actual["overlap_minimum_af_pairs"] == 1
+    assert actual["overlap_minimum_af_beta_corr"] is None
+    assert actual["overlap_palindromic_maf_pairs"] == 8
+    for invalid in (-.01, .51, float("nan")):
+        with pytest.raises(ValueError):
+            PredLDOverlapConfig(minimum_observed_af=.01, maximum_palindromic_maf=invalid)
 
 
 @pytest.mark.parametrize("case_control", [True, False])
@@ -36,6 +79,11 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(
         "chromosome": ["22"], "imputed_markers": [4], "beta_corr": [.92], "z_corr": [.93],
         "pred_ld_output_rows": [7], "pred_ld_observed_rows": [2], "pred_ld_imputed_rows": [5],
         "verified_ld_input_variants": [2],
+        "overlap_pairs": [10], "overlap_pairs_missing_af": [1],
+        "overlap_minimum_af_pairs": [8], "overlap_minimum_af_beta_corr": [.94],
+        "overlap_minimum_af_z_corr": [.95],
+        "overlap_palindromic_maf_pairs": [7], "overlap_palindromic_maf_beta_corr": [.96],
+        "overlap_palindromic_maf_z_corr": [.97],
     })
     rejected = tmp_path / "rejected.tsv.gz"
     with gzip.open(rejected, "wt") as stream:
@@ -73,7 +121,12 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(
         input_build="GRCh38", target_builds=("GRCh38", "GRCh37"), combined=combined,
         correlations=correlation, outputs=outputs,
         files={"PRED-LD run log": log, "PRED-LD input summary statistics": formatted_input},
-        case_control=case_control, settings={"AF method": "mean", "Engine": "pred_ld", "Reference mode": "TOP_LD"},
+        case_control=case_control, settings={
+            "AF method": "mean", "Engine": "pred_ld", "Reference mode": "TOP_LD",
+            "Correlation method": "pearson", "Overlap minimum observed AF": .02,
+            "Overlap maximum palindromic MAF": .43,
+            "Maximum AF difference": .2, "AF difference report breakpoints": [.05, .1],
+        },
         formatter_result=formatter_result, input_vcf_records=4,
     )
     assert set(reports.values()) == {
@@ -91,7 +144,7 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(
         "Input GWAS-VCF records": 4, "Rows supplied to PRED-LD": 2,
         "Total raw PRED-LD output rows": 7, "Observed rows in raw PRED-LD output": 2,
         "Imputed rows in raw PRED-LD output": 5, "Imputed rows removed during consolidation": 1,
-        "Newly imputed candidates": 4, "Total rows in combined table": 6,
+        "Newly imputed variants": 4, "Total rows in combined table": 6,
         "Imputed rows removed before re-harmonisation": 2,
         "Imputed rows sent to re-harmonisation": 2, "Observed rows sent to re-harmonisation": 2,
         "Total rows sent to re-harmonisation": 4, "Imputed rows rejected during re-harmonisation": 1,
@@ -103,18 +156,25 @@ def test_report_reconciles_final_study_ids_and_uses_matching_filenames(
     assert row[prefix + "Imputation engine"] == "pred_ld"
     assert row[prefix + "LD reference mode"] == "TOP_LD"
     assert row["Report / PRED-LD input preparation / Rows excluded by the formatter"] == "2"
-    assert row["Report / PRED-LD input preparation / Input variants with verified LD links to new candidates"] == "2"
+    assert row["Report / PRED-LD input preparation / Input variants with verified LD links to newly imputed variants"] == "2"
+    overlap = "Report / Overlapping variant comparisons / "
+    assert row[overlap + "Observed effect-allele frequency ≥ 0.02 / Matched pairs"] == "8"
+    assert row[overlap + "Exclude palindromic variants with MAF > 0.43 / Pairs excluded"] == "3"
     assert row["Report / Chromosome results / 22 / PRED-LD input rows"] == "2"
     assert row["Report / Chromosome results / 22 / Raw PRED-LD output rows"] == "7"
     assert row[prefix + "Handoff IDs without a recorded outcome"] == "0"
     assert row["Report / Final VCF counts / GRCh38 / Unique imputed variants"] == "1"
     assert row["Report / Final VCF counts / GRCh37 / Unique imputed variants"] == "0"
     assert row["Report / Reference AF agreement / Agreement (% of comparable variants)"] == "50.0"
+    bands = "Report / Reference AF difference bands / "
+    assert row[bands + "Below 5 / Variants in band"] == "1"
+    assert row[bands + "10 to 20 inclusive / Cumulative variants"] == "1"
     assert row["Report / Step 2 TOP-LD validation / LD links rejected"] == "3"
     assert ("Report / Estimated fields / Estimated case count / Median" in row) is case_control
     html = (tmp_path / "imputation_run_report.html").read_text()
     assert 'href="imputation_run_report.csv"' in html
     assert 'href="formatter/pred_ld"' in html
+    assert 'Reference AF difference bands' in html
     assert 'class="overview-panel"' in html
     assert 'id="postgwas-table-interactivity-style"' in html
     assert html.index("Total rows sent to re-harmonisation") < html.index('aria-label="Report sections"')

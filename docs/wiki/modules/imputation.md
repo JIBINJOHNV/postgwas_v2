@@ -347,6 +347,32 @@ To find why a variant is missing from the final VCF, check the handoff status
 in the all-chromosome imputation table first. For a variant that entered
 harmonisation, check the harmonisation rejection and QC reports.
 
+The reference AF difference table shows how many agreeing variants fall in
+each band, with a cumulative count through the agreement cutoff. Set
+`modules.imputation.allele_frequency.report_difference_breakpoints` in the
+run YAML to change the internal boundaries. The packaged values are
+`[0.05, 0.10]` (5 and 10 percentage points). The active agreement cutoff
+sets the inclusive upper edge of the last band. Only breakpoints below
+that cutoff appear in the report.
+
+### Compare overlapping variants
+
+Before re-harmonisation, PostGWAS compares beta and Z-scores for variants with
+both an observed and an imputed association. The report shows all matched
+pairs, pairs with observed effect-allele frequency at or above the configured
+minimum, and pairs remaining after excluding palindromic variants above the
+configured minor allele frequency. The two filtered comparisons each start
+from the full set of matched pairs and omit pairs with unavailable observed
+frequency. Minor allele frequency is the smaller of the observed effect-allele
+frequency and its complement.
+
+Set `modules.imputation.engines.pred_ld.overlap_comparison.minimum_observed_af`
+and `modules.imputation.engines.pred_ld.overlap_comparison.maximum_palindromic_maf`
+in the run YAML. The packaged values are 0.01 and 0.42. The report records the
+resolved cutoffs, pair counts, and the chromosome results using the configured
+`correlation_method`. These comparisons do not filter the variants sent to
+re-harmonisation.
+
 ## Outputs
 
 Paths below are relative to `--output-directory` for the imputation-only

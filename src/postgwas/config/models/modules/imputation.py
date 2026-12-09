@@ -1,6 +1,6 @@
 from pathlib import Path
 from string import Formatter
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 
@@ -14,11 +14,17 @@ from postgwas.core.paths import validate_filename_component
 from postgwas.core.vcf import VCF_TAG
 
 
+class PredLDOverlapConfig(StrictModel):
+    minimum_observed_af: float = Field(ge=0, le=1, allow_inf_nan=False)
+    maximum_palindromic_maf: float = Field(ge=0, le=0.5, allow_inf_nan=False)
+
+
 class PredLDConfig(StrictModel):
     minimum_r2: float = Field(ge=0, le=1)
     minimum_maf: float = Field(ge=0, le=0.5)
     mode: Literal["TOP_LD"]
     correlation_method: Literal["pearson", "spearman"]
+    overlap_comparison: PredLDOverlapConfig
     imputed_dataset_suffix: str
     memory_gb_per_worker: float = Field(gt=0, allow_inf_nan=False)
     free_memory_threshold_gb: float = Field(gt=0, allow_inf_nan=False)
@@ -152,6 +158,7 @@ class ImputationAlleleFrequencyConfig(ImputationMetadataConfig):
     reference_vcf: Path | None
     reference_info_tag: str | None = Field(pattern=VCF_TAG.pattern)
     maximum_difference: float | None = Field(ge=0, le=1, allow_inf_nan=False)
+    report_difference_breakpoints: list[Annotated[float, Field(gt=0, lt=1, allow_inf_nan=False)]]
     signed_ld_handoff_file: str
     signed_ld_handoff_af_column: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -160,6 +167,13 @@ class ImputationAlleleFrequencyConfig(ImputationMetadataConfig):
         if self.maximum_difference is None:
             return shared_cutoff
         return self.maximum_difference
+
+    @field_validator("report_difference_breakpoints")
+    @classmethod
+    def ascending_difference_breakpoints(cls, values: list[float]) -> list[float]:
+        if values != sorted(set(values)):
+            raise ValueError("report difference breakpoints must be unique and in ascending order")
+        return values
 
     @field_validator("signed_ld_handoff_file")
     @classmethod

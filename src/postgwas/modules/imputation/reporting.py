@@ -5,6 +5,7 @@ import csv
 import gzip
 from html import escape
 import json
+from math import ulp
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -62,6 +63,34 @@ def _reference_af_sources(settings):
     ]
 
 
+def _reference_af_difference_bands(imputed, cutoff, breakpoints):
+    """Count mutually exclusive bands among the variants classified as agreeing."""
+    agreeing = imputed.filter(pl.col("af_qc") == "concordant")
+    edges = [edge for edge in breakpoints if edge < cutoff]
+    difference = pl.col("af_reference_difference")
+    # Treat nominal ties as equal, using the same roundoff allowance as AF QC.
+    cumulative = agreeing.select(
+        (difference < edge - ulp(1.0)).sum().alias(str(index))
+        for index, edge in enumerate(edges)
+    ).row(0) if edges else ()
+
+    def percentage_points(value):
+        return f"{100 * value:g}"
+
+    rows = []
+    previous_edge = None
+    previous_count = 0
+    for edge, count in zip(edges, cumulative, strict=True):
+        upper = percentage_points(edge)
+        label = f"Below {upper}" if previous_edge is None else f"{percentage_points(previous_edge)} to below {upper}"
+        rows.append((label, count - previous_count, count))
+        previous_edge, previous_count = edge, count
+    upper = percentage_points(cutoff)
+    label = f"At or below {upper}" if previous_edge is None else f"{percentage_points(previous_edge)} to {upper} inclusive"
+    rows.append((label, agreeing.height - previous_count, agreeing.height))
+    return rows
+
+
 def _build_counts(path, imputed_ids):
     """Count imputed rows and unique study IDs in a final, single-sample VCF."""
     counts, seen = Counter(), set()
@@ -108,6 +137,50 @@ def _chromosome_total(correlations, column):
     if column not in correlations.columns or correlations[column].null_count():
         return None
     return correlations[column].sum()
+
+
+def _overlap_sections(correlations, settings):
+    if "overlap_minimum_af_pairs" not in correlations.columns:
+        return []
+    minimum_af = settings["Overlap minimum observed AF"]
+    maximum_maf = settings["Overlap maximum palindromic MAF"]
+    cases = (
+        ("All overlapping variants", "overlap_pairs", "beta_corr", "z_corr"),
+        (f"Observed effect-allele frequency ≥ {minimum_af:g}", "overlap_minimum_af_pairs",
+         "overlap_minimum_af_beta_corr", "overlap_minimum_af_z_corr"),
+        (f"Exclude palindromic variants with MAF > {maximum_maf:g}", "overlap_palindromic_maf_pairs",
+         "overlap_palindromic_maf_beta_corr", "overlap_palindromic_maf_z_corr"),
+    )
+
+    def correlation_range(column):
+        values = correlations[column]
+        if values.len() == values.null_count():
+            return None
+        return f"{values.min():.4f} to {values.max():.4f}"
+
+    total = _chromosome_total(correlations, "overlap_pairs")
+    missing = _chromosome_total(correlations, "overlap_pairs_missing_af")
+    summary = []
+    details = []
+    chromosomes = sorted(correlations.to_dicts(), key=lambda row: chromosome_sort_key(row["chromosome"]))
+    for label, count, beta, z in cases:
+        retained = _chromosome_total(correlations, count)
+        summary.append((label, retained, total - retained, correlation_range(beta), correlation_range(z)))
+        details.extend((f'{row["chromosome"]} / {label}', row[count], row[beta], row[z]) for row in chromosomes)
+
+    method = settings["Correlation method"].title()
+    return [
+        ("Overlapping variant comparisons",
+         ("Comparison", "Matched pairs", "Pairs excluded", "Beta correlation range", "Z-score correlation range"),
+         summary, f"{method} correlations compare observed and imputed associations before the overlapping "
+         "imputed rows are removed. Both filtered comparisons start from all matched pairs. "
+         f"Both omit {missing:,} pairs with missing or invalid observed effect-allele frequency. "
+         "The cutoffs apply only to the comparisons."),
+        ("Overlapping variant comparisons by chromosome",
+         ("Chromosome and comparison", "Matched pairs", "Beta correlation", "Z-score correlation"),
+         details, "A correlation is unavailable when either statistic has fewer than two finite pairs "
+         "or one side has no variation."),
+    ]
 
 
 def _field_distributions(imputed, case_control):
@@ -212,7 +285,7 @@ def write_imputation_run_report(
     if len(eligible_ids) != eligible.height or None in eligible_ids:
         raise ValueError("Imputation report requires unique study identifiers in the handoff.")
     if imputed.height != correlations["imputed_markers"].sum():
-        raise ValueError("Imputation candidate counts disagree with the chromosome summary.")
+        raise ValueError("Imputed variant counts disagree with the chromosome summary.")
     manifest_path = Path(outputs["manifest"])
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     dataset = manifest["dataset"]
@@ -237,6 +310,17 @@ def write_imputation_run_report(
     reasons = Counter(imputed["af_harmonisation_handoff"])
     af = Counter(imputed["af_qc"])
     comparable = af["concordant"] + af["discordant"]
+    difference_bands = []
+    if "AF difference report breakpoints" in settings:
+        difference_bands.append((
+            "Reference AF difference bands",
+            ("Absolute difference (percentage points)", "Variants in band", "Cumulative variants"),
+            _reference_af_difference_bands(
+                imputed, settings["Maximum AF difference"], settings["AF difference report breakpoints"],
+            ),
+            "Counts include only imputed variants whose estimated effect-allele frequency agrees "
+            "with the reference. The cumulative total includes all bands up to that row.",
+        ))
     removals = [
         (f"Before re-harmonisation / {_REMOVAL_LABELS.get(reason, reason)}", count)
         for reason, count in sorted(reasons.items()) if reason != "eligible"
@@ -286,7 +370,7 @@ def write_imputation_run_report(
             ("Imputed rows in raw PRED-LD output", raw_imputed),
             ("Imputed rows removed during consolidation", consolidated_out),
             ("Observed rows in combined table", observed_rows),
-            ("Newly imputed candidates", imputed.height),
+            ("Newly imputed variants", imputed.height),
             ("Total rows in combined table", combined.height),
             ("Imputed rows removed before re-harmonisation", before_handoff),
             ("Imputed rows sent to re-harmonisation", eligible.height),
@@ -317,13 +401,14 @@ def write_imputation_run_report(
             ("Rows on unconfigured chromosomes", formatter.get("rows_excluded_unconfigured_chromosome")),
             ("Rows excluded by PRED-LD input field checks", formatter.get("schema_rows_excluded")),
             ("PRED-LD chromosome input files", len(formatter["files"]) if "files" in formatter else None),
-            ("Input variants with verified LD links to new candidates", linked_inputs),
+            ("Input variants with verified LD links to newly imputed variants", linked_inputs),
         ], "The formatter supplies one summary statistics table per chromosome. The last count "
-           "counts each input ID once per chromosome across verified links to new candidates."),
+           "counts each input ID once per chromosome across verified links to newly imputed variants."),
         ("Step 2 TOP-LD validation", ("Result", "Value"), [
             ("Chromosomes with link counts", len(matches)), ("LD links checked", checked if matches else None),
             ("LD links accepted", passed if matches else None), ("LD links rejected", excluded if matches else None),
         ], "Counts describe LD links after the position join."),
+        *_overlap_sections(correlations, settings),
         ("Reference AF agreement", ("Result", "Value"), [
             *_reference_af_sources(settings),
             ("Comparable imputed variants", comparable), ("Reference AF agrees", af["concordant"]),
@@ -332,15 +417,16 @@ def write_imputation_run_report(
             ("Agreement (% of comparable variants)", 100 * af["concordant"] / comparable if comparable else None),
             ("Median absolute AF difference", imputed["af_reference_difference"].median()),
         ], _REFERENCE_AF_NOTE),
+        *difference_bands,
         ("Estimated fields", ("Field", "Available", "Missing", "25th percentile", "Median", "75th percentile",
                               "Median LD-linked contributors"),
          _field_distributions(imputed, case_control),
-         "These distributions describe the available estimates across newly imputed candidates."),
+         "These distributions describe the available estimates across newly imputed variants."),
         ("Removed variants", ("Stage and reason", "Value"), removals,
          "Rows removed before re-harmonisation remain in the combined imputation table. "
          "Re-harmonisation counts are rejection rows."),
         ("Chromosome results", ("Chromosome", "PRED-LD input rows", "Raw PRED-LD output rows",
-                                "Raw observed rows", "Raw imputed rows", "New imputed candidates",
+                                "Raw observed rows", "Raw imputed rows", "Newly imputed variants",
                                 "Imputed rows removed before re-harmonisation", "Imputed rows sent to re-harmonisation",
                                 "LD links checked", "LD links rejected", "Beta correlation", "Z correlation",
                                 *(f"{build} final imputed records" for build in target_builds)),
@@ -356,7 +442,7 @@ def write_imputation_run_report(
     ]
     cards = [("Status", status, "status"), ("Input GWAS-VCF records", input_vcf_records, ""),
              ("Rows supplied to PRED-LD", formatter_rows, ""), ("Raw PRED-LD output rows", raw_rows, ""),
-             ("Newly imputed candidates", imputed.height, ""),
+             ("Newly imputed variants", imputed.height, ""),
              ("Imputed rows removed before re-harmonisation", before_handoff, ""),
              ("Total rows sent to re-harmonisation", handoff_rows, ""),
              (f"Final {input_build} imputed variants", len(primary_ids), "")]
