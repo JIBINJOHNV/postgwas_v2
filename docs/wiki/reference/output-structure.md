@@ -63,7 +63,7 @@ The module guide names the required outputs for the selected analysis:
 | Formatter | Requested tool-specific tables, schemas and duplicate/reference-matching counts | [Formatter outputs](../modules/formatting.md#outputs) |
 | Imputation | Imputation quality evidence and the final re-harmonised VCF, not only raw imputed statistics | [Imputation outputs](../modules/imputation.md#outputs) |
 | LD annotation | Annotated VCF/index and block-assignment coverage | [Annotation outputs](../modules/ld-annotation.md#outputs) |
-| LD clumping | Method-labelled lead signals, loci and retained/excluded variants; methods are not interchangeable | [Clumping outputs](../modules/ld-clumping.md#outputs) |
+| Locus Analysis | Method-labelled lead signals, loci and retained/excluded variants; methods are not interchangeable | [Clumping outputs](../modules/locus-analysis.md#outputs) |
 | Fine-mapping | Per-locus status, PIPs, credible sets and engine diagnostics; successful loci do not imply every locus succeeded | [Fine-mapping outputs](../modules/fine-mapping.md#outputs) |
 | MAGMA | Gene/mapping results, native outputs, exclusions, and generated report | [MAGMA outputs](../modules/magma.md#outputs) |
 | GCTA gene | Method-specific association tables, native logs and the tested gene/segment/set universe | [GCTA gene outputs](../modules/gcta-gene.md#outputs) |

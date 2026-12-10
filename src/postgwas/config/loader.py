@@ -30,7 +30,6 @@ CONFIG_ALIASES = {
     "annot_ldblock": "ld_annotation",
     "formatter": "formatting",
     "finemap": "fine_mapping",
-    "ld_clump": "ld_clumping",
     "heritability": "ldsc",
     "hdl": "trait_architecture",
     "sumher": "trait_architecture",

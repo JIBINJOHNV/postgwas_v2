@@ -30,14 +30,14 @@ def validator():
         ("--modules finemap", "--modules finemap"),
         ("--modules flames [pipeline options]", "--modules flames"),
         (
-            "--modules finemap --clumping-methods standard --finemap-method susie "
+            "--modules finemap --methods standard --finemap-method susie "
             "--vcf study.vcf.gz --run-config missing.yaml --threads 2",
-            "--modules finemap --clumping-methods standard --finemap-method susie",
+            "--modules finemap --methods standard --finemap-method susie",
         ),
         (
-            "--modules=finemap --clumping-methods=standard cojo-slct "
+            "--modules=finemap --methods=standard cojo-slct "
             "--finemap-method=finemap",
-            "--modules finemap --clumping-methods standard cojo-slct "
+            "--modules finemap --methods standard cojo-slct "
             "--finemap-method finemap",
         ),
         (
@@ -91,7 +91,7 @@ def test_pipeline_recipe_requires_modules_even_with_yaml(validator):
     "selection",
     [
         "--modules unknown_target",
-        "--modules finemap --clumping-methods wrong --finemap-method wrong",
+        "--modules finemap --methods wrong --finemap-method wrong",
         "--modules single_cell --tools wrong",
         "--modules mixer --analysis wrong",
         "--modules gcta_gene --method wrong",
@@ -220,16 +220,16 @@ def test_validator_uses_selected_help_and_separates_cache_entries(
 ):
     commands = [
         "postgwas pipeline --modules finemap --help",
-        "postgwas pipeline --modules finemap --clumping-methods standard "
+        "postgwas pipeline --modules finemap --methods standard "
         "--finemap-method susie --vcf study.vcf.gz --help",
-        "postgwas pipeline --modules finemap --clumping-methods standard "
+        "postgwas pipeline --modules finemap --methods standard "
         "--finemap-method susie --vcf another_study.vcf.gz --help",
     ]
     calls = []
 
     def run_help(executable, arguments):
         calls.append(arguments)
-        text = "  --modules MODULE\n  --clumping-methods METHOD\n  --finemap-method METHOD\n"
+        text = "  --modules MODULE\n  --methods METHOD\n  --finemap-method METHOD\n"
         if "--finemap-method" in arguments:
             text += "  --vcf PATH\n"
         return text
@@ -244,7 +244,7 @@ def test_validator_uses_selected_help_and_separates_cache_entries(
     assert validator["validate_documented_commands"]() == 3
     assert calls == [
         ["pipeline", "--modules", "finemap", "--help"],
-        ["pipeline", "--modules", "finemap", "--clumping-methods", "standard",
+        ["pipeline", "--modules", "finemap", "--methods", "standard",
          "--finemap-method", "susie", "--help"],
     ]
 
@@ -650,7 +650,7 @@ def test_filtering_help_shows_configured_bounds_in_a_combined_plan(validator, tm
             assert "Default: filtering 0.17; QC summary 0.2" in normalized
 
 
-@pytest.mark.parametrize("target", ["ld_clump", "finemap"])
+@pytest.mark.parametrize("target", ["locus_analysis", "finemap"])
 def test_filtering_and_clumping_help_explains_mhc_scope(validator, target):
     import sys
 
@@ -706,7 +706,7 @@ def test_visualization_help_shows_case_insensitive_plot_options(validator, monke
     ("module", "example_options"),
     [
         ("annot_ldblock", ("--ld-region-dir reference/ld_blocks", "--ld-block-populations EUR AFR EAS")),
-        ("ld_clump", ("--ld-region-dir reference/ld_blocks", "--ld-folder reference/pairwise_ld",
+        ("locus_analysis", ("--ld-region-dir reference/ld_blocks", "--ld-folder reference/pairwise_ld",
                       "--cojo-reference-prefix reference/EUR_plink")),
     ],
 )

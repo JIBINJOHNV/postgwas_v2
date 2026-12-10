@@ -1,4 +1,4 @@
-"""Validated service boundary for LD-clumping analyses."""
+"""Validate, execute, and report the selected locus analysis methods."""
 
 from __future__ import annotations
 
@@ -14,14 +14,13 @@ from postgwas.config import (
     load_run_configuration_for_module,
     write_resolved_configuration,
 )
-from postgwas.config.cli_overrides import explicit_overrides
+from postgwas.config.cli_overrides import explicit_overrides, get_dotted
 from postgwas.config.models.common import GenomeBuild, Population, StrictModel
 from postgwas.core.paths import (
     configured_output_path,
     require_nonempty_file,
     resolve_executable,
 )
-from postgwas.core.contracts import RunContext
 from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.core.plink import validate_plink_bundle_dimensions
 from postgwas.core.reference_resources import read_yaml_manifest
@@ -40,14 +39,17 @@ from postgwas.core.vcf import (
     validate_indexed_vcf,
 )
 from postgwas.core.ui import StageProgress
-from postgwas.modules.ld_clumping.common import LDClumpingError
-from postgwas.modules.ld_clumping.ld_prune_cojo import (
-    group_cojo_selected_signals,
-    prepare_cojo_exclusion_list,
+from postgwas.modules.locus_analysis.common import (
+    LDClumpingError,
+    read_locus_projection,
+    region_query_columns,
+    remap_locus_projection,
+    standard_query_columns,
 )
-from postgwas.modules.ld_clumping.ld_prune_region import ld_clump_by_regions
-from postgwas.modules.ld_clumping.ld_prune_standard import ld_clump_standard
-from postgwas.modules.ld_clumping.reporting import (
+from postgwas.modules.locus_analysis.ld_prune_cojo import run_cojo_loci
+from postgwas.modules.locus_analysis.ld_prune_region import ld_clump_by_regions
+from postgwas.modules.locus_analysis.ld_prune_standard import ld_clump_standard
+from postgwas.modules.locus_analysis.reporting import (
     build_ld_clumping_summary,
     format_cojo_output_scope,
     format_cojo_reference_match,
@@ -58,9 +60,6 @@ from postgwas.modules.ld_clumping.reporting import (
 from postgwas.modules.formatting.reference_identifiers import (
     BimIdentifierRequirement,
     configure_reference_variant_identifiers,
-)
-from postgwas.modules.gcta_cojo.parallel import (
-    chromosome_parallel_slct_requested,
 )
 
 
@@ -301,12 +300,12 @@ def resolve_ld_clumping_configuration(args: argparse.Namespace):
     if "modules.gcta_cojo.analysis.genomic_control_lambda" in module_overrides:
         module_overrides["modules.gcta_cojo.analysis.genomic_control"] = True
     configuration = load_run_configuration_for_module(
-        "ld_clumping",
+        "locus_analysis",
         getattr(args, "run_config", None),
         module_overrides=module_overrides,
         global_overrides=global_overrides,
     )
-    module = configuration.modules.ld_clumping
+    module = configuration.modules.locus_analysis
     if "cojo-slct" in module.methods:
         cojo = configuration.modules.gcta_cojo
         cojo_reference = cojo.reference.model_copy(update={
@@ -420,7 +419,7 @@ def _validate_cojo_reference(
     module = configuration.modules.gcta_cojo
     if module.mode != "slct":
         raise LDClumpingError(
-            "--clumping-methods cojo-slct requires "
+            "--methods cojo-slct requires "
             "modules.gcta_cojo.mode: slct; the resolved mode is %s."
             % module.mode
         )
@@ -445,7 +444,7 @@ def _validate_cojo_reference(
         args,
         configuration.modules.formatting,
         [BimIdentifierRequirement(
-            consumer="LD clumping COJO selection",
+            consumer="Locus Analysis GCTA-COJO selection",
             formatter_target="gcta_gene",
             bim_file=reference_files["bim"],
             column_roles=module.reference.bim_columns,
@@ -474,19 +473,19 @@ def _required_query_expressions(module, *, include_region_annotation: bool) -> l
 
 
 def _resolved_run_values(configuration) -> tuple[Path, str]:
-    module = configuration.modules.ld_clumping
+    module = configuration.modules.locus_analysis
     output_value = module.output_directory or configuration.run.output_directory
     dataset_id = module.inputs.dataset_id or configuration.run.dataset_id
     if output_value is None:
         raise LDClumpingError(
             "Required argument not provided: --output-directory. Provide "
-            "--output-directory VALUE or set modules.ld_clumping.output_directory "
+            "--output-directory VALUE or set modules.locus_analysis.output_directory "
             "in the run configuration."
         )
     if not dataset_id:
         raise LDClumpingError(
             "Required argument not provided: --dataset-id. Provide --dataset-id "
-            "VALUE or set modules.ld_clumping.inputs.dataset_id in the run "
+            "VALUE or set modules.locus_analysis.inputs.dataset_id in the run "
             "configuration."
         )
     return Path(output_value).expanduser().resolve(), str(dataset_id)
@@ -499,38 +498,28 @@ def _require_ld_clumping_arguments(
     pipeline: bool,
 ) -> None:
     """Validate all selected-mode requirements before invoking any tool."""
-    module = configuration.modules.ld_clumping
+    module = configuration.modules.locus_analysis
     requirements = [
         RequiredArgument(
-            "--vcf", "modules.ld_clumping.inputs.vcf", module.inputs.vcf,
+            "--vcf", "modules.locus_analysis.inputs.vcf", module.inputs.vcf,
         ),
         RequiredArgument(
             "--dataset-id",
-            "modules.ld_clumping.inputs.dataset_id",
+            "modules.locus_analysis.inputs.dataset_id",
             module.inputs.dataset_id or configuration.run.dataset_id,
         ),
         RequiredArgument(
             "--output-directory",
-            "modules.ld_clumping.output_directory",
+            "modules.locus_analysis.output_directory",
             module.output_directory or configuration.run.output_directory,
         ),
     ]
-    if "standard" in module.methods:
-        requirements.append(
-            RequiredArgument(
-                "--ld-folder",
-                "modules.ld_clumping.reference.directory",
-                module.reference.directory,
-            )
-        )
-    if "cojo-slct" in module.methods:
-        requirements.append(
-            RequiredArgument(
-                "--cojo-reference-prefix",
-                "modules.gcta_cojo.reference.prefix",
-                configuration.modules.gcta_cojo.reference.prefix,
-            )
-        )
+    from postgwas.pipeline.registry import locus_reference_options
+
+    requirements.extend(
+        RequiredArgument(option.flag, option.config_path, get_dotted(configuration, option.config_path))
+        for option in locus_reference_options(module.methods)
+    )
     require_resolved_arguments(requirements)
     if (
         pipeline
@@ -539,7 +528,7 @@ def _require_ld_clumping_arguments(
     ):
         raise LDClumpingError(
             "Fine-mapping requires standard LD clumping; add standard to "
-            "modules.ld_clumping.methods or --clumping-methods."
+            "modules.locus_analysis.methods or --methods."
         )
 
 
@@ -554,7 +543,7 @@ def _validate_ld_clumping_input(
 ) -> LDClumpingInputValidation:
     """Validate and count the GWAS-VCF before inspecting LD references."""
     _require_ld_clumping_arguments(args, configuration, pipeline=pipeline)
-    module = configuration.modules.ld_clumping
+    module = configuration.modules.locus_analysis
     vcf = require_nonempty_file(
         module.inputs.vcf,
         "LD-clumping input VCF",
@@ -630,7 +619,7 @@ def _validate_ld_clumping_references(
 ) -> LDClumpingPreflight:
     """Validate references selected by the already validated GWAS-VCF run."""
     configuration = input_validation.configuration
-    module = configuration.modules.ld_clumping
+    module = configuration.modules.locus_analysis
     tabix = None
     if "standard" in module.methods:
         try:
@@ -796,7 +785,7 @@ def preflight_ld_clumping(
             error_type=LDClumpingError,
         )
     return pipeline_preflight_evidence(
-        "ld_clump",
+        "locus_analysis",
         preflight_evidence,
         resources=resources,
         deferred_checks=(
@@ -964,7 +953,7 @@ def run_ld_clump_direct(
 ):
     """Run every selected clumping method; any selected-method failure is fatal."""
     configuration = configuration or resolve_ld_clumping_configuration(args)
-    module = configuration.modules.ld_clumping
+    module = configuration.modules.locus_analysis
     output_directory, dataset_id = _resolved_run_values(configuration)
     output_directory.mkdir(parents=True, exist_ok=True)
     log_path = configured_output_path(
@@ -982,7 +971,7 @@ def run_ld_clump_direct(
         screen_level=configuration.logging.console_level,
         log_path=str(log_path),
         stage_progress=StageProgress(
-            "LD clumping analysis progress",
+            "Locus Analysis progress",
             enabled=configuration.logging.show_progress,
             outcome_label_width=configuration.logging.terminal_label_width,
         ),
@@ -1045,9 +1034,9 @@ def run_ld_clump_direct(
                 configuration,
                 resolved_path,
                 modules=(
-                    ("ld_clumping", "formatting", "gcta_cojo")
+                    ("locus_analysis", "formatting", "gcta_cojo")
                     if "cojo-slct" in module.methods
-                    else ("ld_clumping",)
+                    else ("locus_analysis",)
                 ),
                 resource_paths=(
                     ("executables.bcftools", "executables.tabix", "executables.gcta")
@@ -1115,6 +1104,7 @@ def run_ld_clump_direct(
             "canonical_log": str(log_path),
             "resolved_configuration": str(resolved_path),
         }
+        standard_projection = None
         if "region" in module.methods:
             with logger.step(
                 step_number,
@@ -1122,6 +1112,25 @@ def run_ld_clump_direct(
                 "Run annotated-region LD pruning",
                 "ld_clump_by_regions",
             ) as step:
+                region_projection = None
+                if "standard" in module.methods:
+                    columns = region_query_columns(module, module.population.value)
+                    working_path = configured_output_path(
+                        preflight.output_directory,
+                        module.output_layout.region_working_table,
+                        dataset_id=preflight.dataset_id,
+                        population=module.population.value,
+                        error_type=LDClumpingError,
+                    )
+                    region_projection = read_locus_projection(
+                        preflight.vcf, working_path, preflight.dataset_id,
+                        preflight.bcftools, module, columns, logger=logger,
+                        purpose="Extracting shared region and standard locus input",
+                        validated_sample=preflight.input_sample,
+                    )
+                    standard_projection = remap_locus_projection(
+                        region_projection, columns, standard_query_columns(module),
+                    )
                 region_result = ld_clump_by_regions(
                     sumstat_vcf=str(preflight.vcf),
                     output_directory=str(preflight.output_directory),
@@ -1130,9 +1139,11 @@ def run_ld_clump_direct(
                     bcftools=preflight.bcftools,
                     threads=configuration.execution.threads,
                     include_report_tables=True,
+                    projection=region_projection,
                     configuration=module,
                     logger=logger,
                 )
+                del region_projection
                 outputs["ld_clump_region"] = region_result
                 step.set_rows(region_result.get("significant_blocks"))
                 step.outcome(
@@ -1195,8 +1206,10 @@ def run_ld_clump_direct(
                     include_report_tables=True,
                     configuration=module,
                     reference_manifest=preflight.reference_manifest,
+                    projection=standard_projection,
                     logger=logger,
                 )
+                del standard_projection
                 outputs["ld_clump_standard"] = standard_result
                 step.set_rows(standard_result.get("genomic_risk_loci"))
                 step.outcome(
@@ -1241,227 +1254,7 @@ def run_ld_clump_direct(
                 "Run GCTA-COJO selection and define physical loci",
                 "run_cojo_slct_clumping",
             ) as step:
-                cojo_module = configuration.modules.gcta_cojo
-                chromosome_parallel_requested = (
-                    chromosome_parallel_slct_requested(cojo_module)
-                )
-                step.observed(
-                    "cojo_execution_setup",
-                    strategy=(
-                        "chromosome_parallel_after_memory_pilot"
-                        if chromosome_parallel_requested
-                        else "single_gcta_process"
-                    ),
-                    total_thread_budget=configuration.execution.threads,
-                    threads_per_gcta_process=(
-                        cojo_module.chromosome_execution.threads_per_worker
-                        if chromosome_parallel_requested
-                        else configuration.execution.threads
-                    ),
-                    simultaneous_gcta_processes=(
-                        "resolve_after_memory_pilot"
-                        if chromosome_parallel_requested
-                        else 1
-                    ),
-                )
-                from postgwas.modules.formatting.contracts import required_formats
-                from postgwas.modules.formatting.service import run_formatter_direct
-                from postgwas.modules.gcta_cojo.service import run_gcta_cojo_direct
-
-                values = {
-                    "dataset_id": preflight.dataset_id,
-                    "population": module.population.value,
-                }
-                subordinate_dataset_id = module.cojo.subordinate_dataset_id.format(
-                    **values,
-                )
-                formatter_directory = configured_output_path(
-                    preflight.output_directory,
-                    module.output_layout.cojo_formatter_directory,
-                    error_type=LDClumpingError,
-                    **values,
-                )
-                cojo_directory = configured_output_path(
-                    preflight.output_directory,
-                    module.output_layout.cojo_root_directory,
-                    error_type=LDClumpingError,
-                    **values,
-                )
-                selected_signals_path = configured_output_path(
-                    preflight.output_directory,
-                    module.output_layout.cojo_selected_signals,
-                    error_type=LDClumpingError,
-                    **values,
-                )
-                loci_path = configured_output_path(
-                    preflight.output_directory,
-                    module.output_layout.cojo_loci,
-                    error_type=LDClumpingError,
-                    **values,
-                )
-                exclusion_path = configured_output_path(
-                    preflight.output_directory,
-                    module.output_layout.cojo_excluded_variants,
-                    error_type=LDClumpingError,
-                    **values,
-                )
-
-                formatter_result = None
-                if ctx is not None:
-                    formatter_result = (
-                        (ctx.get("formatter") or {}).get("gcta_gene")
-                    )
-                formatter_configuration = configuration.model_copy(deep=True)
-                formatter_configuration.run.output_directory = formatter_directory
-                formatter_configuration.run.dataset_id = subordinate_dataset_id
-                formatter_module = formatter_configuration.modules.formatting
-                formatter_module.runtime = formatter_module.runtime.model_copy(update={
-                    "resolved_config_file": (
-                        module.cojo.formatter_resolved_config_file
-                    ),
-                    "completion_manifest_file": (
-                        module.cojo.formatter_completion_manifest_file
-                    ),
-                })
-                formatter_module.formats = required_formats(
-                    formatter_module, modules=("gcta_cojo",),
-                )
-                target_types = dict(
-                    getattr(args, "variant_id_types", None)
-                    or formatter_module.variant_identifiers.target_types
-                )
-                formatter_module.variant_identifiers = (
-                    formatter_module.variant_identifiers.model_copy(update={
-                        "target_types": target_types,
-                    })
-                )
-                if formatter_result is None:
-                    formatter_args = argparse.Namespace(**vars(args))
-                    formatter_args.vcf = str(preflight.vcf)
-                    formatter_result = run_formatter_direct(
-                        formatter_args,
-                        configuration=formatter_configuration,
-                        emit_terminal_summary=False,
-                    )["gcta_gene"]
-                summary_file = formatter_result.get(
-                    "summary_statistics_input_file"
-                )
-                if not summary_file:
-                    raise LDClumpingError(
-                        "The canonical formatter did not return the GCTA .ma "
-                        "artifact required by cojo-slct."
-                    )
-
-                cojo_configuration = formatter_configuration.model_copy(deep=True)
-                cojo_configuration.run.output_directory = cojo_directory
-                cojo_module = cojo_configuration.modules.gcta_cojo
-                cojo_module.output_layout = cojo_module.output_layout.model_copy(
-                    update={
-                        "resolved_config_file": module.cojo.gcta_resolved_config_file,
-                    }
-                )
-                exclusion = prepare_cojo_exclusion_list(
-                    reference_prefix=preflight.cojo_reference_prefix,
-                    destination=exclusion_path,
-                    ld_module=module,
-                    cojo_module=cojo_module,
-                )
-                if exclusion["path"] is not None:
-                    cojo_module.inputs = cojo_module.inputs.model_copy(update={
-                        "exclude_snps": exclusion["path"],
-                    })
-                cojo_args = argparse.Namespace(**vars(args))
-                cojo_args.gcta_cojo_input_file = str(summary_file)
-                cojo_args.variant_id_observations = getattr(
-                    args, "variant_id_observations", {},
-                )
-                cojo_context = RunContext({
-                    "formatter": {"gcta_gene": formatter_result},
-                })
-                gcta_result = run_gcta_cojo_direct(
-                    cojo_args,
-                    cojo_context,
-                    configuration=cojo_configuration,
-                    emit_terminal_summary=False,
-                    reference_validation=preflight.cojo_reference_validation,
-                    parallel_slct_output_contract=(
-                        module.cojo.parallel_output_contract
-                    ),
-                )
-                normalized = gcta_result.artifacts["normalized_results"].path
-                cojo_result = group_cojo_selected_signals(
-                    normalized_result=normalized,
-                    selected_signals_path=selected_signals_path,
-                    loci_path=loci_path,
-                    ld_module=module,
-                    cojo_module=cojo_module,
-                )
-                cojo_result.update({
-                    "summary_variants": gcta_result.metrics.get(
-                        "summary_variants"
-                    ),
-                    "reference_overlap_variants": gcta_result.metrics.get(
-                        "reference_overlap_variants"
-                    ),
-                    "reference_overlap_fraction": gcta_result.metrics.get(
-                        "reference_overlap_fraction"
-                    ),
-                    "reference_missing_variants": gcta_result.metrics.get(
-                        "reference_missing_variants"
-                    ),
-                    "reference_allele_mismatch_variants": (
-                        gcta_result.metrics.get(
-                            "reference_allele_mismatch_variants"
-                        )
-                    ),
-                    "reference_samples": gcta_result.metrics.get(
-                        "reference_samples"
-                    ),
-                    "gcta_version": gcta_result.metrics.get("gcta_version"),
-                    "execution_strategy": gcta_result.metrics.get(
-                        "execution_strategy"
-                    ),
-                    "parallel_output_contract": gcta_result.metrics.get(
-                        "parallel_output_contract"
-                    ),
-                    "conditional_reconstruction_status": (
-                        gcta_result.metrics.get(
-                            "conditional_reconstruction_status"
-                        )
-                    ),
-                    "gcta_model_window_kb": cojo_module.analysis.window_kb,
-                    "gcta_significance_threshold": (
-                        cojo_module.analysis.significance_threshold
-                    ),
-                    "gcta_collinearity_cutoff": (
-                        cojo_module.analysis.collinearity_cutoff
-                    ),
-                    "gcta_frequency_difference_max": (
-                        cojo_module.analysis.frequency_difference_max
-                    ),
-                    "gcta_reference_maf_min": (
-                        cojo_module.analysis.reference_maf_min
-                    ),
-                    "gcta_chromosome": cojo_module.analysis.chromosome,
-                    "gcta_command": gcta_result.metrics.get("command"),
-                    "warnings": list(gcta_result.warnings),
-                    "exclusions": exclusion,
-                    "formatter_output": str(summary_file),
-                    "cojo_output_directory": str(cojo_directory),
-                    "reference_prefix": str(preflight.cojo_reference_prefix),
-                })
-                cojo_result["output_files"].update({
-                    "formatter_ma": str(summary_file),
-                })
-                if exclusion["path"] is not None:
-                    cojo_result["output_files"]["excluded_variants"] = (
-                        exclusion["path"]
-                    )
-                for name, artifact in gcta_result.artifacts.items():
-                    output_name = (
-                        name if name.startswith("gcta_") else "gcta_%s" % name
-                    )
-                    cojo_result["output_files"][output_name] = str(artifact.path)
+                cojo_result = run_cojo_loci(args, preflight, ctx=ctx, step=step)
                 outputs["ld_clump_cojo"] = cojo_result
                 step.set_rows(cojo_result["genomic_loci"])
                 step.outcome(
@@ -1610,10 +1403,10 @@ def run_ld_clump_direct(
             )
         if ctx is not None:
             # One key, matching pipeline.runners and the fine-mapping runner.
-            ctx["ld_clump"] = outputs
+            ctx["locus_analysis"] = outputs
         return outputs
     except BaseException as exc:
-        logger.error("LD clumping failed: %s: %s" % (type(exc).__name__, exc))
+        logger.error("Locus Analysis failed: %s: %s" % (type(exc).__name__, exc))
         _quarantine_changed_outputs(
             owned_paths,
             before_outputs,

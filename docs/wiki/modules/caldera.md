@@ -125,7 +125,7 @@ The GRCh37 coding-position resource is not a GRCh38 coordinate reference.
 ### Pipeline mode
 
 This GRCh37/EUR example uses standard LD clumping and SuSiE. It requires a
-standard [PostGWAS LD reference bundle](ld-clumping.md#preparing-the-standard-ld-reference),
+standard [PostGWAS LD reference bundle](locus-analysis.md#preparing-the-standard-ld-reference),
 a PLINK panel, and compatible Ensembl MAGMA/PoPS resources. The MAGMA
 gene-location file must use compatible gene identifiers and coordinates; PoPS
 validates the gene overlap before fitting. An NCBI/Entrez file cannot replace
@@ -139,7 +139,7 @@ postgwas pipeline \
   --modules caldera \
   --vcf study_GRCh37.vcf.gz \
   --genome-build GRCh37 \
-  --clumping-methods standard \
+  --methods standard \
   --ld-folder reference/ld \
   --population EUR \
   --magma-ld-reference reference/1000G_EUR \
@@ -187,7 +187,7 @@ postgwas pipeline \
   --modules caldera \
   --vcf study_GRCh37.vcf.gz \
   --genome-build GRCh37 \
-  --clumping-methods standard \
+  --methods standard \
   --ld-folder reference/ld \
   --population EUR \
   --magma-ld-reference reference/1000G_EUR \

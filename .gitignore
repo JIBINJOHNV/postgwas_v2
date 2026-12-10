@@ -5,8 +5,9 @@
 /urgent_attention_needed.md
 /HARMONISATION_REVIEW.md
 
-# Local regression suite: deliberately not published in the Git repository
-/tests/
+# Local regression suite and generated fixtures
+/tests/*
+!/tests/test_locus_analysis.py
 
 # PostGWAS runtime output and local scientific data
 /cache/

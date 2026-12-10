@@ -62,7 +62,12 @@ from postgwas.pipeline.planner import (
     build_pipeline_plan,
     resolve_pipeline_dependency_overrides,
 )
-from postgwas.pipeline.registry import PIPELINE_REQUIRED_OPTIONS, REGISTRY, resolve_reference
+from postgwas.pipeline.registry import (
+    PIPELINE_REQUIRED_OPTIONS,
+    REGISTRY,
+    locus_reference_options,
+    resolve_reference,
+)
 from postgwas.pipeline.validation_reporting import (
     save_pipeline_validation_report,
     validation_report_path,
@@ -138,9 +143,16 @@ def _require_pipeline_arguments(
             "magma_ld_reference", "gcta_reference_prefix", "gene_location_file",
             "genome_build", "gcta_reference_population",
         }
+    locus_options = ()
+    if "locus_analysis" in checked_modules:
+        methods = getattr(args, "clumping_methods", configuration.modules.locus_analysis.methods)
+        locus_options = locus_reference_options(methods)
     seen = set()
     for module_name in checked_modules:
-        for option in REGISTRY.get(module_name).required_options:
+        options = REGISTRY.get(module_name).required_options
+        if module_name == "locus_analysis":
+            options += locus_options
+        for option in options:
             if option.dest in shared_backend_options:
                 continue
             config_path = option.config_path
@@ -547,7 +559,7 @@ def main():
                     "postgwas pipeline",
                     (
                         "--modules finemap",
-                        "--clumping-methods standard",
+                        "--methods standard",
                         "--finemap-method susie",
                         "--help",
                     ),
@@ -640,8 +652,10 @@ def main():
                     "postgwas.cli.common:sumstat_summary_arg_parser",
                 }:
                     parent = factory(configuration=configuration, paired_defaults=paired_defaults)
-                elif reference == "postgwas.cli.common:get_ld_clump_parser" and filtering_selected:
-                    parent = factory(configuration=configuration, filtering_selected=True)
+                elif reference.endswith(":get_locus_analysis_parser"):
+                    parent = factory(
+                        configuration=configuration, filtering_selected=filtering_selected,
+                    )
                 elif pathway_group and m == "gene_set_association":
                     parent = factory(configuration)
                 elif pathway_group and m in {"magma", "gcta_gene"} and reference.endswith(
@@ -841,6 +855,12 @@ def main():
             for option in REGISTRY.get(module_name).required_options
         ),
     )
+    if "locus_analysis" in parser_modules:
+        from postgwas.modules.locus_analysis.cli import resolve_locus_methods
+
+        methods = resolve_locus_methods(tuple(sys.argv[1:]), configuration)
+        mark_cli_required_help(parser, (option.dest for option in locus_reference_options(methods)))
+
     if "single_cell" in parser_modules:
         from postgwas.modules.single_cell.service import single_cell_required_arguments
 

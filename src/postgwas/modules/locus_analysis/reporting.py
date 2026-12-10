@@ -16,7 +16,7 @@ from typing import Any, Mapping, Sequence
 
 from postgwas.core.io.reports import render_html_path, write_delimited_report, write_html_report
 from postgwas.core.ui.screen import screen_field, screen_line
-from postgwas.modules.ld_clumping.common import (
+from postgwas.modules.locus_analysis.common import (
     format_reference_exclusion_reasons,
     reference_exclusion_analysis_limitation,
     reference_exclusion_reason_items,
@@ -511,7 +511,7 @@ def render_ld_clumping_summary(
     status = summary["status"]
     lines = [
         "",
-        screen_line("analysis", "LD clumping summary", indent=2),
+        screen_line("analysis", "Locus Analysis summary", indent=2),
         screen_field(
             "info", "Dataset", summary["dataset_id"], indent=indent,
             label_width=label_width,
@@ -1461,18 +1461,18 @@ def render_ld_clumping_html(summary: Mapping[str, Any]) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>%s — PostGWAS LD clumping report</title>
+<title>%s — PostGWAS Locus Analysis report</title>
 <style>%s</style>
 </head>
 <body>
-<header class="page-header"><p class="eyebrow">PostGWAS</p><h1>LD clumping report</h1><p>%s · %s · %s · selected methods: %s.</p></header>
+<header class="page-header"><p class="eyebrow">PostGWAS</p><h1>Locus Analysis report</h1><p>%s · %s · %s · selected methods: %s.</p></header>
 <main class="container">
 <div class="notice"><strong>Scientific status:</strong> <span class="badge %s">%s</span> Reports reuse validated algorithm outputs and do not recalculate variants, LD, or loci.</div>
 %s
 %s
 %s
 </main>
-<footer class="footer">PostGWAS LD clumping report · consult the linked CSV, reference-exclusion table, locus tables, detailed method log, and canonical log for auditable evidence.</footer>
+<footer class="footer">PostGWAS Locus Analysis report · consult the linked CSV, reference-exclusion table, locus tables, detailed method log, and canonical log for auditable evidence.</footer>
 %s
 </body>
 </html>

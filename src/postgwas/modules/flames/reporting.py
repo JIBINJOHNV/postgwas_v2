@@ -230,7 +230,7 @@ def build_flames_report(
 def _title(value: str) -> str:
     labels = {
         "finemap": "Fine-mapping",
-        "ld_clump": "LD clumping",
+        "locus_analysis": "LD clumping",
         "magma": "MAGMA",
         "pops": "PoPS",
     }

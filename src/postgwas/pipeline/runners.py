@@ -339,9 +339,9 @@ def run_formatter_runner(args, ctx):
             "GCTA gene formatter preparation requires completed pipeline "
             "resource preflight evidence."
         )
-    if "ld_clump" in active_modules:
-        ld_clumping = load_module_configuration(
-            "ld_clumping",
+    if "locus_analysis" in active_modules:
+        locus_analysis = load_module_configuration(
+            "locus_analysis",
             getattr(args, "run_config", None),
             cli_overrides=(
                 {"methods": args.clumping_methods}
@@ -350,7 +350,7 @@ def run_formatter_runner(args, ctx):
             ),
         )
         if (
-            "cojo-slct" in ld_clumping.methods
+            "cojo-slct" in locus_analysis.methods
             and "gcta_cojo" not in active_modules
         ):
             # The formatter needs the existing GCTA consumer contract, but the
@@ -560,7 +560,7 @@ def run_formatter_runner(args, ctx):
                 cojo_reference = cojo_resources.reference
             elif cojo_resources is None:
                 ld_validation = (
-                    ctx.validation("ld_clump")
+                    ctx.validation("locus_analysis")
                     if hasattr(ctx, "validation") else None
                 )
                 ld_resources = (
@@ -1207,9 +1207,9 @@ def run_imputation_runner(args, ctx):
 
 
 def run_ld_clump_runner(args, ctx):
-    from postgwas.modules.ld_clumping.service import run_ld_clump_direct
+    from postgwas.modules.locus_analysis.service import run_ld_clump_direct
 
-    root = setup_subdir(args, "ld_clump")
+    root = setup_subdir(args, "locus_analysis")
     try:
         current = _validate_current_pipeline_vcf(args, ctx)
         outputs = run_ld_clump_direct(
@@ -1218,7 +1218,7 @@ def run_ld_clump_runner(args, ctx):
             pipeline=True,
             cached_vcf=(current["indexed"] if current is not None else None),
         )
-        ctx["ld_clump"] = outputs
+        ctx["locus_analysis"] = outputs
         return outputs
     finally:
         args.output_directory = root
@@ -1228,7 +1228,7 @@ def run_finemap_runner(args, ctx):
     from postgwas.modules.fine_mapping.service import run_fine_mapping
 
     root = setup_subdir(args, "finemap")
-    standard = ctx.get("ld_clump", {}).get("ld_clump_standard")
+    standard = ctx.get("locus_analysis", {}).get("ld_clump_standard")
     locus_file = standard.get("ldpruned_sig_file") if standard else None
     if not locus_file:
         raise ValueError(

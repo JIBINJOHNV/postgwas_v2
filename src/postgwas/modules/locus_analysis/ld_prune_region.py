@@ -12,12 +12,14 @@ import polars as pl
 
 from postgwas.config import load_configuration
 from postgwas.core.paths import configured_output_path
-from postgwas.core.vcf import extract_vcf_table
-from postgwas.modules.ld_clumping.common import (
+from postgwas.modules.locus_analysis.common import (
     LDRegionClumpingError,
     canonical_variant_expression,
     chromosome_expression,
     exclude_mhc,
+    read_locus_projection,
+    region_block_column,
+    region_query_columns,
 )
 
 
@@ -96,6 +98,7 @@ def ld_clump_by_regions(
     threads: int | None = None,
     *,
     include_report_tables: bool = False,
+    projection: pl.DataFrame | None = None,
     configuration=None,
     logger=None,
 ):
@@ -103,7 +106,7 @@ def ld_clump_by_regions(
     application = None
     if configuration is None or population is None or bcftools is None:
         application = load_configuration()
-    configuration = configuration or application.modules.ld_clumping
+    configuration = configuration or application.modules.locus_analysis
     population = population or configuration.population.value
     bcftools = bcftools or application.resources.executables.bcftools
     population = str(population).upper()
@@ -118,43 +121,17 @@ def ld_clump_by_regions(
     for path in paths.values():
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    fields = configuration.vcf_fields
-    ld_field = "%s_LDblock" % population
-    columns = {
-        "CHR": fields.chromosome,
-        "BP": fields.position,
-        "ID": fields.variant_id,
-        "REF": fields.reference_allele,
-        "ALT": fields.alternate_allele,
-        "BETA": fields.effect,
-        "SE": fields.standard_error,
-        "AF": fields.allele_frequency,
-        "LP": fields.log_pvalue,
-        ld_field: fields.ld_block.format(population=population),
-    }
+    columns = region_query_columns(configuration, population)
+    ld_field = region_block_column(population)
     try:
-        extract_vcf_table(
-            sumstat_vcf,
-            paths["region_working_table"],
-            dataset_id,
-            columns,
-            bcftools,
-            delimiter=configuration.table.delimiter,
-            io_buffer_bytes=configuration.table.io_buffer_bytes,
-            include_expression=configuration.table.biallelic_include_expression,
-            logger=logger,
-            error_type=LDRegionClumpingError,
-            purpose="Extracting annotated LD-block variants",
-        )
-        table = pl.read_csv(
-            paths["region_working_table"],
-            separator=configuration.table.delimiter,
-            null_values=configuration.table.null_values,
-            infer_schema_length=configuration.table.infer_schema_length,
-            # VCF projections contain identifiers such as X/Y/MT. Preserve all
-            # queried tokens as text, then convert only validated numeric fields.
-            schema_overrides={column: pl.String for column in columns},
-        ).with_columns(
+        if projection is None:
+            projection = read_locus_projection(
+                sumstat_vcf, paths["region_working_table"], dataset_id, bcftools,
+                configuration, columns, logger=logger,
+                error_type=LDRegionClumpingError,
+                purpose="Extracting annotated LD-block variants",
+            )
+        table = projection.with_columns(
             pl.col("BP").cast(pl.Int64, strict=False),
             pl.col("LP").cast(pl.Float64, strict=False),
         )
@@ -327,11 +304,6 @@ def ld_clump_by_regions(
             "Cannot write region-clumping output: %s" % exc
         ) from exc
 
-    paths["region_working_table"].unlink(missing_ok=True)
-    try:
-        paths["region_working_table"].parent.rmdir()
-    except OSError:
-        pass
     if logger is not None:
         logger.record(
             "OUTPUT",

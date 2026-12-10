@@ -13,8 +13,7 @@ from postgwas.config import load_configuration
 from postgwas.core.errors import ConfigurationError
 from postgwas.core.paths import configured_output_path
 from postgwas.core.ui import screen_field, screen_line
-from postgwas.core.vcf import extract_vcf_table
-from postgwas.modules.ld_clumping.common import (  # noqa: F401 - re-exported API
+from postgwas.modules.locus_analysis.common import (  # noqa: F401 - re-exported API
     PipelineStageError,
     canonical_variant_expression,
     canonical_variant_id,
@@ -23,6 +22,8 @@ from postgwas.modules.ld_clumping.common import (  # noqa: F401 - re-exported AP
     exclude_mhc,
     format_compact_reference_exclusion_counts,
     function_error,
+    read_locus_projection,
+    standard_query_columns,
     normalise_chromosome,
     reference_exclusion_analysis_limitation,
     reference_exclusion_reason_counts,
@@ -131,7 +132,7 @@ def _resolve_standard_options(*, application=None, configuration=None, **provide
             },
         }
     application = application or load_configuration()
-    module = application.modules.ld_clumping
+    module = application.modules.locus_analysis
     sources = {
         "module": module,
         "reference": module.reference,
@@ -252,7 +253,7 @@ def add_canonical_ids(gwas, log=None):
 
 
 def _standard_conversion_paths(output_folder, sample_name, configuration=None):
-    configuration = configuration or load_configuration().modules.ld_clumping
+    configuration = configuration or load_configuration().modules.locus_analysis
     output_dir = Path(output_folder).expanduser().resolve()
     values = {
         "dataset_id": sample_name,
@@ -281,6 +282,7 @@ def vcf_to_standard_ldclump(
     bcftools_path=None,
     threads=None,
     *,
+    projection: pl.DataFrame | None = None,
     configuration=None,
     logger=None,
 ):
@@ -289,7 +291,7 @@ def vcf_to_standard_ldclump(
     application = None
     if configuration is None or bcftools_path is None:
         application = load_configuration()
-    configuration = configuration or application.modules.ld_clumping
+    configuration = configuration or application.modules.locus_analysis
     bcftools_path = bcftools_path or application.resources.executables.bcftools
     vcf_path = Path(sumstat_vcf)
     output_dir = Path(output_folder).expanduser().resolve()
@@ -315,41 +317,15 @@ def vcf_to_standard_ldclump(
             input_vcf=vcf_path,
             output_folder=output_dir,
         ) from error
-    fields = configuration.vcf_fields
-    columns = {
-        "chrcol": fields.chromosome,
-        "poscol": fields.position,
-        "neacol": fields.reference_allele,
-        "eacol": fields.alternate_allele,
-        "rsIDcol": fields.variant_id,
-        "lpcol": fields.log_pvalue,
-        "becol": fields.effect,
-        "secol": fields.standard_error,
-        "eafcol": fields.allele_frequency,
-    }
     try:
-        extract_vcf_table(
-            vcf_path,
-            working_file,
-            sample_name,
-            columns,
-            bcftools_path,
-            delimiter=configuration.table.delimiter,
-            io_buffer_bytes=configuration.table.io_buffer_bytes,
-            include_expression=configuration.table.biallelic_include_expression,
-            logger=logger,
-            error_type=RuntimeError,
-            purpose="Extracting the standard LD-clumping table",
-        )
-        extracted = pl.read_csv(
-            working_file,
-            separator=configuration.table.delimiter,
-            null_values=configuration.table.null_values,
-            infer_schema_length=configuration.table.infer_schema_length,
-            # Preserve the lossless VCF projection first; numeric fields are
-            # converted explicitly so invalid values remain actionable errors.
-            schema_overrides={column: pl.String for column in columns},
-        ).with_columns(
+        if projection is None:
+            projection = read_locus_projection(
+                vcf_path, working_file, sample_name, bcftools_path,
+                configuration, standard_query_columns(configuration), logger=logger,
+                error_type=RuntimeError,
+                purpose="Extracting the standard LD-clumping table",
+            )
+        extracted = projection.with_columns(
             pl.col("poscol").cast(pl.Int64, strict=False),
             pl.col("lpcol").cast(pl.Float64, strict=False),
             pl.col("becol").cast(pl.Float64, strict=False),
@@ -399,11 +375,6 @@ def vcf_to_standard_ldclump(
             "01 VCF conversion", "vcf_to_standard_ldclump", error,
             sample=sample_name, output_file=output_file, log_file=log_file,
         ) from error
-    working_file.unlink(missing_ok=True)
-    try:
-        working_file.parent.rmdir()
-    except OSError:
-        pass
     # The frame is returned as well as written so the caller does not have to
     # serialise and re-parse a genome-wide table it already holds in memory.
     return str(output_file), formatted
@@ -1434,7 +1405,7 @@ def define_genomic_risk_loci(
         )
 
     summary_pvalue_thresholds = summary_pvalue_thresholds or (
-        load_configuration().modules.ld_clumping.summary_pvalue_thresholds
+        load_configuration().modules.locus_analysis.summary_pvalue_thresholds
     )
     candidate_p = {
         row["uniq_id"]: row["pcol"]
@@ -2888,12 +2859,13 @@ def ld_clump_standard(
     include_report_tables=False,
     configuration=None,
     reference_manifest=None,
+    projection: pl.DataFrame | None = None,
     logger=None,
 ):
     application = None
     if configuration is None:
         application = load_configuration()
-        configuration = application.modules.ld_clumping
+        configuration = application.modules.locus_analysis
     pop = pop or configuration.population.value
     if reference_manifest is not None:
         if reference_manifest.orientation != configuration.reference.orientation:
@@ -2936,6 +2908,7 @@ def ld_clump_standard(
             bcftools_bin,
             threads=threads,
             configuration=configuration,
+            projection=projection,
             logger=logger,
         )
         _, detailed_log = _standard_conversion_paths(

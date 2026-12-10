@@ -97,7 +97,7 @@ postgwas pipeline \
 ```
 
 To proceed directly to region clumping, use its
-[pipeline recipe](ld-clumping.md#pipeline-mode); annotation is then inserted
+[pipeline recipe](locus-analysis.md#pipeline-mode); annotation is then inserted
 automatically. Variants outside the BED blocks remain in the annotated VCF.
 
 ## CLI options
@@ -141,7 +141,7 @@ provenance-description, annotated-VCF, and QC-summary output patterns. The
 `html_report_filename_template` and `canonical_log_filename_template` settings
 control the detailed HTML-report and audit-log names.
 When annotation and region clumping are selected in one pipeline, the
-annotation INFO template must match `modules.ld_clumping.vcf_fields.ld_block`;
+annotation INFO template must match `modules.locus_analysis.vcf_fields.ld_block`;
 configuration validation rejects a mismatch before analysis starts.
 The genome build is not a module setting or CLI option: it is read from the
 validated input VCF header. `--threads` is applied to final BGZF compression;

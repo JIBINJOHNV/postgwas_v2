@@ -149,7 +149,7 @@ def _flames(resources) -> None:
 
 def _ld_clump(resources) -> None:
     if resources.reference_manifest is not None:
-        module = resources.configuration.modules.ld_clumping
+        module = resources.configuration.modules.locus_analysis
         record_file_validation(
             resources.reference_directory / module.reference.manifest_filename,
             "LD-clumping reference manifest",
@@ -237,7 +237,7 @@ RESOURCE_REPORTERS = {
     "finemap": _already_recorded,
     "imputation": _imputation,
     "heritability": _heritability,
-    "ld_clump": _ld_clump,
+    "locus_analysis": _ld_clump,
     "magmacovar": _magmacovar,
     "pops": _pops,
     "kpops": _kpops,

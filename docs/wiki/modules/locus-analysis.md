@@ -1,10 +1,10 @@
-# Run LD Clumping
+# Run Locus Analysis
 
 <a id="ld-clumping"></a>
 
 <a id="purpose"></a>
 
-LD clumping identifies approximately independent association signals and
+Locus Analysis identifies approximately independent association signals and
 groups them into genomic loci using population-matched linkage disequilibrium
 (LD) information.
 
@@ -22,16 +22,17 @@ should not be combined with the standard locus definition.
 
 - [Input requirements](#input-requirements)
 - [Command examples](#command-examples)
+  - [Pipeline mode](#pipeline-mode)
     - [Region-based pruning](#region-based-pruning)
-    - [Region and standard clumping](#region-and-standard-clumping)
     - [Standard r² clumping](#standard-r²-clumping)
     - [GCTA-COJO selection](#gcta-cojo-selection)
-  - [Pipeline mode](#pipeline-mode)
-    - [Region-based pruning](#region-based-pruning-1)
-    - [Standard r² clumping](#standard-r²-clumping-1)
-    - [GCTA-COJO selection](#gcta-cojo-selection-1)
     - [Region and standard clumping together](#region-and-standard-clumping-together)
+    - [All three methods](#all-three-methods)
 - [CLI options](#cli-options)
+  - [Inputs and workflow selection](#inputs-and-workflow-selection)
+  - [Run controls and compute](#run-controls-and-compute)
+  - [LD-block annotation and formatter](#ld-block-annotation-and-formatter)
+  - [Standard LD clumping](#standard-ld-clumping)
   - [GCTA-COJO selection and physical loci](#gcta-cojo-selection-and-physical-loci)
   - [Allele handling](#allele-handling)
   - [Preparing the standard LD reference](#preparing-the-standard-ld-reference)
@@ -51,7 +52,7 @@ All methods require an indexed, harmonised, biallelic GWAS-VCF containing the
 configured effect, standard-error, allele-frequency, and LP fields. The index
 must support `bcftools index -n`, which PostGWAS uses to validate and report the
 exact input record count before reference validation. The genome build in the
-VCF header must match `modules.ld_clumping.genome_build`.
+VCF header must match `modules.locus_analysis.genome_build`.
 
 VCF chromosome, allele, and variant identifiers are read as text before numeric
 fields are converted and validated. This preserves contig labels such as `X`,
@@ -113,8 +114,8 @@ unambiguous:
 
 ```console
 postgwas pipeline \
-  --modules ld_clump \
-  --clumping-methods region \
+  --modules locus_analysis \
+  --methods region \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --ld-region-dir reference/ld_blocks \
   --ld-block-populations EUR \
@@ -128,8 +129,8 @@ postgwas pipeline \
 
 ```console
 postgwas pipeline \
-  --modules ld_clump \
-  --clumping-methods standard \
+  --modules locus_analysis \
+  --methods standard \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --ld-folder reference/pairwise_ld \
   --genome-build GRCh37 \
@@ -142,8 +143,8 @@ postgwas pipeline \
 
 ```console
 postgwas pipeline \
-  --modules ld_clump \
-  --clumping-methods cojo-slct \
+  --modules locus_analysis \
+  --methods cojo-slct \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --cojo-reference-prefix reference/EUR_plink \
   --genome-build GRCh37 \
@@ -156,8 +157,8 @@ postgwas pipeline \
 
 ```console
 postgwas pipeline \
-  --modules ld_clump \
-  --clumping-methods region standard \
+  --modules locus_analysis \
+  --methods region standard \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --ld-region-dir reference/ld_blocks \
   --ld-block-populations EUR \
@@ -168,29 +169,106 @@ postgwas pipeline \
   --output-directory results/combined_clumping_pipeline
 ```
 
-The BED directory, pairwise-LD directory and PLINK prefix are different resource
-contracts, not interchangeable paths. Do not supply the pipeline-generated
-annotated VCF or GCTA `.ma` as additional CLI inputs. Keep the outputs labelled
-by method: only standard-clumping loci supply the current fine-mapping pipeline.
+#### All three methods
 
-The current combined `--apply-filter` interface can fail on duplicate MHC
-options. Run [Filtering](filtering.md#pipeline-mode) separately first, then use
-its validated filtered VCF as `--vcf` here; do not assume help success or a
-different resource path repairs that parser conflict.
+```console
+postgwas pipeline \
+  --modules locus_analysis \
+  --methods region standard cojo-slct \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --ld-region-dir reference/ld_blocks \
+  --ld-block-populations EUR \
+  --ld-folder reference/pairwise_ld \
+  --cojo-reference-prefix reference/EUR_plink \
+  --genome-build GRCh37 \
+  --population EUR \
+  --dataset-id STUDY \
+  --output-directory results/loci
+```
+
+Select any combination with `--methods`. The packaged defaults are `region`
+and `standard`. When both are selected, they use one projection of the
+annotated GWAS-VCF. COJO uses the shared formatter's GCTA input table, which
+also provides sample sizes and reference-compatible variant IDs. PostGWAS
+writes method-specific results and one combined summary.
+
+Export the canonical pipeline configuration with this command.
+
+```console
+postgwas config export --pipeline locus_analysis --style full --output locus_analysis.yaml
+```
+
+For an existing recipe, replace the pipeline target `ld_clump` with
+`locus_analysis`, the option `--clumping-methods` with `--methods`, and the
+YAML section `modules.ld_clumping` with `modules.locus_analysis`.
 
 ## CLI options
 
-Run `postgwas pipeline --modules ld_clump --help` for workflow-specific
-options and required inputs.
+Run the following command to see the options for all three methods. Help
+for a specific method combination reflects the pipeline steps it selects.
+
+```console
+postgwas pipeline --modules locus_analysis --methods region standard cojo-slct --help
+```
+
+The tables show packaged defaults. Explicit CLI values override the matching
+run YAML settings. Required inputs may be supplied through the CLI or run
+YAML. Select the pipeline target with `--modules locus_analysis`.
+
+### Inputs and workflow selection
+
+| Option | What it does | Default or requirement |
+| --- | --- | --- |
+| `--modules MODULE [MODULE ...]` | Selects one or more pipeline targets. Include `locus_analysis` to run this workflow. | Required on the CLI. |
+| `--methods METHOD [METHOD ...]` | Selects `region` for LD-block pruning, `standard` for FUMA-style LD clumping, and `cojo-slct` for GCTA stepwise selection and physical locus grouping. Supply any combination as a space-separated list. | `region standard` |
+| `--vcf PATH` | Reads the indexed, harmonised single-sample GWAS-VCF. | Required. |
+| `--dataset-id NAME` | Labels outputs. Use ASCII letters, digits, underscores, and hyphens. | Required. |
+| `--output-directory PATH` | Sets the destination for results, reports, and logs. | Required. |
+| `--genome-build BUILD` | Selects `GRCh37` or `GRCh38`. The input GWAS-VCF and reference files must use that build. | Resolved from the selected modules' configuration. Locus Analysis ships with `GRCh37`. |
+| `--population CODE` | Selects the LD reference population and, for `region`, the population-specific LD-block annotation used for pruning. Choices are `EUR`, `AFR`, `EAS`, `SAS`, and `AMR`. | `EUR` |
+| `--run-config PATH` | Loads run settings and resource paths from YAML. Use the [configuration export example](#all-three-methods) to start from the canonical settings. | Unset. |
+| `--apply-filter` | Adds [variant filtering](filtering.md) to the workflow. | Off. |
+| `--apply-imputation` | Adds [summary-statistics imputation](imputation.md) to the workflow. The imputation step has its own required resources. | Off. |
+| `--apply-visualization` | Adds the [visualization](visualization.md) step. | Off. |
+| `-h`, `--help` | Shows the options, required resources, and examples for the selected workflow and exits. | Off. |
+
+### Run controls and compute
+
+| Option | What it does | Default |
+| --- | --- | --- |
+| `--resume` | Reuses completed stages after validating their checkpoints. Mutually exclusive with `--overwrite` on the CLI. | Enabled. |
+| `--overwrite` | Restarts the workflow and replaces eligible PostGWAS-owned outputs. Mutually exclusive with `--resume` on the CLI. | Disabled. |
+| `--threads N` | Sets the total CPU-thread budget across concurrent work. | Resolved from the host when automatic. |
+| `--memory-gb GB` | Sets the total memory budget in GB. | Automatic, using up to 90% of available physical memory. |
+| `--seed N` | Sets the random seed for pipeline steps that use randomization. | `10` |
+| `--hide-screen` | Hides terminal output and retains the saved screen log. | Off. |
+
+### LD-block annotation and formatter
+
+| Option | What it does | Default or requirement |
+| --- | --- | --- |
+| `--ld-region-dir PATH` | Supplies the LD-block BED directory for pipeline annotation. The files must match the build and populations, for example `GRCh37_EUR_ldetect.bed.gz`. See [LD Annotation](ld-annotation.md). | Required when `region` is selected and the pipeline runs LD-block annotation. |
+| `--ld-block-populations POPULATION [POPULATION ...]` | Selects which populations to annotate. Supply a BED file for each chosen population and include the `--population` used for region pruning. | `EUR AFR EAS` |
+| `--variant-id-type {rsid,unique}` | Sets the ID convention for explicitly selected formatter formats. The pipeline checks the GCTA input convention against the BIM for `cojo-slct`. | Formatter default `rsid`. |
+| `--duplicate-id-policy POLICY` | Sets the formatter policy for conflicting IDs after identical records are collapsed. Choices are `exclude_all`, `error`, `lowest_p`, `most_significant`, `highest_maf`, and `highest_info`. See [Formatter options](formatting.md#cli-options). | `exclude_all` |
 
 <a id="parameters"></a>
 
-The packaged configuration follows FUMA-style definitions: independent
-significant variants use `lead_pvalue` and `clump_r2`; candidate GWAS variants
-are limited by `candidate_pvalue`; lead variants use `lead_r2`; and LD
-boundaries within `merge_distance_bp` are merged. Packaged values are P ≤
-5×10⁻⁸, candidate P ≤ 0.05, r² 0.6, lead r² 0.1, and 250 kb. All are
-schema-validated and configurable.
+### Standard LD clumping
+
+| Option | What it does | Default or requirement |
+| --- | --- | --- |
+| `--lead-p P` | Sets the significance threshold for index SNPs in `standard` and for reporting significant block leads in `region`. | `5e-8` |
+| `--candidate-p P` | Sets the maximum GWAS P value for candidate SNPs in standard clumping. | `0.05` |
+| `--remove-mhc`, `--no-remove-mhc` | Enables or disables build-specific MHC exclusion for the selected locus methods. | Enabled. |
+| `--ld-folder PATH` | Supplies the indexed pairwise LD directory, including its manifest, variant inventories, and any reverse LD indexes required by its orientation. | Required for `standard`. |
+| `--tabix PATH` | Selects the tabix executable used to query the standard LD reference. | `tabix` |
+| `--r2-clump R2` | Sets the LD threshold for identifying independent significant SNPs. | `0.6` |
+| `--r2-lead R2` | Sets the LD threshold for the second pass, which identifies lead SNPs. | `0.1` |
+| `--ld-window-kb KB` | Sets the maximum distance from an index SNP for assigning LD partners, in kilobases. | `250` kb |
+| `--merge-dist BP` | Sets the maximum gap between LD boundaries for merging them into a genomic risk locus, in base pairs. | `250000` bp |
+| `--missing-index-action ACTION` | Uses `warning_skip` to exclude and audit significant index SNPs that fail LD-reference inventory checks, or `error` to stop. A verified index with no qualifying LD partners is retained as a self row. | `warning_skip` |
+| `--missing-chromosome-action ACTION` | Uses `warning` to skip a chromosome with significant variants and an incomplete LD reference, or `error` to stop. | `warning` |
 
 When `remove_mhc: true`, the configured Genome Reference Consortium coordinates
 are applied and the excluded-row count is logged:
@@ -205,18 +283,23 @@ not silently removed after model fitting.
 
 ### GCTA-COJO selection and physical loci
 
-GCTA settings remain owned by `modules.gcta_cojo`; LD clumping does not define
-a second copy of their defaults. With no overrides, `cojo-slct` therefore uses
-GCTA stepwise mode, P ≤ 5×10⁻⁸, a 10,000 kb GCTA model window, 0.9
-collinearity cutoff, maximum GWAS/reference A1-frequency difference 0.2,
-reference MAF 0.01, and no genomic control. The matching LD-clumping CLI options
-override those same canonical GCTA keys.
+The GCTA settings use `modules.gcta_cojo`. The post-selection grouping
+distance uses `modules.locus_analysis.cojo.merge_distance_bp`.
 
-`--cojo-window-kb` and `--cojo-merge-dist` have different meanings:
-
-- `--cojo-window-kb` is passed to GCTA and changes the joint stepwise model;
-- `--cojo-merge-dist` is applied only after GCTA completes and cannot change
-  which signals GCTA selected or their `bJ`, `bJ_se`, and `pJ` values.
+| Option | What it does | Default or requirement |
+| --- | --- | --- |
+| `--cojo-reference-prefix PREFIX` | Supplies the shared prefix of the build- and ancestry-matched PLINK `.bed`, `.bim`, and `.fam` files. | Required for `cojo-slct`. |
+| `--gcta PATH` | Selects the GCTA executable by path or command name. | `gcta64` |
+| `--cojo-minimum-reference-overlap FRACTION` | Sets the minimum fraction of formatted GWAS variants with both the SNP ID and complete allele pair matching the BIM. | `0.7` |
+| `--cojo-p P` | Sets the significance threshold for GCTA stepwise selection. | `5e-8` |
+| `--cojo-window-kb KB` | Sets the GCTA model window in kilobases. GCTA assumes complete linkage equilibrium beyond this distance. | `10000` kb |
+| `--cojo-collinear R2` | Sets the multiple-regression R² collinearity cutoff for testing a candidate against selected SNPs. | `0.9` |
+| `--cojo-diff-freq FRACTION` | Sets the maximum absolute difference in A1 frequency between the GWAS and LD reference. | `0.2` |
+| `--cojo-maf FRACTION` | Sets the minimum MAF in the GCTA LD reference. | `0.01` |
+| `--cojo-gc` | Enables GCTA genomic control. | Off. |
+| `--cojo-gc-lambda LAMBDA` | Supplies an explicit genomic-inflation factor and enables genomic control. | Unset. |
+| `--cojo-chromosome NUMBER` | Restricts GCTA candidate selection to a numeric chromosome code from 1 through 100. | Unset. |
+| `--cojo-merge-dist BP` | Sets the maximum gap between consecutive selected signals grouped in the same physical locus. Applied after model fitting. | `250000` bp |
 
 Genome-wide stepwise selection is run by chromosome when the validated input
 supports that execution path. Every worker still receives the complete `.ma`
@@ -277,11 +360,11 @@ A chromosome with no variant at `lead_pvalue` needs no LD resource.
 
 The worker pool respects global `execution.threads` and `execution.memory_gb`.
 Its memory estimate is controlled by schema-validated
-`modules.ld_clumping.compute.minimum_worker_memory_gb` and
-`modules.ld_clumping.compute.input_memory_multiplier` values.
+`modules.locus_analysis.compute.minimum_worker_memory_gb` and
+`modules.locus_analysis.compute.input_memory_multiplier` values.
 The columns shown in the HTML locus, lead-SNP, and independent-significant-SNP
 tables come from the schema-validated
-`modules.ld_clumping.reporting.result_table_columns` mapping. The packaged
+`modules.locus_analysis.reporting.result_table_columns` mapping. The packaged
 selection keeps those browser tables compact; the linked standard TSV outputs
 retain every result and audit column.
 Chromosomes with the most significant variants enter the worker queue first.
@@ -370,7 +453,7 @@ region-method log. The audit is written with a header even when its count is
 zero. Standard outputs include the
 formatted table, method log, genomic-risk-locus summary, hierarchy,
 independent-signal boundaries, and a lead-cluster table when loci exist. Exact
-paths come from `modules.ld_clumping.output_layout`. The standard method always
+paths come from `modules.locus_analysis.output_layout`. The standard method always
 writes `standard_reference_exclusions`, including only its header when no index
 or chromosome was excluded. For every excluded index, that audit contains its
 chromosome, position, canonical and input IDs, exclusion reason, boundary
@@ -416,9 +499,9 @@ level. Instead, every formatter and GCTA artifact filename uses the validated
 provenance accessible, prevents collisions when an output directory is reused,
 and avoids mixing subordinate files with top-level LD-clumping tables and reports.
 The paths remain controlled by
-`modules.ld_clumping.output_layout.cojo_formatter_directory` and
-`modules.ld_clumping.output_layout.cojo_root_directory`; the subordinate naming
-patterns are controlled by `modules.ld_clumping.cojo`.
+`modules.locus_analysis.output_layout.cojo_formatter_directory` and
+`modules.locus_analysis.output_layout.cojo_root_directory`; the subordinate naming
+patterns are controlled by `modules.locus_analysis.cojo`.
 
 Every successful run also writes:
 
@@ -448,7 +531,7 @@ variant ID, or rsID, and links to its complete TSV for the longer LD-membership
 and candidate-list audit columns.
 
 Both filenames are schema-validated, population-scoped patterns under
-`modules.ld_clumping.output_layout`. The terminal summary displays their
+`modules.locus_analysis.output_layout`. The terminal summary displays their
 basenames and uses `logging.terminal_label_width` for one aligned value column.
 For COJO, the terminal and HTML report state the exact number of formatted GWAS
 variants whose SNP IDs and complete allele pairs match the LD reference, show

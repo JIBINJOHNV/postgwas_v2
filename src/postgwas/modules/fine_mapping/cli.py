@@ -16,7 +16,7 @@ from typing import get_args
 from postgwas.cli.compute import get_compute_parser
 from postgwas.config import load_configuration
 from postgwas.config.models.modules.fine_mapping import FineMappingEngine
-from postgwas.config.models.modules.ld_clumping import LDClumpingMethod
+from postgwas.config.models.modules.locus_analysis import LDClumpingMethod
 from postgwas.core.ui import (
     AlignedRichHelpFormatter,
     cli_option_value,
@@ -165,7 +165,7 @@ def _finemap_selection_examples():
             "postgwas pipeline",
             (
                 "--modules finemap",
-                "--clumping-methods standard",
+                "--methods standard",
                 "--finemap-method susie",
                 "--help",
             ),
@@ -175,7 +175,7 @@ def _finemap_selection_examples():
             "postgwas pipeline",
             (
                 "--modules finemap",
-                "--clumping-methods standard",
+                "--methods standard",
                 "--finemap-method finemap",
                 "--help",
             ),
@@ -188,11 +188,11 @@ def get_finemap_pipeline_examples(
 ):
     """Return one dependency-complete example for the selected workflow."""
     defaults = load_configuration()
-    methods = tuple(clumping_methods or defaults.modules.ld_clumping.methods)
+    methods = tuple(clumping_methods or defaults.modules.locus_analysis.methods)
     selected_engine = engine or defaults.modules.fine_mapping.engine
     arguments = [
         "--modules finemap",
-        "--clumping-methods %s" % " ".join(methods),
+        "--methods %s" % " ".join(methods),
         "--finemap-method %s" % selected_engine,
         "--vcf study_GRCh37.vcf.gz",
         "--genome-build GRCh37",
@@ -229,9 +229,9 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
     arguments = tuple(getattr(parser, "_postgwas_help_arguments", ()))
     run_config = cli_option_value(arguments, "--run-config")
     configuration = load_configuration(run_config)
-    configured_clumping = tuple(configuration.modules.ld_clumping.methods)
+    configured_clumping = tuple(configuration.modules.locus_analysis.methods)
     configured_engine = configuration.modules.fine_mapping.engine
-    explicit_clumping = cli_option_values(arguments, "--clumping-methods")
+    explicit_clumping = cli_option_values(arguments, "--methods")
     explicit_engine = cli_option_value(arguments, "--finemap-method")
     selected_clumping = explicit_clumping or configured_clumping
     selected_engine = explicit_engine or configured_engine
@@ -279,14 +279,14 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
         selection_error = (
             "Fine-mapping requires standard LD clumping because the standard "
             "genomic-risk-locus table is the validated locus source. Include "
-            "standard in --clumping-methods or in "
-            "modules.ld_clumping.methods."
+            "standard in --methods or in "
+            "modules.locus_analysis.methods."
         )
 
     if not selection_complete or selection_error is not None:
         clumping_action.help = help_with_conditional_requirement(
             clumping_action.help,
-            "unless --run-config supplies modules.ld_clumping.methods",
+            "unless --run-config supplies modules.locus_analysis.methods",
         )
         engine_action.help = help_with_conditional_requirement(
             engine_action.help,
@@ -298,7 +298,7 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
                 action.help = argparse.SUPPRESS
         parser.usage = (
             "postgwas pipeline --modules finemap "
-            "--clumping-methods METHOD [METHOD ...] "
+            "--methods METHOD [METHOD ...] "
             "--finemap-method METHOD [--help]"
         )
         parser.description = format_cli_help_block(
@@ -333,7 +333,7 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
                 action.help = argparse.SUPPRESS
     parser.usage = (
         "postgwas pipeline [options] --modules finemap "
-        "--clumping-methods %s --finemap-method %s"
+        "--methods %s --finemap-method %s"
         % (" ".join(selected_clumping), selected_engine)
     )
     parser.description = format_cli_help_block(
@@ -348,7 +348,7 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
     )
     parser._postgwas_pipeline_step_names = {
         "formatter": "%s input preparation" % _engine_label(selected_engine),
-        "ld_clump": _clumping_step_label(selected_clumping),
+        "locus_analysis": _clumping_step_label(selected_clumping),
         "finemap": "%s fine-mapping" % _engine_label(selected_engine),
     }
     parser._postgwas_pipeline_step_descriptions = {
@@ -356,7 +356,7 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
             "Validate the GWAS-VCF and create the %s summary-statistics table."
             % _engine_label(selected_engine)
         ),
-        "ld_clump": (
+        "locus_analysis": (
             "Define the loci passed to fine-mapping with standard r² clumping."
         ),
         "finemap": "Run %s and validate its credible sets."

@@ -220,7 +220,7 @@ VCF evidence cannot bypass the active session's identity checks.
 | `gene_property_validation` | MAGMAcovar and MAGMA cell-type analysis: native gene-result IDs and covariate tables. |
 | `matrix_validation` | PoPS feature chunks/name companions and K-POPS binary kernels. Full matrices are not retained in the cache. |
 | `gene_annotation_validation` | PoPS and K-POPS gene/TSS annotation structure. Selected chromosomes, anchor genes and generated-score compatibility remain consumer decisions. |
-| `reference_resources` | Reference inventories, contained bundle paths, typed YAML manifests, header/first-record checks and whole-line feature-name lists used by PRED-LD, LDSC, LD clumping, MiXeR, FLAMES and CALDERA. |
+| `reference_resources` | Reference inventories, contained bundle paths, typed YAML manifests, header/first-record checks and whole-line feature-name lists used by PRED-LD, LDSC, Locus Analysis, MiXeR, FLAMES and CALDERA. |
 | `single_cell_validation`, `ldsc_validation` | scDRS H5AD/cell-covariate/crosswalk/gene-set files and LDSC cell-type manifests, configured LD-score inventory and sumstats headers. |
 | `io.tables` | Reusable table readers and required-column checks. Arbitrary full dataframes and mutable analysis outputs are not cached. |
 

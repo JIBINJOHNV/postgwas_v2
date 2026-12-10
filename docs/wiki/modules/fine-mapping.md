@@ -48,7 +48,7 @@ build, ancestry, alleles, sample size, and locus variants are compatible.
 Direct mode requires the two prepared tables above. Pipeline mode instead
 requires an indexed, single-sample PostGWAS-harmonised VCF and **both** a
 prepared pairwise-LD directory for standard clumping and a PLINK reference for
-fine-mapping. See [LD Clumping](ld-clumping.md#input-requirements) for the
+fine-mapping. See [LD Clumping](locus-analysis.md#input-requirements) for the
 pairwise-LD contract. The two resources must describe compatible ancestry and
 coordinates but are not the same file format.
 
@@ -147,7 +147,7 @@ postgwas finemap \
 Pipeline help is method-aware. Select both the clumping methods and engine:
 
 ```console
-postgwas pipeline --modules finemap --clumping-methods standard --finemap-method susie --help
+postgwas pipeline --modules finemap --methods standard --finemap-method susie --help
 ```
 
 Fine-mapping requires `standard` among the selected clumping methods because
@@ -164,7 +164,7 @@ when the reference and intended formatter contract use rsIDs.
 ```console
 postgwas pipeline \
   --modules finemap \
-  --clumping-methods standard \
+  --methods standard \
   --finemap-method susie \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --genome-build GRCh37 \
@@ -182,7 +182,7 @@ postgwas pipeline \
 ```console
 postgwas pipeline \
   --modules finemap \
-  --clumping-methods standard \
+  --methods standard \
   --finemap-method finemap \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --genome-build GRCh37 \
@@ -205,7 +205,7 @@ clumping. For example:
 ```console
 postgwas pipeline \
   --modules finemap \
-  --clumping-methods region standard cojo-slct \
+  --methods region standard cojo-slct \
   --finemap-method susie \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --genome-build GRCh37 \

@@ -21,7 +21,7 @@ resources:
     python: python
 
 pipeline:
-  modules: [filtering, ld_annotation, ld_clumping, fine_mapping, qc_summary]
+  modules: [filtering, ld_annotation, locus_analysis, fine_mapping, qc_summary]
 
 modules:
   filtering:
@@ -32,7 +32,7 @@ modules:
     enabled: true
     inputs:
       ld_region_dir: /path/to/build_and_population_ld_blocks
-  ld_clumping:
+  locus_analysis:
     enabled: true
   fine_mapping:
     enabled: true

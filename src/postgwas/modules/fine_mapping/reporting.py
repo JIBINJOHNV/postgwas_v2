@@ -1155,7 +1155,7 @@ def _upstream_report_section(report: Mapping[str, Any]) -> str:
     for row in rows:
         available = Path(row["path"]).is_file()
         label = {
-            "ld_clump": "LD clumping",
+            "locus_analysis": "LD clumping",
             "formatter": "Summary-statistics formatting",
         }.get(row["module"], _title(row["module"]))
         link = _static_table(
@@ -1172,7 +1172,7 @@ def _upstream_report_section(report: Mapping[str, Any]) -> str:
         tables.append(
             '<details class="upstream-detail"%s><summary>%s</summary>'
             '<div class="output-table">%s</div><div class="embedded-report">%s</div></details>'
-            % (' open' if row["module"] == "ld_clump" else '', escape(label), link, content)
+            % (' open' if row["module"] == "locus_analysis" else '', escape(label), link, content)
         )
     return (
         '<section id="upstream-reports"><h2>Locus selection and earlier pipeline details</h2>'

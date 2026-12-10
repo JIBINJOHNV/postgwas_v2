@@ -8,10 +8,12 @@ the two methods from disagreeing about what ``chr01`` means.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 
 import polars as pl
 
 from postgwas.core.errors import ConfigurationError, PostGWASError
+from postgwas.core.vcf import extract_vcf_table
 
 
 class LDClumpingError(ConfigurationError):
@@ -287,3 +289,82 @@ __all__ = [
     "reference_exclusion_reason_items",
     "reference_exclusion_reason_label",
 ]
+
+
+def region_block_column(population: str) -> str:
+    """Name the population-tagged LD block in the region audit table."""
+    return f"{population}_LDblock"
+
+
+def region_query_columns(configuration, population):
+    """Map the region analysis columns to configured VCF expressions."""
+    fields = configuration.vcf_fields
+    return {
+        "CHR": fields.chromosome,
+        "BP": fields.position,
+        "ID": fields.variant_id,
+        "REF": fields.reference_allele,
+        "ALT": fields.alternate_allele,
+        "BETA": fields.effect,
+        "SE": fields.standard_error,
+        "AF": fields.allele_frequency,
+        "LP": fields.log_pvalue,
+        region_block_column(population): fields.ld_block.format(population=population),
+    }
+
+
+def standard_query_columns(configuration):
+    """Map the standard analysis columns to configured VCF expressions."""
+    fields = configuration.vcf_fields
+    return {
+        "chrcol": fields.chromosome,
+        "poscol": fields.position,
+        "neacol": fields.reference_allele,
+        "eacol": fields.alternate_allele,
+        "rsIDcol": fields.variant_id,
+        "lpcol": fields.log_pvalue,
+        "becol": fields.effect,
+        "secol": fields.standard_error,
+        "eafcol": fields.allele_frequency,
+    }
+
+
+def read_locus_projection(
+    vcf, working_path, dataset_id, bcftools, configuration, columns, *,
+    logger=None, error_type=LDClumpingError, purpose="Extracting locus analysis input",
+    validated_sample=None,
+):
+    """Query the selected VCF fields once and retain the original text tokens."""
+    settings = configuration.table
+    extract_vcf_table(
+        vcf, working_path, dataset_id, columns, bcftools,
+        delimiter=settings.delimiter,
+        io_buffer_bytes=settings.io_buffer_bytes,
+        include_expression=settings.biallelic_include_expression,
+        logger=logger, error_type=error_type, purpose=purpose,
+        validated_sample=validated_sample,
+    )
+    try:
+        return pl.read_csv(
+            working_path,
+            separator=settings.delimiter,
+            null_values=settings.null_values,
+            infer_schema_length=settings.infer_schema_length,
+            schema_overrides={column: pl.String for column in columns},
+        )
+    finally:
+        path = Path(working_path)
+        path.unlink()
+        try:
+            path.parent.rmdir()
+        except OSError:
+            pass
+
+
+def remap_locus_projection(projection, source_columns, target_columns):
+    """Reuse columns with identical configured expressions under new aliases."""
+    by_expression = {expression: name for name, expression in source_columns.items()}
+    return projection.select(
+        pl.col(by_expression[expression]).alias(name)
+        for name, expression in target_columns.items()
+    )

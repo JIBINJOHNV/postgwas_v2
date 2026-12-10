@@ -13,7 +13,7 @@ from postgwas.config.models.modules.harmonisation import HarmonisationConfig
 from postgwas.config.models.modules.imputation import ImputationConfig
 from postgwas.config.models.modules.kpops import KPopsConfig
 from postgwas.config.models.modules.ld_annotation import LDAnnotationConfig
-from postgwas.config.models.modules.ld_clumping import LDClumpingConfig
+from postgwas.config.models.modules.locus_analysis import LDClumpingConfig
 from postgwas.config.models.modules.ldsc import LDSCConfig
 from postgwas.config.models.modules.magma import MagmaConfig
 from postgwas.config.models.modules.magmacovar import MagmaCovarConfig

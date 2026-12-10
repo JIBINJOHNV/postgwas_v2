@@ -4,7 +4,7 @@ pipeline:
     - ld_annotation
     - formatting
     - imputation
-    - ld_clumping
+    - locus_analysis
     - fine_mapping
     - magma
     - pops
@@ -14,7 +14,7 @@ modules:
   ld_annotation: {enabled: true}
   formatting: {enabled: true}
   imputation: {enabled: true}
-  ld_clumping: {enabled: true}
+  locus_analysis: {enabled: true}
   fine_mapping: {enabled: true}
   magma: {enabled: true}
   pops: {enabled: true}

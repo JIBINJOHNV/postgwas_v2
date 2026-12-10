@@ -12,12 +12,12 @@ execution:
   memory_gb: 32
 
 pipeline:
-  modules: [ld_clumping, formatting, fine_mapping]
+  modules: [locus_analysis, formatting, fine_mapping]
 
 modules:
   formatting:
     enabled: true
-  ld_clumping:
+  locus_analysis:
     enabled: true
     methods: [standard]
     population: EUR

@@ -140,26 +140,26 @@ def build_pipeline_plan(
         steps.append("annot_ldblock")
 
     downstream = (
-        "ld_clump", "magma", "magmacovar", "single_cell", "pops", "kpops", "finemap",
+        "locus_analysis", "magma", "magmacovar", "single_cell", "pops", "kpops", "finemap",
         "caldera", "flames",
         "heritability", "mixer", "hdl", "sumher", "sbayess", "gcta_cojo", "gcta_gene",
     )
     active_positions = {name: index for index, name in enumerate(active)}
     ld_clump_before_formatter = (
-        "ld_clump" in active_positions
+        "locus_analysis" in active_positions
         and "formatter" in active_positions
-        and active_positions["ld_clump"] < active_positions["formatter"]
+        and active_positions["locus_analysis"] < active_positions["formatter"]
     )
     formatter_before_ld_clump = (
-        "ld_clump" in active_positions
+        "locus_analysis" in active_positions
         and "formatter" in active_positions
-        and active_positions["formatter"] < active_positions["ld_clump"]
+        and active_positions["formatter"] < active_positions["locus_analysis"]
     )
     if ld_clump_before_formatter:
-        steps.append("ld_clump")
+        steps.append("locus_analysis")
 
     analysis_format_consumers = tuple(
-        name for name in downstream if name != "ld_clump"
+        name for name in downstream if name != "locus_analysis"
     )
     needs_analysis_format = any(
         name in active_set for name in analysis_format_consumers
@@ -171,7 +171,7 @@ def build_pipeline_plan(
 
     for name in downstream:
         if name in active_set and not (
-            name == "ld_clump" and ld_clump_before_formatter
+            name == "locus_analysis" and ld_clump_before_formatter
         ):
             steps.append(name)
 

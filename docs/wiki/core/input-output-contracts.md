@@ -34,7 +34,7 @@ inputs and see [Configuration](configuration.md) for the supported boundaries.
 
 Public commands accepting a study GWAS-VCF require PostGWAS harmonisation
 metadata before analysing its records. This applies to filtering, QC, LD-block
-annotation, LD clumping, Manhattan plots, formatting, standalone concordance
+annotation, Locus Analysis, Manhattan plots, formatting, standalone concordance
 (`postgwas --validate`), and every pipeline, including a single-target pipeline
 for MAGMA, PoPS or FLAMES.
 

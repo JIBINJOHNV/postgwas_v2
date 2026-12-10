@@ -58,7 +58,7 @@ for a downstream analysis, use the
 - [Visualization](modules/visualization.md)
 - [Imputation](modules/imputation.md)
 - [LD Annotation](modules/ld-annotation.md)
-- [LD Clumping](modules/ld-clumping.md)
+- [Locus Analysis](modules/locus-analysis.md)
 - [LDSC Heritability](modules/ldsc.md)
 - [Fine Mapping](modules/fine-mapping.md)
 - [MAGMA](modules/magma.md)

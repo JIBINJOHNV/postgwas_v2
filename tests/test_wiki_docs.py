@@ -441,9 +441,9 @@ def test_readme_dependency_table_matches_method_aware_planner():
 
     # Select the same methods named in the tables, not the packaged defaults.
     cases = [
-        ("`ld_clump`, `standard` only", "ld_clump", ("--clumping-methods", "standard")),
-        ("`ld_clump`, `region`", "ld_clump", ("--clumping-methods", "region")),
-        ("`ld_clump`, `cojo-slct`", "ld_clump", ("--clumping-methods", "cojo-slct")),
+        ("`locus_analysis`, `standard` only", "locus_analysis", ("--methods", "standard")),
+        ("`locus_analysis`, `region`", "locus_analysis", ("--methods", "region")),
+        ("`locus_analysis`, `cojo-slct`", "locus_analysis", ("--methods", "cojo-slct")),
         ("`single_cell`, `magma_celltype` or `scdrs`", "single_cell", ("--tools", "magma_celltype")),
         ("`single_cell`, `magma_celltype` or `scdrs`", "single_cell", ("--tools", "scdrs")),
         ("`single_cell`, `ldsc_celltype` only", "single_cell", ("--tools", "ldsc_celltype")),
@@ -451,7 +451,7 @@ def test_readme_dependency_table_matches_method_aware_planner():
     cases.extend(
         (
             f"`{target}`, standard clumping", target,
-            ("--clumping-methods", "standard", "--finemap-method", engine),
+            ("--methods", "standard", "--finemap-method", engine),
         )
         for target in ("finemap", "caldera", "flames")
         for engine in ("susie", "finemap")

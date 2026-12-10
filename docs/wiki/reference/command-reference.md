@@ -9,7 +9,7 @@ inventory. The current public commands map to Wiki pages as follows.
 | `harmonisation` | Raw summary statistics to GWAS-VCF | [Run harmonisation](../harmonisation/run-harmonisation.md) |
 | `formatter` | Tool-specific input export | [Formatting](../modules/formatting.md) |
 | `annot_ldblock` (pipeline) | LD-block INFO annotation | [LD Annotation](../modules/ld-annotation.md) |
-| `ld_clump` (pipeline) | Independent signals and loci | [LD Clumping](../modules/ld-clumping.md) |
+| `locus_analysis` (pipeline) | Independent signals and loci | [Locus Analysis](../modules/locus-analysis.md) |
 | `finemap` | SuSiE-RSS or FINEMAP | [Fine Mapping](../modules/fine-mapping.md) |
 | `gene_association` (pipeline) | MAGMA, gene-based fastBAT, and mBAT-combo | [Gene Association](../modules/gene-association.md) |
 | `magma` | MAGMA gene/gene-set analysis | [MAGMA](../modules/magma.md) |
@@ -43,7 +43,7 @@ column identifies the section below `modules` and the value supplied to
 | `sumstat_filter` | `sumstat_filter` | `filtering` |
 | `formatter` | `formatter` | `formatting` |
 | Pipeline only | `annot_ldblock` | `ld_annotation` |
-| Pipeline only | `ld_clump` | `ld_clumping` |
+| Pipeline only | `locus_analysis` | `locus_analysis` |
 | `finemap` | `finemap` | `fine_mapping` |
 | Pipeline only | `imputation` | `imputation` |
 | Pipeline only | `gene_association` | `gene_association` (selection and report), `magma` and `gcta_gene` (method settings) |

@@ -49,7 +49,7 @@ class LDClumpingCojoConfig(StrictModel):
         except (KeyError, ValueError) as exc:
             raise ValueError("contains an unsupported placeholder: %s" % exc) from exc
         validate_filename_component(
-            rendered, "modules.ld_clumping.cojo.subordinate_dataset_id"
+            rendered, "modules.locus_analysis.cojo.subordinate_dataset_id"
         )
         return value
 
@@ -90,7 +90,7 @@ class LDClumpingInputsConfig(StrictModel):
         if value is None:
             return None
         return validate_filename_component(
-            value, "modules.ld_clumping.inputs.dataset_id"
+            value, "modules.locus_analysis.inputs.dataset_id"
         )
 
 
@@ -112,7 +112,7 @@ class LDClumpingReferenceConfig(StrictModel):
     @classmethod
     def safe_manifest_filename(cls, value: str) -> str:
         return validate_filename_component(
-            value, "modules.ld_clumping.reference.manifest_filename"
+            value, "modules.locus_analysis.reference.manifest_filename"
         )
 
     @field_validator(
@@ -245,7 +245,7 @@ class LDClumpingTableConfig(StrictModel):
         if value is None or not str(value).strip():
             return None
         return validate_filename_component(
-            value, "modules.ld_clumping.table.compressor"
+            value, "modules.locus_analysis.table.compressor"
         )
 
     @field_validator("delimiter")
@@ -502,7 +502,7 @@ class LDClumpingConfig(ModuleConfig):
             raise ValueError("must contain at least one named threshold")
         for name, threshold in values.items():
             validate_filename_component(
-                name, "modules.ld_clumping.summary_pvalue_thresholds key"
+                name, "modules.locus_analysis.summary_pvalue_thresholds key"
             )
             if not 0 < threshold <= 1:
                 raise ValueError("all summary P-value thresholds must be in (0, 1]")

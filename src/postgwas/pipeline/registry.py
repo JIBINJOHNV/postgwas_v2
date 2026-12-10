@@ -88,12 +88,24 @@ COMMON = (
 )
 
 PIPELINE_REQUIRED_OPTIONS = _options("vcf", "dataset_id", "output_directory")
+
+
+def locus_reference_options(methods) -> tuple[RequiredOption, ...]:
+    """Return the external reference inputs selected by each locus method."""
+    options = {
+        "standard": RequiredOption(
+            "ld_folder", "--ld-folder", "modules.locus_analysis.reference.directory",
+        ),
+        "cojo-slct": RequiredOption(
+            "cojo_reference_prefix", "--cojo-reference-prefix",
+            "modules.gcta_cojo.reference.prefix",
+        ),
+    }
+    return tuple(options[method] for method in methods if method in options)
+
+
 FINEMAP_REQUIRED_OPTIONS = PIPELINE_REQUIRED_OPTIONS + (
-    RequiredOption(
-        "ld_folder",
-        "--ld-folder",
-        "modules.ld_clumping.reference.directory",
-    ),
+    *locus_reference_options(("standard",)),
     RequiredOption(
         "finemap_ld_reference",
         "--finemap-ld-reference",
@@ -329,30 +341,30 @@ MODULES = (
         runner="postgwas.pipeline.runners:run_imputation_runner",
     ),
     ModuleSpec(
-        "ld_clump",
-        "Identify independent significant variants and genomic loci.",
-        pipeline_example_factory="postgwas.modules.ld_clumping.cli:get_ld_clumping_pipeline_examples",
+        "locus_analysis",
+        "Identify GWAS association signals and genomic loci.",
+        pipeline_example_factory="postgwas.modules.locus_analysis.cli:get_ld_clumping_pipeline_examples",
         dependencies=("annot_ldblock",),
         parser_factories=COMMON + (
             "postgwas.cli.common:get_pipeline_genome_build_parser",
             "postgwas.cli.common:get_tabix_binary_parser",
             "postgwas.cli.common:get_ld_clumping_population_parser",
-            "postgwas.cli.common:get_ld_clump_parser",
+            "postgwas.modules.locus_analysis.arguments:get_locus_analysis_parser",
         ),
-        genome_build_config_path="modules.ld_clumping.genome_build",
+        genome_build_config_path="modules.locus_analysis.genome_build",
         pipeline_dependency_override_factory=(
-            "postgwas.modules.ld_clumping.cli:"
+            "postgwas.modules.locus_analysis.cli:"
             "get_ld_clumping_pipeline_dependency_overrides"
         ),
         required_options=PIPELINE_REQUIRED_OPTIONS,
-        preflight="postgwas.modules.ld_clumping.service:preflight_ld_clumping",
+        preflight="postgwas.modules.locus_analysis.service:preflight_ld_clumping",
         runner="postgwas.pipeline.runners:run_ld_clump_runner",
     ),
     ModuleSpec(
         "finemap",
         "Run SuSiE or FINEMAP fine-mapping.",
         cli_entrypoint="postgwas.modules.fine_mapping.cli:main",
-        dependencies=("ld_clump", "formatter"),
+        dependencies=("locus_analysis", "formatter"),
         parser_factories=COMMON + (
             "postgwas.modules.fine_mapping.arguments:get_finemap_common_parser",
             "postgwas.modules.fine_mapping.arguments:get_common_susie_arguments",

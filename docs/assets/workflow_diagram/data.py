@@ -101,7 +101,7 @@ BOXES = [
          title="Variant and locus\nanalysis",
          href=None, desc=[],
          tools=[("GCTA-COJO", wiki("docs/wiki/modules/gcta-cojo.md#pipeline-mode")),
-                ("LD clumping", wiki("docs/wiki/modules/ld-clumping.md#pipeline-mode"))],
+                ("Locus Analysis", wiki("docs/wiki/modules/locus-analysis.md#pipeline-mode"))],
          tools_label=""),
     dict(id="celltype", x=128.4, y=52, w=29.6, h=17, style=WHITE,
          title="Cell-type analysis",

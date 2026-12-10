@@ -105,9 +105,9 @@ wiki:
       slug: LD-Annotation
       source: docs/wiki/modules/ld-annotation.md
       section: Analysis Modules
-    - title: LD Clumping
-      slug: LD-Clumping
-      source: docs/wiki/modules/ld-clumping.md
+    - title: Locus Analysis
+      slug: Locus-Analysis
+      source: docs/wiki/modules/locus-analysis.md
       section: Analysis Modules
     - title: LDSC Heritability
       slug: LDSC-Heritability

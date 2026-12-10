@@ -137,7 +137,7 @@ consumed by FLAMES. This GRCh37/EUR example explicitly selects standard
 clumping; it does not require LD-block BED files. The `--ld-folder` must use
 the version-2 manifest, dual
 tabix-indexed pair tables, and allele-aware inventory layout documented in the
-[LD-clumping reference guide](ld-clumping.md#preparing-the-standard-ld-reference).
+[LD-clumping reference guide](locus-analysis.md#preparing-the-standard-ld-reference).
 The gene-location file, tissue table, and PoPS feature annotation must use
 compatible Ensembl identifiers. Replace the paths, feature-chunk count, and
 uppercase source-metadata placeholders with the values for your actual reference
@@ -149,7 +149,7 @@ postgwas pipeline \
   --modules flames \
   --vcf study_GRCh37.vcf.gz \
   --genome-build GRCh37 \
-  --clumping-methods standard \
+  --methods standard \
   --ld-folder reference/pairwise_ld \
   --population EUR \
   --magma-ld-reference reference/1000G_EUR \
@@ -204,7 +204,7 @@ postgwas pipeline \
   --modules flames \
   --vcf study_GRCh37.vcf.gz \
   --genome-build GRCh37 \
-  --clumping-methods standard \
+  --methods standard \
   --ld-folder reference/pairwise_ld \
   --population EUR \
   --magma-ld-reference reference/1000G_EUR \

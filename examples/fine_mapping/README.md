@@ -60,7 +60,7 @@ The example expects:
 ```bash
 postgwas pipeline \
   --modules finemap \
-  --clumping-methods standard \
+  --methods standard \
   --run-config examples/fine_mapping/pipeline_susie.yaml \
   --vcf study_GRCh37.vcf.gz \
   --genome-build GRCh37 \

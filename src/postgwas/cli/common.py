@@ -482,160 +482,6 @@ def get_formatter_parser(*, direct_controls=False):
 
 
 
-def get_ld_clump_parser(add_help=False, *, configuration=None, filtering_selected=False):
-    """Return YAML-backed LD-clumping options without argparse defaults."""
-    from typing import get_args
-
-    from postgwas.config import load_configuration
-    from postgwas.config.models.modules.ld_clumping import LDClumpingMethod
-    from postgwas.core.ui import help_with_default
-    from postgwas.modules.gcta_cojo.cli import get_gcta_cojo_selection_parser
-
-    configuration = configuration or load_configuration()
-    defaults = configuration.modules.ld_clumping
-    parser = argparse.ArgumentParser(
-        add_help=add_help,
-        parents=[get_gcta_cojo_selection_parser(
-            include_genome_build=False,
-            include_reference_population=False,
-            reference_requirement="when cojo-slct is selected",
-        )],
-    )
-    general = parser.add_argument_group("LD-clumping analysis")
-    general.add_argument(
-        "--clumping-methods",
-        nargs="+",
-        choices=get_args(LDClumpingMethod),
-        metavar="METHOD",
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Analyses to run: region selects one association per annotated LD "
-            "block; standard performs two-stage r² clumping against the tabix "
-            "LD reference; cojo-slct runs GCTA stepwise selection and groups "
-            "the selected signals into physical loci",
-            " ".join(defaults.methods),
-        ),
-    )
-    general.add_argument(
-        "--lead-p", metavar="P", type=float, default=argparse.SUPPRESS,
-        help=help_with_default(
-            "P-value threshold for lead SNPs", defaults.lead_pvalue,
-        ),
-    )
-    general.add_argument(
-        "--candidate-p", metavar="P", type=float, default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Maximum P-value for GWAS variants included as candidate SNPs",
-            defaults.candidate_pvalue,
-        ),
-    )
-    mhc_description = "Exclude the build-specific MHC interval before each selected analysis"
-    mhc_default = defaults.remove_mhc
-    if filtering_selected:
-        mhc_description = (
-            "Set MHC exclusion for the filtering and downstream QC or clumping steps. "
-            "Filtering coordinate overrides apply to filtering only"
-        )
-        mhc_default = (
-            f"filtering {str(configuration.modules.filtering.remove_mhc).lower()}"
-            f"; LD clumping {str(defaults.remove_mhc).lower()}"
-        )
-    general.add_argument(
-        "--remove-mhc",
-        action=argparse.BooleanOptionalAction,
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            mhc_description, mhc_default,
-        ),
-    )
-
-    standard = parser.add_argument_group("Standard r² clumping")
-    standard.add_argument(
-        "--ld-folder",
-        metavar="PATH",
-        default=argparse.SUPPRESS,
-        # Deliberately unvalidated here. The directory is checked once, against
-        # the resolved configuration, so the same message is reported whether
-        # the value came from the command line or from YAML.
-        help=(
-            "Required when standard clumping is selected: directory containing "
-            "the configured LD manifest, variant inventories, and orientation-"
-            "specific tabix-indexed files."
-        ),
-    )
-    standard.add_argument(
-        "--r2-clump", metavar="R2", type=float, default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Minimum r² for defining independent significant SNPs",
-            defaults.clump_r2,
-        ),
-    )
-    standard.add_argument(
-        "--r2-lead", metavar="R2", type=float, default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Minimum r² for the second clumping step that defines lead SNPs",
-            defaults.lead_r2,
-        ),
-    )
-    standard.add_argument(
-        "--ld-window-kb", dest="ld_window_kb", metavar="KB", type=int,
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Maximum distance from an index SNP for assigning LD partners",
-            defaults.window_kb,
-        ),
-    )
-    standard.add_argument(
-        "--merge-dist", metavar="BP", type=int, default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Maximum distance between independent-significant-SNP LD blocks "
-            "that are merged into one genomic locus",
-            defaults.merge_distance_bp,
-        ),
-    )
-    standard.add_argument(
-        "--missing-index-action",
-        choices=("error", "warning_skip"),
-        metavar="ACTION",
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Action when a significant index SNP is absent from, allele-"
-            "incompatible with, or below the configured MAF threshold of the "
-            "LD-reference inventory. warning_skip excludes and audits the index; "
-            "error stops the analysis. A verified index without LD pairs is "
-            "always retained as self-only",
-            defaults.missing_index_action,
-        ),
-    )
-    standard.add_argument(
-        "--missing-chromosome-action",
-        choices=("error", "warning"),
-        metavar="ACTION",
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Action when a chromosome containing significant variants has no "
-            "required LD, reverse-index, inventory, or tabix resource. warning "
-            "skips that chromosome and records the excluded variant count; "
-            "error stops the analysis",
-            defaults.missing_chromosome_action,
-        ),
-    )
-    cojo = parser.add_argument_group("GCTA-COJO physical locus definition")
-    cojo.add_argument(
-        "--cojo-merge-dist", type=int, metavar="BP",
-        default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Maximum consecutive distance between GCTA-selected signals "
-            "grouped into one physical locus after model fitting",
-            defaults.cojo.merge_distance_bp,
-        ),
-    )
-    return parser
-
-
-
-
-
 def get_inputvcf_parser():
     """
     Common parser for shared input arguments across PostGWAS modules:
@@ -774,7 +620,7 @@ def get_imputation_population_parser(add_help=False):
 
 def get_ld_clumping_population_parser(add_help=False):
     return _get_population_parser(
-        "ld_clumping", add_help=add_help, suppress_default=True,
+        "locus_analysis", add_help=add_help, suppress_default=True,
     )
 
 
@@ -785,7 +631,7 @@ def get_ld_clumping_genome_build_parser(add_help=False):
     configuration = load_configuration()
     return get_genome_build_parser(
         available_builds=list(configuration.resources.genomes),
-        default_build=configuration.modules.ld_clumping.genome_build.value,
+        default_build=configuration.modules.locus_analysis.genome_build.value,
         suppress_default=True,
     )
 

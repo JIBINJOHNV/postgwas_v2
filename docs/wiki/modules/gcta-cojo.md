@@ -423,7 +423,7 @@ unrecognised chromosome label must never be silently omitted.
    variants on chromosomes where no signal was selected.
 
 An internal consumer may request the narrower `selection_only` output
-contract when it uses only the stepwise-selection results. LD clumping does
+contract when it uses only the stepwise-selection results. Locus Analysis does
 this by default, because it reads the normalized `.jma.cojo` for selected
 signals, joint statistics, and physical loci, and never consumes
 `.cma.cojo`. Skipping the separate `--cojo-cond` analysis cannot alter

@@ -54,7 +54,7 @@ postgwas/
     formatting/exporters/
     imputation/engines/
     ld_annotation/
-    ld_clumping/
+    locus_analysis/
     fine_mapping/engines/{finemap,susie}/
     magma/
     magmacovar/

@@ -27,7 +27,7 @@ CONFIG_ACTION_PATTERN = re.compile(r"\{([a-z]+(?:,[a-z]+)+)\}")
 # selections when asking the live CLI which workflow's options are available.
 # GCTA's set source is selected by option presence; help does not read the file.
 PIPELINE_CONTEXT_OPTIONS = (
-    "--modules", "--clumping-methods", "--finemap-method", "--tools",
+    "--modules", "--methods", "--finemap-method", "--tools",
     "--method", "--analysis", "--cojo-mode", "--gmt", "--fastbat-set-list",
 )
 PIPELINE_CONTEXT_FLAGS = (

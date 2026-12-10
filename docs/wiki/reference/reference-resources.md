@@ -32,9 +32,9 @@ and any filters. A directory name such as `EUR` is not sufficient provenance.
 |---|---|---|
 | Harmonisation | Build-check tables, FASTA/index, dbSNP and frequency resources/indexes, annotation, and build-conversion chains | [Run harmonisation](../harmonisation/run-harmonisation.md), [resource tree](../getting-started/resource-setup.md#harmonisation-resource-tree) |
 | LD annotation | Population- and build-specific LD-block BED files | [LD annotation](../modules/ld-annotation.md#input-requirements) |
-| Standard LD clumping | Prepared manifest, forward/reverse indexed pairwise LD, and allele-aware variant inventories; not just a PLINK prefix | [LD clumping](../modules/ld-clumping.md#input-requirements) |
-| Region pruning | LD-block annotations already present in the direct input VCF, or BED files for the pipeline annotation step | [LD clumping](../modules/ld-clumping.md#input-requirements) |
-| COJO clumping / GCTA-COJO | Build- and ancestry-matched PLINK reference; method-specific conditioning inputs when requested | [LD clumping](../modules/ld-clumping.md), [GCTA-COJO](../modules/gcta-cojo.md) |
+| Standard LD clumping | Prepared manifest, forward/reverse indexed pairwise LD, and allele-aware variant inventories; not just a PLINK prefix | [Locus Analysis](../modules/locus-analysis.md#input-requirements) |
+| Region pruning | LD-block annotations already present in the direct input VCF, or BED files for the pipeline annotation step | [Locus Analysis](../modules/locus-analysis.md#input-requirements) |
+| COJO clumping / GCTA-COJO | Build- and ancestry-matched PLINK reference; method-specific conditioning inputs when requested | [Locus Analysis](../modules/locus-analysis.md), [GCTA-COJO](../modules/gcta-cojo.md) |
 | Fine-mapping | Matching PLINK genotypes; pipeline mode also needs the standard-clumping pairwise-LD bundle, while direct mode takes a locus file and engine-specific summary-statistic table | [Fine-mapping](../modules/fine-mapping.md#input-requirements) |
 | Imputation | Prepared PRED-LD LD/variant resources plus the full harmonisation reference tree for re-harmonising imputed output | [Imputation](../modules/imputation.md#input-requirements) |
 | Trait Architecture, LDSC | Reference LD scores, regression-weight LD scores, and a HapMap3 SNP/allele merge list | [LDSC inputs](../modules/ldsc.md#input-requirements) |

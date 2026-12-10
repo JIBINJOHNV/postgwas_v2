@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 import re
 from typing import Any, Mapping
 
 import polars as pl
 
+from postgwas.core.contracts import RunContext
 from postgwas.core.io.reports import (
     write_delimited_report,
     write_text_lines_report,
 )
-from postgwas.modules.ld_clumping.common import (
+from postgwas.core.paths import configured_output_path
+from postgwas.modules.gcta_cojo.parallel import chromosome_parallel_slct_requested
+from postgwas.modules.locus_analysis.common import (
     LDClumpingError,
     chromosome_sort_key,
     normalise_chromosome,
@@ -393,9 +397,238 @@ def group_cojo_selected_signals(
     }
 
 
+def run_cojo_loci(args, preflight, *, ctx, step) -> dict[str, Any]:
+    """Reuse the canonical GCTA input, run selection, and group the resulting signals."""
+    configuration = preflight.configuration
+    module = configuration.modules.locus_analysis
+    cojo_module = configuration.modules.gcta_cojo
+    chromosome_parallel_requested = (
+        chromosome_parallel_slct_requested(cojo_module)
+    )
+    step.observed(
+        "cojo_execution_setup",
+        strategy=(
+            "chromosome_parallel_after_memory_pilot"
+            if chromosome_parallel_requested
+            else "single_gcta_process"
+        ),
+        total_thread_budget=configuration.execution.threads,
+        threads_per_gcta_process=(
+            cojo_module.chromosome_execution.threads_per_worker
+            if chromosome_parallel_requested
+            else configuration.execution.threads
+        ),
+        simultaneous_gcta_processes=(
+            "resolve_after_memory_pilot"
+            if chromosome_parallel_requested
+            else 1
+        ),
+    )
+    from postgwas.modules.formatting.contracts import required_formats
+    from postgwas.modules.formatting.service import run_formatter_direct
+    from postgwas.modules.gcta_cojo.service import run_gcta_cojo_direct
+
+    values = {
+        "dataset_id": preflight.dataset_id,
+        "population": module.population.value,
+    }
+    subordinate_dataset_id = module.cojo.subordinate_dataset_id.format(
+        **values,
+    )
+    formatter_directory = configured_output_path(
+        preflight.output_directory,
+        module.output_layout.cojo_formatter_directory,
+        error_type=LDClumpingError,
+        **values,
+    )
+    cojo_directory = configured_output_path(
+        preflight.output_directory,
+        module.output_layout.cojo_root_directory,
+        error_type=LDClumpingError,
+        **values,
+    )
+    selected_signals_path = configured_output_path(
+        preflight.output_directory,
+        module.output_layout.cojo_selected_signals,
+        error_type=LDClumpingError,
+        **values,
+    )
+    loci_path = configured_output_path(
+        preflight.output_directory,
+        module.output_layout.cojo_loci,
+        error_type=LDClumpingError,
+        **values,
+    )
+    exclusion_path = configured_output_path(
+        preflight.output_directory,
+        module.output_layout.cojo_excluded_variants,
+        error_type=LDClumpingError,
+        **values,
+    )
+
+    formatter_result = None
+    if ctx is not None:
+        formatter_result = (
+            (ctx.get("formatter") or {}).get("gcta_gene")
+        )
+    formatter_configuration = configuration.model_copy(deep=True)
+    formatter_configuration.run.output_directory = formatter_directory
+    formatter_configuration.run.dataset_id = subordinate_dataset_id
+    formatter_module = formatter_configuration.modules.formatting
+    formatter_module.runtime = formatter_module.runtime.model_copy(update={
+        "resolved_config_file": (
+            module.cojo.formatter_resolved_config_file
+        ),
+        "completion_manifest_file": (
+            module.cojo.formatter_completion_manifest_file
+        ),
+    })
+    formatter_module.formats = required_formats(
+        formatter_module, modules=("gcta_cojo",),
+    )
+    target_types = dict(
+        getattr(args, "variant_id_types", None)
+        or formatter_module.variant_identifiers.target_types
+    )
+    formatter_module.variant_identifiers = (
+        formatter_module.variant_identifiers.model_copy(update={
+            "target_types": target_types,
+        })
+    )
+    if formatter_result is None:
+        formatter_args = argparse.Namespace(**vars(args))
+        formatter_args.vcf = str(preflight.vcf)
+        formatter_result = run_formatter_direct(
+            formatter_args,
+            configuration=formatter_configuration,
+            emit_terminal_summary=False,
+        )["gcta_gene"]
+    summary_file = formatter_result.get(
+        "summary_statistics_input_file"
+    )
+    if not summary_file:
+        raise LDClumpingError(
+            "The canonical formatter did not return the GCTA .ma "
+            "artifact required by cojo-slct."
+        )
+
+    cojo_configuration = formatter_configuration.model_copy(deep=True)
+    cojo_configuration.run.output_directory = cojo_directory
+    cojo_module = cojo_configuration.modules.gcta_cojo
+    cojo_module.output_layout = cojo_module.output_layout.model_copy(
+        update={
+            "resolved_config_file": module.cojo.gcta_resolved_config_file,
+        }
+    )
+    exclusion = prepare_cojo_exclusion_list(
+        reference_prefix=preflight.cojo_reference_prefix,
+        destination=exclusion_path,
+        ld_module=module,
+        cojo_module=cojo_module,
+    )
+    if exclusion["path"] is not None:
+        cojo_module.inputs = cojo_module.inputs.model_copy(update={
+            "exclude_snps": exclusion["path"],
+        })
+    cojo_args = argparse.Namespace(**vars(args))
+    cojo_args.gcta_cojo_input_file = str(summary_file)
+    cojo_args.variant_id_observations = getattr(
+        args, "variant_id_observations", {},
+    )
+    cojo_context = RunContext({
+        "formatter": {"gcta_gene": formatter_result},
+    })
+    gcta_result = run_gcta_cojo_direct(
+        cojo_args,
+        cojo_context,
+        configuration=cojo_configuration,
+        emit_terminal_summary=False,
+        reference_validation=preflight.cojo_reference_validation,
+        parallel_slct_output_contract=(
+            module.cojo.parallel_output_contract
+        ),
+    )
+    normalized = gcta_result.artifacts["normalized_results"].path
+    cojo_result = group_cojo_selected_signals(
+        normalized_result=normalized,
+        selected_signals_path=selected_signals_path,
+        loci_path=loci_path,
+        ld_module=module,
+        cojo_module=cojo_module,
+    )
+    cojo_result.update({
+        "summary_variants": gcta_result.metrics.get(
+            "summary_variants"
+        ),
+        "reference_overlap_variants": gcta_result.metrics.get(
+            "reference_overlap_variants"
+        ),
+        "reference_overlap_fraction": gcta_result.metrics.get(
+            "reference_overlap_fraction"
+        ),
+        "reference_missing_variants": gcta_result.metrics.get(
+            "reference_missing_variants"
+        ),
+        "reference_allele_mismatch_variants": (
+            gcta_result.metrics.get(
+                "reference_allele_mismatch_variants"
+            )
+        ),
+        "reference_samples": gcta_result.metrics.get(
+            "reference_samples"
+        ),
+        "gcta_version": gcta_result.metrics.get("gcta_version"),
+        "execution_strategy": gcta_result.metrics.get(
+            "execution_strategy"
+        ),
+        "parallel_output_contract": gcta_result.metrics.get(
+            "parallel_output_contract"
+        ),
+        "conditional_reconstruction_status": (
+            gcta_result.metrics.get(
+                "conditional_reconstruction_status"
+            )
+        ),
+        "gcta_model_window_kb": cojo_module.analysis.window_kb,
+        "gcta_significance_threshold": (
+            cojo_module.analysis.significance_threshold
+        ),
+        "gcta_collinearity_cutoff": (
+            cojo_module.analysis.collinearity_cutoff
+        ),
+        "gcta_frequency_difference_max": (
+            cojo_module.analysis.frequency_difference_max
+        ),
+        "gcta_reference_maf_min": (
+            cojo_module.analysis.reference_maf_min
+        ),
+        "gcta_chromosome": cojo_module.analysis.chromosome,
+        "gcta_command": gcta_result.metrics.get("command"),
+        "warnings": list(gcta_result.warnings),
+        "exclusions": exclusion,
+        "formatter_output": str(summary_file),
+        "cojo_output_directory": str(cojo_directory),
+        "reference_prefix": str(preflight.cojo_reference_prefix),
+    })
+    cojo_result["output_files"].update({
+        "formatter_ma": str(summary_file),
+    })
+    if exclusion["path"] is not None:
+        cojo_result["output_files"]["excluded_variants"] = (
+            exclusion["path"]
+        )
+    for name, artifact in gcta_result.artifacts.items():
+        output_name = (
+            name if name.startswith("gcta_") else "gcta_%s" % name
+        )
+        cojo_result["output_files"][output_name] = str(artifact.path)
+    return cojo_result
+
+
 __all__ = [
     "COJO_LOCUS_BASE_COLUMNS",
     "COJO_SIGNAL_GROUPING_COLUMNS",
     "group_cojo_selected_signals",
     "prepare_cojo_exclusion_list",
+    "run_cojo_loci",
 ]

@@ -38,7 +38,7 @@ to see the target catalog before selecting a workflow. For example:
 ```console
 postgwas pipeline \
   --modules finemap \
-  --clumping-methods standard \
+  --methods standard \
   --finemap-method susie \
   --help
 ```
@@ -69,7 +69,7 @@ Arrows give the scheduled order, not an exclusive input/output relationship
 between adjacent stages.
 
 For `finemap`, `caldera` and `flames`, the table explicitly selects
-`--clumping-methods standard` and either `--finemap-method susie` or
+`--methods standard` and either `--finemap-method susie` or
 `--finemap-method finemap`. The stage names are shared across these engines;
 the formatter contracts, executables and reference requirements are not.
 
@@ -80,10 +80,10 @@ the formatter contracts, executables and reference requirements are not.
 | `formatter` | `formatter` |
 | `imputation` | `formatter → imputation` |
 | `annot_ldblock` | `annot_ldblock` |
-| `ld_clump`, `standard` only | `ld_clump` |
-| `ld_clump`, `region` | `annot_ldblock → ld_clump` |
-| `ld_clump`, `cojo-slct` | `formatter → ld_clump` |
-| `finemap`, standard clumping | `ld_clump → formatter → finemap` |
+| `locus_analysis`, `standard` only | `locus_analysis` |
+| `locus_analysis`, `region` | `annot_ldblock → locus_analysis` |
+| `locus_analysis`, `cojo-slct` | `formatter → locus_analysis` |
+| `finemap`, standard clumping | `locus_analysis → formatter → finemap` |
 | `magma` | `formatter → magma` |
 | `gcta_gene` | `formatter → gcta_gene` |
 | `gcta_cojo` | `formatter → gcta_cojo` |
@@ -92,8 +92,8 @@ the formatter contracts, executables and reference requirements are not.
 | `single_cell`, `ldsc_celltype` only | `formatter → single_cell` |
 | `pops` | `formatter → magma → pops` |
 | `kpops` | `formatter → magma → kpops` |
-| `caldera`, standard clumping | `formatter → ld_clump → magma → pops → finemap → caldera` |
-| `flames`, standard clumping | `ld_clump → formatter → magma → magmacovar → pops → finemap → flames` |
+| `caldera`, standard clumping | `formatter → locus_analysis → magma → pops → finemap → caldera` |
+| `flames`, standard clumping | `locus_analysis → formatter → magma → magmacovar → pops → finemap → flames` |
 | `gene_association` | Shared input preparation, the selected MAGMA and GCTA gene tests, and one HTML report. |
 | `trait_architecture` | One formatter stage, the selected trait methods, and one HTML report. |
 | `heritability` | Legacy LDSC-only target. |
@@ -151,12 +151,12 @@ before imputation and a distinct post-imputation filtering stage. Always inspect
 the displayed plan rather than assuming that a command-line option maps to only
 one physical step.
 
-When filtering and LD clumping share a plan, the explicit `--remove-mhc`
+When filtering and Locus Analysis share a plan, the explicit `--remove-mhc`
 or `--no-remove-mhc` switch applies to both steps. To configure them
 independently, set `modules.filtering.remove_mhc` and
-`modules.ld_clumping.remove_mhc` separately in YAML and omit the shared switch.
+`modules.locus_analysis.remove_mhc` separately in YAML and omit the shared switch.
 The filtering coordinate overrides apply to filtering. Clumping has its own
-build-specific intervals in `modules.ld_clumping.mhc_regions`.
+build-specific intervals in `modules.locus_analysis.mhc_regions`.
 
 ## Export the matching configuration
 
@@ -211,7 +211,7 @@ SuSiE, together with the compatible build/population settings:
 ```console
 postgwas pipeline \
   --modules finemap \
-  --clumping-methods standard \
+  --methods standard \
   --finemap-method susie \
   --vcf study.vcf.gz \
   --dataset-id STUDY \
