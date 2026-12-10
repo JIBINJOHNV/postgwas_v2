@@ -762,3 +762,27 @@ def test_visualization_rejects_removed_options(validator, option):
     result = subprocess.run([*command, option, "unused"], capture_output=True, text=True)
     assert result.returncode == 2
     assert option in result.stdout + result.stderr
+
+
+def test_harmonisation_help_has_two_copy_ready_examples(validator):
+    import re
+    import sys
+
+    from postgwas.modules.harmonisation.cli import get_harmonisation_parser
+
+    help_text = validator["_run_help"](
+        sys.executable, ["-m", "postgwas", "harmonisation", "--help"],
+    )
+    options, examples = help_text.split("\nExamples\n", 1)
+    assert "--exclude-chr-x" in options
+    assert "--output-builds BUILD" in options
+
+    commands = re.findall(r"(?m)^  postgwas [^\n]+", examples.replace("\\\n", " "))
+    assert len(commands) == 2
+    run, export = map(shlex.split, commands)
+    assert run[:2] == ["postgwas", "harmonisation"]
+    parsed = get_harmonisation_parser().parse_args(run[2:])
+    assert parsed.sample_sheet and parsed.resource_directory and parsed.output_directory
+    assert export[:3] == ["postgwas", "config", "export"]
+    assert "--module" in export and "harmonisation" in export
+    assert "docs/wiki/harmonisation/run-harmonisation.md#command-examples" in examples

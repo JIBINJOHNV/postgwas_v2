@@ -2863,106 +2863,6 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                 ),
             ),
             (
-                "Exclude chromosome X before quality checks:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--exclude-chr-x",
-                ),
-            ),
-            (
-                "Exclude indels before chromosome processing:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--remove-indels",
-                ),
-            ),
-            (
-                "Exclude palindromic SNPs with MAF of at least 0.42:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--remove-palindromic",
-                    "--palindromic-maf-min 0.42",
-                ),
-            ),
-            (
-                "Exclude a custom interval before chromosome processing:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--remove-mhc",
-                    "--mhc-chrom 8",
-                    "--mhc-start 7000000",
-                    "--mhc-end 12000000",
-                ),
-            ),
-            (
-                "Publish only GRCh38 without consequence annotation:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--output-builds GRCh38",
-                    "--no-consequence-annotation",
-                ),
-            ),
-            (
-                "Write only the input-build VCF:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--no-liftover",
-                ),
-            ),
-            (
-                "Harmonise one selected dataset and validate its merged VCF:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--dataset-id STUDY",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--validate",
-                ),
-            ),
-            (
-                "Select orientation and comparison frequency references independently:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--orientation-af-source ALFA",
-                    "--orientation-af-column EUR",
-                    "--comparison-af-source ALFA",
-                    "--comparison-af-column EUR",
-                ),
-            ),
-            (
-                "Supply a replacement ALT-frequency table for an input that may be MAF:",
-                "postgwas harmonisation",
-                (
-                    "--sample-sheet studies.csv",
-                    "--resource-directory resources",
-                    "--output-directory results",
-                    "--eaf-replacement-file 'panel_{build}_{chromosome}.tsv.gz'",
-                    "--eaf-replacement-column EUR",
-                ),
-            ),
-            (
                 "Export a reusable harmonisation configuration:",
                 "postgwas config export",
                 (
@@ -2974,6 +2874,7 @@ def main(*, configuration=None, resolved_executables=None) -> int:
             ),
             notes=(
                 "Sample-sheet templates are available in examples/configs/harmonisation/.",
+                "More recipes are in docs/wiki/harmonisation/run-harmonisation.md#command-examples.",
             ),
         ),
         parents=[get_harmonisation_parser()],

@@ -1,9 +1,8 @@
 """Explicit chromosome-X scope uses canonical configuration and checkpoints."""
 
 import argparse
-import re
+from pathlib import Path
 import shlex
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -100,16 +99,11 @@ def test_exclude_x_help_uses_shared_default_and_alignment(monkeypatch, width):
     assert action.default == argparse.SUPPRESS
 
 
-def test_exclude_x_public_help_has_complete_parseable_example(monkeypatch, capsys):
-    monkeypatch.setenv("NO_COLOR", "1")
-    monkeypatch.setattr(sys, "argv", ["postgwas harmonisation", "--help"])
-    with pytest.raises(SystemExit) as error:
-        cli.main()
-    assert error.value.code == 0
-    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", capsys.readouterr().out)
-    match = re.search(r"Exclude chromosome X[^\n]*:\s*(postgwas harmonisation(?:[^\n]*\\\n)*[^\n]*)", text)
-    assert match is not None
-    arguments = shlex.split(match.group(1).replace("\\\n", " "))[2:]
+def test_exclude_x_guide_has_complete_parseable_example():
+    guide = Path(__file__).parents[1] / "docs/wiki/harmonisation/run-harmonisation.md"
+    section = guide.read_text().split("### Exclude chromosome X from a run", 1)[1]
+    command = section.split("```console", 1)[1].split("```", 1)[0]
+    arguments = shlex.split(command.replace("\\\n", " "))[2:]
     args = cli.get_harmonisation_parser().parse_args(arguments)
     assert args.exclude_chr_x is True
     assert args.sample_sheet and args.resource_directory and args.output_directory
