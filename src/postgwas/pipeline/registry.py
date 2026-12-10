@@ -592,6 +592,19 @@ MODULES = (
         direct_checkpoint="native",
     ),
     ModuleSpec(
+        "gene_scoring",
+        "Compare gene prioritisation scores from PoPS and K-POPS.",
+        dependencies=("pops",),
+        parser_factories=("postgwas.modules.gene_scoring.cli:get_parser",),
+        pipeline_dependency_override_factory=(
+            "postgwas.modules.gene_scoring.cli:method_dependencies"
+        ),
+        pipeline_example_factory="postgwas.modules.gene_scoring.cli:get_pipeline_examples",
+        pipeline_supplied_options=("target_score_file", "target_covariates_file", "target_error_covariance_file"),
+        runner="postgwas.pipeline.runners:run_gene_scoring_report",
+        pipeline_group=True,
+    ),
+    ModuleSpec(
         "gene_set_association",
         "Run positional MAGMA and fastBAT pathway association.",
         dependencies=("magma",),

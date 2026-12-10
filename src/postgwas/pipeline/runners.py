@@ -1601,6 +1601,25 @@ def run_gene_association_report(args, ctx):
         args.output_directory = root
 
 
+def run_gene_scoring_report(args, ctx):
+    from postgwas.modules.gene_scoring.reporting import write_gene_scoring_report
+    from postgwas.pipeline.validation_reporting import validation_report_path
+
+    configuration = args._gene_scoring_configuration
+    audit = validation_report_path(args, configuration)
+    root = setup_subdir(args, "gene_scoring")
+    try:
+        report = write_gene_scoring_report(
+            args.output_directory, args.dataset_id, configuration.modules, ctx,
+            analysis_vcf=args.vcf, validation_audit=audit,
+        )
+        print(screen_field("success", "Gene scoring HTML report", str(report), indent=6))
+        ctx["gene_scoring"] = {"html_report": str(report)}
+        return ctx["gene_scoring"]
+    finally:
+        args.output_directory = root
+
+
 def run_gcta_gene_runner(args, ctx):
     from postgwas.modules.gcta_gene.service import (
         GctaGenePipelineResources,

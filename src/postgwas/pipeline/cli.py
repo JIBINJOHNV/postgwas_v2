@@ -608,6 +608,7 @@ def main():
         from postgwas.modules.gene_set_association import cli as pathway_cli
 
         pathway_methods = pathway_cli.resolve_methods(tuple(sys.argv[1:]), configuration)
+    scoring_methods = dependency_overrides.get("gene_scoring", ())
     association_methods = ()
     if "gene_association" in plan.requested_modules:
         from postgwas.modules.gene_association.cli import resolve_methods
@@ -673,7 +674,7 @@ def main():
                         factory(method_option=None) if m == "gcta_gene" else factory(),
                         pathway_methods,
                     )
-                elif m in {"trait_architecture", "gene_association"}:
+                elif m in {"trait_architecture", "gene_association", "gene_scoring"}:
                     parent = factory(configuration=configuration)
                 elif association_gcta and m == "gcta_gene" and reference.endswith(
                     ":get_gcta_gene_parser"
@@ -689,10 +690,12 @@ def main():
                     ":get_gcta_gene_parser"
                 ):
                     parent = factory(method_option="--gcta-gene-method")
-                elif (trait_architecture_selected or association_methods) and reference.endswith(
+                elif scoring_methods and reference.endswith(":get_pops_pipeline_parser"):
+                    parent = factory(scoring_group=True)
+                elif (trait_architecture_selected or association_methods or scoring_methods) and reference.endswith(
                     ":get_common_pops_parser"
                 ):
-                    parent = factory(method_option="--pops-method")
+                    parent = factory(method_option="--pops-regression-model" if scoring_methods else "--pops-method")
                 elif architecture_mixer and m == "mixer" and reference.endswith(
                     ":get_mixer_parser"
                 ):
@@ -983,6 +986,10 @@ def main():
                 "Set modules.mixer.reporting.enabled: true to include MiXeR "
                 "in the Trait Architecture HTML report."
             )
+        if scoring_methods:
+            from postgwas.modules.gene_scoring.cli import configure
+
+            resolved_configuration = configure(args, scoring_methods, resolved_configuration)
         _resolve_pipeline_genome_build(
             args, parser_modules, resolved_configuration,
         )

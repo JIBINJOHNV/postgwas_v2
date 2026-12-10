@@ -137,6 +137,10 @@ wiki:
       slug: Single-Cell-Integration
       source: docs/wiki/modules/single-cell.md
       section: Analysis Modules
+    - title: Gene Scoring
+      slug: Gene-Scoring
+      source: docs/wiki/modules/gene-scoring.md
+      section: Analysis Modules
     - title: PoPS
       slug: PoPS
       source: docs/wiki/modules/pops.md

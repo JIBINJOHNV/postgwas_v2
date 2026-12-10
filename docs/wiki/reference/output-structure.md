@@ -70,6 +70,7 @@ The module guide names the required outputs for the selected analysis:
 | GCTA-COJO | Selected/model/conditioned SNPs and their conditional or joint statistics, labelled by mode | [COJO outputs](../modules/gcta-cojo.md#outputs) |
 | Gene Property Analysis | Property coefficients/tests, model conditions, tested family and gene overlap | [Gene-property outputs](../modules/gene-property.md#outputs) |
 | Single-cell | Tool-labelled cell-type/cell-level results, gene matching and model-specific QC | [Single-cell outputs](../modules/single-cell.md#outputs) |
+| Gene Scoring | One HTML report with method results, score and rank comparison, reference inventory, and QC links | [Gene Scoring outputs](../modules/gene-scoring.md#outputs) |
 | PoPS | Gene scores, model and gene-universe diagnostics; scores rank genes, not calibrated association p-values | [PoPS outputs](../modules/pops.md#outputs) |
 | K-POPS | Gene scores, kernel/training design and gene-universe compatibility | [K-POPS outputs](../modules/kpops.md#outputs) |
 | CALDERA | Locus-relative probabilities and component evidence; inspect candidate genes and missing evidence | [CALDERA outputs](../modules/caldera.md#outputs) |

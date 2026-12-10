@@ -79,6 +79,7 @@ def _resolved_configuration(args: argparse.Namespace, *, pipeline: bool = False)
         option_prefix + "use_magma_covariates": "use_magma_covariates",
         "save_attribution_files": "save_attribution_files",
         "kpops_verbose": "verbose",
+        "kpops_remove_hla_during_training": "remove_hla_during_training",
     })
     global_overrides = explicit_overrides(args, {
         "dataset_id": "run.dataset_id",

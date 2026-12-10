@@ -1,0 +1,7 @@
+enabled: false
+methods: [pops]
+genome_build: null
+use_magma_covariates: null
+remove_hla_during_training: null
+verbose: null
+html_report: 'reports/{dataset_id}_gene_scoring.html'

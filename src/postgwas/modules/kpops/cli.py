@@ -366,6 +366,15 @@ def get_kpops_parser(add_help=False, *, direct_controls=False, pipeline=False):
             module.verbose,
         ),
     )
+    if pipeline:
+        settings.add_argument(
+            "--kpops-remove-hla-during-training", action=argparse.BooleanOptionalAction,
+            default=argparse.SUPPRESS,
+            help=help_with_default(
+                "Exclude HLA-region genes from K-POPS model fitting",
+                module.remove_hla_during_training,
+            ),
+        )
     if direct_controls:
         controls = parser.add_argument_group("Configuration")
         controls.add_argument(

@@ -17,6 +17,7 @@ inventory. The current public commands map to Wiki pages as follows.
 | `gcta_cojo` | GCTA-COJO conditional and joint analysis | [GCTA-COJO](../modules/gcta-cojo.md) |
 | `gene_property` (pipeline) | MAGMA gene-property analysis | [Gene Property Analysis](../modules/gene-property.md) |
 | `single_cell` | MAGMA cell typing, scDRS, LDSC cell-type analysis | [Single-Cell Integration](../modules/single-cell.md) |
+| `gene_scoring` (pipeline) | PoPS, K-POPS, or both with a combined report | [Gene Scoring](../modules/gene-scoring.md) |
 | `pops` | PoPS gene scoring | [PoPS](../modules/pops.md) |
 | `kpops` | Kernel-based K-PoPS gene scoring | [K-POPS](../modules/kpops.md) |
 | `caldera` | Effector gene prioritisation with CALDERA | [CALDERA](../modules/caldera.md) |

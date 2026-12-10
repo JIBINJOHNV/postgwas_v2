@@ -233,7 +233,7 @@ def get_pops_direct_parser(add_help=False):
     return parser
 
 
-def get_pops_pipeline_parser(add_help=False):
+def get_pops_pipeline_parser(add_help=False, *, scoring_group=False):
     """Return the conflict-free PoPS genome-build override for pipeline mode."""
     defaults = load_configuration()
     module = defaults.modules.pops
@@ -250,6 +250,12 @@ def get_pops_pipeline_parser(add_help=False):
             module.genome_build,
         ),
     )
+    if scoring_group:
+        parser.add_argument_group("PoPS model settings").add_argument(
+            "--pops-verbose", dest="verbose", action=argparse.BooleanOptionalAction,
+            default=argparse.SUPPRESS,
+            help=help_with_default("Capture verbose PoPS output", module.verbose),
+        )
     return parser
 
 
