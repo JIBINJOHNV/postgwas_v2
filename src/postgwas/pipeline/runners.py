@@ -1601,6 +1601,25 @@ def run_gene_association_report(args, ctx):
         args.output_directory = root
 
 
+def run_effector_genes_report(args, ctx):
+    from postgwas.modules.effector_genes.reporting import write_effector_genes_report
+    from postgwas.pipeline.validation_reporting import validation_report_path
+
+    configuration = args._effector_genes_configuration
+    audit = validation_report_path(args, configuration)
+    root = setup_subdir(args, "effector_genes")
+    try:
+        result = write_effector_genes_report(
+            args.output_directory, args.dataset_id, configuration.modules, ctx,
+            validation_audit=audit,
+        )
+        ctx["effector_genes"] = result
+        print(screen_field("success", "Effector Genes HTML report", result["html_report"], indent=6))
+        return result
+    finally:
+        args.output_directory = root
+
+
 def run_gene_scoring_report(args, ctx):
     from postgwas.modules.gene_scoring.reporting import write_gene_scoring_report
     from postgwas.pipeline.validation_reporting import validation_report_path

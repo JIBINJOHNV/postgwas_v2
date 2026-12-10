@@ -10,7 +10,7 @@ from postgwas.core.io.reports import write_text_lines_report
 from postgwas.core.paths import configured_output_path, require_nonempty_file
 from postgwas.core.required_arguments import RequiredArgument
 
-TARGETS = {"gene_association", "gene_set_association", "gene_scoring"}
+TARGETS = {"gene_association", "gene_set_association", "gene_scoring", "effector_genes"}
 # Column names and native field order are file-format contracts.
 COLUMNS = ("ENSGID", "CHR", "START", "END", "STRAND", "NAME", "TSS")
 FLAG = "--gene-annotation"

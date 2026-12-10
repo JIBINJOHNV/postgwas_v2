@@ -20,6 +20,7 @@ inventory. The current public commands map to Wiki pages as follows.
 | `gene_scoring` (pipeline) | PoPS, K-POPS, or both with a combined report | [Gene Scoring](../modules/gene-scoring.md) |
 | `pops` | PoPS gene scoring | [PoPS](../modules/pops.md) |
 | `kpops` | Kernel-based K-PoPS gene scoring | [K-POPS](../modules/kpops.md) |
+| `effector_genes` (pipeline) | CALDERA, FLAMES, or both with a combined report | [Effector Genes](../modules/effector-genes.md) |
 | `caldera` | Effector gene prioritisation with CALDERA | [CALDERA](../modules/caldera.md) |
 | `flames` | Effector gene prioritisation with FLAMES | [FLAMES](../modules/flames.md) |
 | `trait_architecture` (pipeline) | LDSC, univariate MiXeR, HDL, SumHer, and SBayesS | [Trait Architecture](../modules/trait-architecture.md) |

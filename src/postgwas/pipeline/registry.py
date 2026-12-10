@@ -592,6 +592,21 @@ MODULES = (
         direct_checkpoint="native",
     ),
     ModuleSpec(
+        "effector_genes",
+        "Prioritise effector genes with CALDERA, FLAMES, or both.",
+        dependencies=("caldera",),
+        parser_factories=("postgwas.modules.effector_genes.cli:get_parser",),
+        pipeline_dependency_override_factory=(
+            "postgwas.modules.effector_genes.cli:method_dependencies"
+        ),
+        pipeline_example_factory="postgwas.modules.effector_genes.cli:get_pipeline_examples",
+        pipeline_supplied_options=(
+            "target_score_file", "target_covariates_file", "target_error_covariance_file",
+        ),
+        runner="postgwas.pipeline.runners:run_effector_genes_report",
+        pipeline_group=True,
+    ),
+    ModuleSpec(
         "gene_scoring",
         "Compare gene prioritisation scores from PoPS and K-POPS.",
         dependencies=("pops",),

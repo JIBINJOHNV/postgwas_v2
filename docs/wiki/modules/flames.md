@@ -25,6 +25,9 @@ manifest. Missing, malformed or duplicate annotation gene identifiers still
 fail validation against the configured gene-ID contract; they are not treated
 as absent evidence.
 
+Use the [Effector Genes pipeline](effector-genes.md) to run FLAMES
+with shared upstream inputs or compare it with the other method.
+
 ## On this page
 
 - [Input requirements](#input-requirements)

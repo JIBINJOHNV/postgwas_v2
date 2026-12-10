@@ -149,6 +149,10 @@ wiki:
       slug: K-POPS
       source: docs/wiki/modules/kpops.md
       section: Analysis Modules
+    - title: Effector Genes
+      slug: Effector-Genes
+      source: docs/wiki/modules/effector-genes.md
+      section: Analysis Modules
     - title: CALDERA
       slug: CALDERA
       source: docs/wiki/modules/caldera.md

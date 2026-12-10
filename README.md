@@ -168,12 +168,12 @@ Select an analysis to open its PostGWAS guide. Tool names link to their original
 | [Gene Property Analysis](docs/wiki/modules/gene-property.md) | Select `postgwas pipeline --modules gene_property --method magma`. Uses [MAGMA](https://ctg.cncr.nl/software/magma) to test whether properties such as tissue expression are related to the strength of gene-level GWAS associations. Produces gene-property association tables. |
 | [Cell-type and single-cell analysis](docs/wiki/modules/single-cell.md) | Evaluates trait relevance across cell types or individual cells using [MAGMA gene-property analysis](https://ctg.cncr.nl/software/magma), [scDRS](https://martinjzhang.github.io/scDRS/), or [LDSC-SEG](https://github.com/bulik/ldsc/wiki/Cell-type-specific-analyses). Produces cell-type association estimates or single-cell trait-relevance scores, depending on the method. |
 | **[Gene scoring](docs/wiki/modules/gene-scoring.md)** | Uses [PoPS](https://github.com/FinucaneLab/pops) or [K-PoPS](https://github.com/JasonTan-code/k-pops) to combine genome-wide GWAS evidence with gene features. Produces trait-specific gene scores. |
-| **Effector gene prioritisation** · [CALDERA guide](docs/wiki/modules/caldera.md) · [FLAMES guide](docs/wiki/modules/flames.md) | Uses [CALDERA](https://github.com/kheilbron/caldera) or [FLAMES](https://github.com/Marijn-Schipper/FLAMES) to combine fine-mapping with gene-level evidence. Produces probabilities or scores for candidate effector genes within each locus. |
+| **[Effector Genes](docs/wiki/modules/effector-genes.md)** | Uses [CALDERA](https://github.com/kheilbron/caldera) or [FLAMES](https://github.com/Marijn-Schipper/FLAMES) to combine fine-mapping with gene-level evidence. Produces method-specific results and a combined report when both methods run. |
 | [Pathway enrichment from a gene list](docs/wiki/modules/pathway-enrichment.md) | Tests a supplied list of human genes for enrichment using [Enrichr](https://maayanlab.cloud/Enrichr/), [g:Profiler](https://biit.cs.ut.ee/gprofiler/), [DAVID](https://davidbioinformatics.fredhutch.org/), and [ToppGene](https://toppgene.cchmc.org/). Uses [WebGestalt](https://www.webgestalt.org/) for drug-signature enrichment when a [DSigDB](https://dsigdb.tanlab.org/DSigDBv1.0/) GMT is supplied. Retrieves interaction evidence from [OmniPath](https://omnipathdb.org/), [BioGRID](https://thebiogrid.org/), [DGIdb](https://www.dgidb.org/), and [STRING](https://string-db.org/), which also reports enrichment. Produces provider-specific enrichment and interaction tables, plus network outputs where available. |
 
 ### Shared gene annotation
 
-The Gene Association, Gene-set Association, and Gene Scoring pipelines require
+The Gene Association, Gene-set Association, Gene Scoring, and Effector Genes pipelines require
 a shared gene annotation. Pass it with `--gene-annotation genes.tsv` or set
 `pipeline.gene_annotation.file` in the run YAML.
 
@@ -187,7 +187,8 @@ files for the selected methods. A missing path or an invalid file stops the
 pipeline before formatting or analysis. The screen log records the reason.
 See the inputs and commands for [Gene Association](docs/wiki/modules/gene-association.md#input-requirements),
 [Gene-set Association](docs/wiki/modules/gene-set-association.md#input-requirements),
-and [Gene Scoring](docs/wiki/modules/gene-scoring.md#input-requirements).
+[Gene Scoring](docs/wiki/modules/gene-scoring.md#input-requirements),
+and [Effector Genes](docs/wiki/modules/effector-genes.md#input-requirements).
 
 ## Quick Start
 

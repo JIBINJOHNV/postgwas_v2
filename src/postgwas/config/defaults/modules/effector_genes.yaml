@@ -1,0 +1,4 @@
+enabled: false
+methods: [caldera]
+html_report: 'reports/{dataset_id}_effector_genes.html'
+comparison_table: 'reports/{dataset_id}_effector_genes.tsv'

@@ -622,6 +622,7 @@ def main():
 
         pathway_methods = pathway_cli.resolve_methods(tuple(sys.argv[1:]), configuration)
     scoring_methods = dependency_overrides.get("gene_scoring", ())
+    effector_methods = dependency_overrides.get("effector_genes", ())
     association_methods = ()
     if "gene_association" in plan.requested_modules:
         from postgwas.modules.gene_association.cli import resolve_methods
@@ -687,7 +688,7 @@ def main():
                         factory(method_option=None) if m == "gcta_gene" else factory(),
                         pathway_methods,
                     )
-                elif m in {"trait_architecture", "gene_association", "gene_scoring"}:
+                elif m in {"trait_architecture", "gene_association", "gene_scoring", "effector_genes"}:
                     parent = factory(configuration=configuration)
                 elif association_gcta and m == "gcta_gene" and reference.endswith(
                     ":get_gcta_gene_parser"
@@ -705,10 +706,10 @@ def main():
                     parent = factory(method_option="--gcta-gene-method")
                 elif scoring_methods and reference.endswith(":get_pops_pipeline_parser"):
                     parent = factory(scoring_group=True)
-                elif (trait_architecture_selected or association_methods or scoring_methods) and reference.endswith(
+                elif (trait_architecture_selected or association_methods or scoring_methods or effector_methods) and reference.endswith(
                     ":get_common_pops_parser"
                 ):
-                    parent = factory(method_option="--pops-regression-model" if scoring_methods else "--pops-method")
+                    parent = factory(method_option="--pops-regression-model" if scoring_methods or effector_methods else "--pops-method")
                 elif architecture_mixer and m == "mixer" and reference.endswith(
                     ":get_mixer_parser"
                 ):
@@ -1012,6 +1013,10 @@ def main():
         _resolve_pipeline_genome_build(
             args, parser_modules, resolved_configuration,
         )
+        if effector_methods:
+            from postgwas.modules.effector_genes.cli import configure
+
+            resolved_configuration = configure(args, effector_methods, resolved_configuration)
     except ConfigurationError as exc:
         _print_error("❌ Configuration Error:", exc)
         sys.exit(2)

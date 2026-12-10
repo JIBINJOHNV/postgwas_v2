@@ -92,6 +92,7 @@ the formatter contracts, executables and reference requirements are not.
 | `single_cell`, `ldsc_celltype` only | `formatter → single_cell` |
 | `pops` | `formatter → magma → pops` |
 | `kpops` | `formatter → magma → kpops` |
+| `effector_genes` | Shared locus analysis, formatting, MAGMA, PoPS and fine-mapping. Gene Property Analysis runs for FLAMES. The selected backends are followed by the Effector Genes report. |
 | `caldera`, standard clumping | `formatter → locus_analysis → magma → pops → finemap → caldera` |
 | `flames`, standard clumping | `locus_analysis → formatter → magma → gene_property → pops → finemap → flames` |
 | `gene_association` | Shared input preparation, the selected MAGMA and GCTA gene tests, and one HTML report. |

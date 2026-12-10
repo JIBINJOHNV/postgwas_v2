@@ -67,7 +67,7 @@ for a downstream analysis, use the
 - [Gene Property Analysis](modules/gene-property.md)
 - [Single-Cell Integration](modules/single-cell.md)
 - Gene scoring · [PoPS](modules/pops.md) and [K-PoPS](modules/kpops.md)
-- Effector gene prioritisation · [CALDERA](modules/caldera.md) and [FLAMES](modules/flames.md)
+- [Effector Genes](modules/effector-genes.md) · CALDERA, FLAMES, or both
 - [Gene Association](modules/gene-association.md)
 - [Trait Architecture](modules/trait-architecture.md). Genome-wide univariate MiXeR can take a day or longer when run serially. See [MiXeR runtime](modules/trait-architecture.md#mixer-runtime).
 - [MiXeR](modules/mixer.md)

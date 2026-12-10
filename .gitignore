@@ -11,6 +11,7 @@
 !/tests/test_gene_property.py
 !/tests/test_gene_scoring.py
 !/tests/test_shared_gene_annotation.py
+!/tests/test_effector_genes.py
 
 # PostGWAS runtime output and local scientific data
 /cache/

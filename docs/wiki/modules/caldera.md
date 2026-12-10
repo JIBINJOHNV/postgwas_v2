@@ -18,6 +18,9 @@ evidence. It is not a substitute for reviewing locus-level evidence directly:
 scores reflect the available PoPS, distance, and coding evidence for the
 genes considered, not a demonstrated causal mechanism.
 
+Use the [Effector Genes pipeline](effector-genes.md) to run CALDERA
+with shared upstream inputs or compare it with the other method.
+
 ## On this page
 
 - [Input requirements](#input-requirements)

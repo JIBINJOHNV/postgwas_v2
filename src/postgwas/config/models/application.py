@@ -4,6 +4,7 @@ from postgwas.config.models.common import StrictModel
 from postgwas.config.models.modules.gene_set_association import GeneSetAssociationConfig
 from postgwas.config.models.modules.gene_association import GeneAssociationConfig
 from postgwas.config.models.modules.gene_scoring import GeneScoringConfig
+from postgwas.config.models.modules.effector_genes import EffectorGenesConfig
 from postgwas.config.models.modules.trait_architecture import TraitArchitectureConfig
 from postgwas.config.models.execution import ExecutionConfig
 from postgwas.config.models.logging import LoggingConfig
@@ -39,6 +40,7 @@ from postgwas.config.models.modules import (
 class ModulesConfig(StrictModel):
     allele_orientation: AlleleOrientationConfig
     caldera: CalderaConfig
+    effector_genes: EffectorGenesConfig
     enrichment: EnrichmentConfig
     filtering: FilteringConfig
     fine_mapping: FineMappingConfig

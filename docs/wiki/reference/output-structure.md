@@ -73,6 +73,7 @@ The module guide names the required outputs for the selected analysis:
 | Gene Scoring | One HTML report with method results, score and rank comparison, reference inventory, and QC links | [Gene Scoring outputs](../modules/gene-scoring.md#outputs) |
 | PoPS | Gene scores, model and gene-universe diagnostics; scores rank genes, not calibrated association p-values | [PoPS outputs](../modules/pops.md#outputs) |
 | K-POPS | Gene scores, kernel/training design and gene-universe compatibility | [K-POPS outputs](../modules/kpops.md#outputs) |
+| Effector Genes | HTML report and comparison TSV for both methods, with native backend outputs in their stage directories | [Effector Genes outputs](../modules/effector-genes.md#outputs) |
 | CALDERA | Locus-relative probabilities and component evidence; inspect candidate genes and missing evidence | [CALDERA outputs](../modules/caldera.md#outputs) |
 | FLAMES | Prioritised genes, component evidence, annotation coverage and model/run validation | [FLAMES outputs](../modules/flames.md#outputs) |
 | Gene Association | One HTML report with significance counts, overlap plots, file inventories and QC, plus native and normalized method results. | [Gene Association](../modules/gene-association.md) |
