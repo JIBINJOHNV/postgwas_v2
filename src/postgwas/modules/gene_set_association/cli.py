@@ -14,7 +14,6 @@ BACKENDS = {"magma": "magma", "fastbat": "gcta_gene", "mbat_combo": "gcta_gene"}
 ARGUMENTS = {
     "ld_reference": ("PREFIX", "Shared PLINK LD reference prefix."),
     "gene_set_file": ("PATH", "Pathway membership in GMT format."),
-    "gene_location_file": ("PATH", "Stranded MAGMA gene locations with optional alternate IDs."),
     "genome_build": ("BUILD", "Build shared by the GWAS and both reference inputs."),
     "reference_population": ("CODE", "Population represented by the LD reference."),
     "window_upstream": ("KB", "Extend gene intervals upstream in transcriptional direction."),
@@ -79,7 +78,7 @@ def resolve_methods(arguments, configuration):
 def backend_parser(parser, methods):
     """Remove options owned by the group or specific to other analysis modes."""
     shared = set(ARGUMENTS) | {
-        "magma_ld_reference", "magma_mapping", "primary_magma_mapping",
+        "magma_ld_reference", "magma_mapping", "primary_magma_mapping", "gene_location_file",
         "sample_size_column", "gene_set_identifier_mismatch", "minimum_gene_id_overlap",
         "gcta_reference_prefix", "gcta_reference_population", "gene_list",
         "gmt", "fastbat_set_list", "gene_window_kb", "fastbat_segment_size_kb",
@@ -101,7 +100,7 @@ def backend_parser(parser, methods):
 def get_examples():
     common = (
         "--modules gene_set_association", "--vcf study.vcf.gz",
-        "--gene-set-file pathways.gmt", "--gene-location-file genes.loc",
+        "--gene-set-file pathways.gmt", "--gene-annotation genes.tsv",
         "--ld-reference reference/1000G_EUR", "--genome-build GRCh37",
         "--reference-population EUR", "--dataset-id STUDY",
         "--output-directory results/pathways",
@@ -133,7 +132,6 @@ def configure(args, configuration, methods):
             setattr(args, name, values[name])
     args.magma_ld_reference = args.gcta_reference_prefix = settings.ld_reference
     args.gcta_reference_population = settings.reference_population
-    args.gene_list = settings.gene_location_file
     args.gmt = settings.gene_set_file
     args.gcta_gene_method = "fastbat_set"
     args.magma_mapping = ["positional"]

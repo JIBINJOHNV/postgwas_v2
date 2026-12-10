@@ -28,10 +28,22 @@ available for their own analysis modes.
 
 ## Input requirements
 
+Supply an indexed harmonised GWAS-VCF and a shared gene annotation via
+`--gene-annotation` or `pipeline.gene_annotation.file`. Use a TSV or CSV
+with headers `ENSGID`, `CHR`, `START`, `END`, `STRAND`, `NAME`, and `TSS`
+in any order. Header matching is case-insensitive. PostGWAS generates a
+headerless MAGMA `.loc` for positional mapping and one headerless GCTA gene
+list shared by fastBAT and mBAT-combo.
+
+If the annotation path is omitted or the file is missing or invalid, the
+pipeline exits with status 2 before formatting or analysis. Check the screen
+log for the reason. By default, generated annotations are recorded under
+`run_metadata/gene_annotation/`.
+
 | Test | Required external reference files |
 | --- | --- |
-| MAGMA | PLINK BED/BIM/FAM prefix via `--magma-ld-reference`, plus a MAGMA gene-location file via `--gene-location-file` for positional mapping. Functional mapping definitions declare their own annotation resources. |
-| fastBAT and mBAT-combo | PLINK BED/BIM/FAM prefix via `--gcta-reference-prefix`, a headerless `chromosome start end gene` file via `--gene-list`, and compatible `--genome-build` and `--gcta-reference-population` declarations. |
+| MAGMA | PLINK BED/BIM/FAM prefix via `--magma-ld-reference`. Functional mapping definitions declare their own annotation resources. |
+| fastBAT and mBAT-combo | PLINK BED/BIM/FAM prefix via `--gcta-reference-prefix` and compatible `--genome-build` and `--gcta-reference-population` declarations. |
 
 Both tool families can use the same PLINK prefix when it meets each tool's
 validation requirements. Supply annotations and LD references compatible
@@ -48,10 +60,9 @@ native executable reads the files required by its own analysis.
 postgwas pipeline --modules gene_association --method all \
   --vcf study_GRCh37.vcf.gz --dataset-id STUDY \
   --output-directory results/gene_association \
+  --gene-annotation genes.tsv \
   --magma-ld-reference reference/GRCh37_EUR \
-  --gene-location-file reference/NCBI37.3.gene.loc \
   --gcta-reference-prefix reference/GRCh37_EUR \
-  --gene-list reference/genes_grch37.gcta.txt \
   --genome-build GRCh37 --gcta-reference-population EUR
 ```
 

@@ -453,6 +453,14 @@ def _resolved_configuration(args: argparse.Namespace):
         "save_matrix_files": "save_matrix_files",
         "verbose": "verbose",
     })
+    if getattr(args, "gene_annotation_sha256", None):
+        module_overrides.update({
+            'input_schema.table_delimiter_pattern': '\\s+',
+            'input_schema.gene_annotation_id_column': 'ENSGID',
+            'input_schema.gene_annotation_name_column': 'NAME',
+            'input_schema.gene_annotation_chromosome_column': 'CHR',
+            'input_schema.gene_annotation_tss_column': 'TSS',
+        })
     global_overrides = explicit_overrides(args, {
         "dataset_id": "run.dataset_id",
         "output_directory": "run.output_directory",

@@ -9,6 +9,7 @@ Changes:
 
 import argparse
 from collections.abc import Collection
+from pathlib import Path
 import sys
 import time
 
@@ -58,6 +59,7 @@ from postgwas.core.ui.screen import (
     screen_field,
     screen_line,
 )
+from postgwas.pipeline import gene_annotation
 from postgwas.pipeline.planner import (
     build_pipeline_plan,
     resolve_pipeline_dependency_overrides,
@@ -129,6 +131,10 @@ def _require_pipeline_arguments(
         checked_modules.remove("formatter")
 
     requirements = []
+    shared_annotation = gene_annotation.TARGETS.intersection(explicitly_requested_modules)
+    generated_options = gene_annotation.GENERATED_DESTINATIONS if shared_annotation else ()
+    if shared_annotation:
+        requirements.append(gene_annotation.requirement(args, configuration))
     shared_backend_options = set()
     if "gene_set_association" in explicitly_requested_modules:
         from postgwas.modules.gene_set_association.cli import REQUIRED
@@ -137,7 +143,7 @@ def _require_pipeline_arguments(
             RequiredArgument(
                 option.flag, option.config_path, get_dotted(configuration, option.config_path),
             )
-            for option in REQUIRED
+            for option in REQUIRED if option.dest not in generated_options
         )
         shared_backend_options = {
             "magma_ld_reference", "gcta_reference_prefix", "gene_location_file",
@@ -153,7 +159,7 @@ def _require_pipeline_arguments(
         if module_name == "locus_analysis":
             options += locus_options
         for option in options:
-            if option.dest in shared_backend_options:
+            if option.dest in shared_backend_options or option.dest in generated_options:
                 continue
             config_path = option.config_path
             if option.dest == "vcf" and "sumstat_filter" in checked_modules:
@@ -186,7 +192,7 @@ def _require_pipeline_arguments(
             requirements.append(RequiredArgument(
                 item.option, item.configuration_path, getattr(args, dest, item.value),
             ))
-    if getattr(args, "gcta_gene_methods", ()):
+    if getattr(args, "gcta_gene_methods", ()) and not shared_annotation:
         path = "modules.gcta_gene.gene_annotation.file"
         requirements.append(RequiredArgument(
             "--gene-list", path,
@@ -323,6 +329,13 @@ def _prepare_and_execute_pipeline(args, plan, configuration):
             # One active operation: no invented within-file completion percentage.
             with progress.step(1, 1, "Validate pipeline inputs and reference resources"):
                 with session.scope("pipeline"):
+                    if gene_annotation.TARGETS.intersection(plan.requested_modules):
+                        gene_annotation.prepare_annotation(args, configuration, plan)
+                        settings = configuration.pipeline.gene_annotation
+                        pipeline = configuration.pipeline.model_copy(update={
+                            "gene_annotation": settings.model_copy(update={"file": Path(args.gene_annotation)}),
+                        })
+                        configuration = configuration.model_copy(update={"pipeline": pipeline})
                     try:
                         entry = _validate_pipeline_entry_vcf(args, configuration)
                     except (ConfigurationError, OSError, RuntimeError, ValueError) as exc:
@@ -767,6 +780,10 @@ def main():
         epilog=None,
         allow_abbrev=not association_methods,
     )
+    shared_annotation = gene_annotation.TARGETS.intersection(plan.requested_modules)
+    if shared_annotation:
+        gene_annotation.add_option(parser)
+        pipeline_supplied_destinations.update(gene_annotation.GENERATED_DESTINATIONS)
     parser._postgwas_help_arguments = tuple(sys.argv[1:])
     if trait_architecture_selected:
         parser._postgwas_pipeline_step_names = {"heritability": "LDSC"}
@@ -866,6 +883,8 @@ def main():
             for option in REGISTRY.get(module_name).required_options
         ),
     )
+    if shared_annotation:
+        mark_cli_required_help(parser, ("gene_annotation",))
     if "locus_analysis" in parser_modules:
         from postgwas.modules.locus_analysis.cli import resolve_locus_methods
 

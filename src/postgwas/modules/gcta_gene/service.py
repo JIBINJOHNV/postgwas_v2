@@ -256,6 +256,8 @@ def _resolved_configuration(args):
         "mhc_end": "mhc.region_override.end",
         "exclude_chromosomes": "chromosomes.exclude",
     })
+    if getattr(args, "gene_annotation_sha256", None):
+        module_overrides["gene_annotation.columns"] = ["chromosome", "start", "end", "gene"]
     from postgwas.modules.gene_association.reporting import section_path_override
 
     module_overrides.update(section_path_override(

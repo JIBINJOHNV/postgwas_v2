@@ -93,14 +93,14 @@ def get_pipeline_examples():
     pops = get_pops_pipeline_examples()[0][2]
     kpops = get_kpops_pipeline_examples()[0][2]
     kpops_resources = tuple(option for option in kpops if option.startswith(
-        ("--kernel-matrix-prefix ", "--kpops-gene-annotation-file ")
+        ("--kernel-matrix-prefix ",)
     ))
     common_flags = {"--vcf", "--magma-ld-reference", "--gene-location-file",
                     "--dataset-id", "--output-directory"}
-    common = tuple(option for option in pops if option.split()[0] in common_flags)
+    common = tuple(option for option in pops if option.split()[0] in common_flags - {"--gene-location-file"})
     pops_resources = tuple(
         option for option in pops
-        if option.split()[0] not in common_flags | {"--modules", "--pops-genome-build"}
+        if option.split()[0] not in common_flags | {"--modules", "--pops-genome-build", "--pops-gene-location-file"}
     )
     return tuple(
         (
@@ -109,6 +109,7 @@ def get_pipeline_examples():
             (
                 "--modules gene_scoring", f"{SELECTOR} {method}",
                 "--gene-scoring-genome-build GRCh37",
+                "--gene-annotation genes.tsv",
                 "--magma-positional-gene-id-type ensembl",
                 "--magma-positional-source-name GENE_LOCATION_SOURCE",
                 "--magma-positional-source-version SOURCE_RELEASE",

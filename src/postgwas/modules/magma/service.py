@@ -144,6 +144,24 @@ def _resolved_configuration(args):
                 positional + "annotation_window_upstream_kb": args.window_upstream,
                 positional + "annotation_window_downstream_kb": args.window_downstream,
             })
+    if getattr(args, "gene_annotation_sha256", None):
+        positional = "mapping.definitions.positional."
+        module_overrides.update({
+            "input.gene_location_has_header": False,
+            "input.gene_location_columns": [
+                "gene_id", "chromosome", "start", "end", "strand", "alternate_gene_id",
+            ],
+            positional + "gene_location_file": args.gene_location_file,
+            positional + "source_name": getattr(
+                args, "magma_positional_source_name", str(args.gene_annotation),
+            ),
+            positional + "source_version": getattr(
+                args, "magma_positional_source_version", args.gene_annotation_sha256,
+            ),
+            positional + "source_url": getattr(args, "magma_positional_source_url", None),
+        })
+        if getattr(args, "genome_build", None):
+            module_overrides[positional + "genome_build"] = args.genome_build
     global_overrides = explicit_overrides(
         args,
         {

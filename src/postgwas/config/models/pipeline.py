@@ -18,8 +18,22 @@ class PipelineValidationConfig(StrictModel):
         return value
 
 
+class PipelineGeneAnnotationConfig(StrictModel):
+    file: Path | None
+    output_directory: Path
+    magma_file: Path
+    gcta_file: Path
+    scoring_file: Path
+
+    @field_validator("output_directory", "magma_file", "gcta_file", "scoring_file")
+    @classmethod
+    def relative_output_directory(cls, value: Path) -> Path:
+        return PipelineValidationConfig.relative_report_file(value)
+
+
 class PipelineConfig(StrictModel):
     modules: list[str]
     fail_fast: bool
     stop_after: str | None = None
     validation: PipelineValidationConfig
+    gene_annotation: PipelineGeneAnnotationConfig

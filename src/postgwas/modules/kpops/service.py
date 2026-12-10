@@ -81,6 +81,14 @@ def _resolved_configuration(args: argparse.Namespace, *, pipeline: bool = False)
         "kpops_verbose": "verbose",
         "kpops_remove_hla_during_training": "remove_hla_during_training",
     })
+    if getattr(args, "gene_annotation_sha256", None):
+        module_overrides.update({
+            'input_schema.table_delimiter_pattern': '\\s+',
+            'input_schema.gene_id_column': 'ENSGID',
+            'input_schema.gene_name_column': 'NAME',
+            'input_schema.chromosome_column': 'CHR',
+            'input_schema.tss_column': 'TSS',
+        })
     global_overrides = explicit_overrides(args, {
         "dataset_id": "run.dataset_id",
         "output_directory": "run.output_directory",

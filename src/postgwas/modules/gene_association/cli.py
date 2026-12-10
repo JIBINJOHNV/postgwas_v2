@@ -72,23 +72,25 @@ def get_pipeline_examples(methods, *, gene_properties=False):
         f"--modules {targets}",
         f"--method {selector}",
         "--vcf study_GRCh37.vcf.gz",
+        "--gene-annotation genes.tsv",
         "--dataset-id STUDY",
         "--output-directory results/gene_association",
     )
     gcta_methods = [method for method in methods if method != "magma"]
     gcta_resources = (
-        get_gcta_gene_pipeline_examples(gcta_methods[0])[0][2][5:] if gcta_methods else ()
+        tuple(flag for flag in get_gcta_gene_pipeline_examples(gcta_methods[0])[0][2][5:]
+              if not flag.startswith("--gene-list ")) if gcta_methods else ()
     )
     if gene_properties:
         from postgwas.modules.gene_property.cli import get_gene_property_pipeline_examples
 
         return tuple(
-            (title, command, (*common, *options[2:-2], *gcta_resources))
+            (title, command, (*common, *(flag for flag in options[2:-2] if not flag.startswith("--gene-location-file ")), *gcta_resources))
             for title, command, options in get_gene_property_pipeline_examples()
         )
     if "magma" in methods:
         return tuple(
-            (title, command, (*common, *options[4:], *gcta_resources))
+            (title, command, (*common, *(flag for flag in options[4:] if not flag.startswith("--gene-location-file ")), *gcta_resources))
             for title, command, options in get_magma_pipeline_examples()
         )
     return (("Run the selected GCTA gene tests:", "postgwas pipeline", (*common, *gcta_resources)),)

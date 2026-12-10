@@ -6,13 +6,30 @@ Interpret MAGMA's competitive test separately from the GCTA pathway SNP-set
 tests. mBAT-combo includes a fastBAT component, so the component and
 standalone fastBAT result provide related evidence.
 
-## Run all methods
+## Input requirements
+
+Supply an indexed harmonised GWAS-VCF, a pathway GMT, a compatible PLINK LD
+reference, and a TSV or CSV gene annotation via `--gene-annotation` or
+`pipeline.gene_annotation.file`. The required annotation headers are `ENSGID`,
+`CHR`, `START`, `END`, `STRAND`, `NAME`, and `TSS` in any order.
+Header matching is case-insensitive. PostGWAS derives the stranded
+gene locations used for pathway mapping and keeps the supplied GMT as
+the pathway membership source.
+
+If the annotation path is omitted or the file is missing or invalid, the
+pipeline exits with status 2 before formatting or analysis. Check the screen
+log for the reason. By default, generated annotations are recorded under
+`run_metadata/gene_annotation/`.
+
+## Command examples
+
+### Run all methods
 
 ```bash
 postgwas pipeline --modules gene_set_association --method all \
   --vcf study.vcf.gz \
   --gene-set-file pathways.gmt \
-  --gene-location-file genes.loc \
+  --gene-annotation genes.tsv \
   --ld-reference reference/1000G_EUR \
   --genome-build GRCh37 \
   --reference-population EUR \
@@ -27,10 +44,9 @@ GMT, and a PLINK reference prefix with BED, BIM, and FAM companions. The
 coordinate inputs must use the declared genome build, and the LD reference
 population must be appropriate for the GWAS.
 
-The headerless gene-location file lists gene ID, chromosome, start, end,
-and strand, followed by an optional alternate gene ID. The pathway workflow
-tries the primary ID column first. If it fails the configured minimum overlap,
-it checks the alternate ID column. An incompatible GMT fails preflight.
+The pipeline derives stranded gene locations from the annotation. Pathway
+matching checks Ensembl IDs first, then checks gene symbols if the Ensembl
+overlap falls below the configured minimum. An incompatible GMT fails preflight.
 The fastBAT stage maps the same identifiers and intervals to BIM variants.
 The source GMT is retained.
 
@@ -64,3 +80,7 @@ in run YAML.
 - [MAGMA documentation](magma.md)
 - [GCTA fastBAT documentation](gcta-gene.md)
 - [MAGMA manual on strand-aware annotation windows](https://ibg.colorado.edu/cdrom2021/Day10-posthuma/magma_session/manual_v1.09a.pdf#page=6)
+
+## Outputs
+
+The selected MAGMA and GCTA stages publish their pathway association results, logs, and compatibility audits.

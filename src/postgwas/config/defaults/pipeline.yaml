@@ -4,3 +4,9 @@ stop_after: null
 validation:
   # Full, atomic startup audit; generated-input checks are explicitly deferred.
   report_file: run_metadata/input_validation.yaml
+gene_annotation:
+  file: null
+  output_directory: run_metadata/gene_annotation
+  magma_file: magma.loc
+  gcta_file: gcta.txt
+  scoring_file: scoring.tsv

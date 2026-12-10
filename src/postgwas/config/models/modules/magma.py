@@ -313,7 +313,7 @@ class MagmaMappingDefinition(StrictModel):
     context: str | None = None
     source_name: str
     source_version: str
-    source_url: str
+    source_url: str | None
     result_statistic_type: MagmaResultStatisticType
     result_statistic_interpretation: str
     gene_location_file: str | None = None
@@ -342,8 +342,8 @@ class MagmaMappingDefinition(StrictModel):
 
     @field_validator("source_url")
     @classmethod
-    def https_source(cls, value: str) -> str:
-        if not value.startswith("https://"):
+    def https_source(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith("https://"):
             raise ValueError("must use an https URL")
         return value
 

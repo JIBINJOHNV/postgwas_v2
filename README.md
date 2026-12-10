@@ -171,6 +171,24 @@ Select an analysis to open its PostGWAS guide. Tool names link to their original
 | **Effector gene prioritisation** · [CALDERA guide](docs/wiki/modules/caldera.md) · [FLAMES guide](docs/wiki/modules/flames.md) | Uses [CALDERA](https://github.com/kheilbron/caldera) or [FLAMES](https://github.com/Marijn-Schipper/FLAMES) to combine fine-mapping with gene-level evidence. Produces probabilities or scores for candidate effector genes within each locus. |
 | [Pathway enrichment from a gene list](docs/wiki/modules/pathway-enrichment.md) | Tests a supplied list of human genes for enrichment using [Enrichr](https://maayanlab.cloud/Enrichr/), [g:Profiler](https://biit.cs.ut.ee/gprofiler/), [DAVID](https://davidbioinformatics.fredhutch.org/), and [ToppGene](https://toppgene.cchmc.org/). Uses [WebGestalt](https://www.webgestalt.org/) for drug-signature enrichment when a [DSigDB](https://dsigdb.tanlab.org/DSigDBv1.0/) GMT is supplied. Retrieves interaction evidence from [OmniPath](https://omnipathdb.org/), [BioGRID](https://thebiogrid.org/), [DGIdb](https://www.dgidb.org/), and [STRING](https://string-db.org/), which also reports enrichment. Produces provider-specific enrichment and interaction tables, plus network outputs where available. |
 
+### Shared gene annotation
+
+The Gene Association, Gene-set Association, and Gene Scoring pipelines require
+a shared gene annotation. Pass it with `--gene-annotation genes.tsv` or set
+`pipeline.gene_annotation.file` in the run YAML.
+
+The input can be TSV or CSV. Include the headers `ENSGID`, `CHR`, `START`,
+`END`, `STRAND`, `NAME`, and `TSS` in any order. Header matching is
+case-insensitive. Use one row per Ensembl gene ID and coordinates from the same
+genome build as the study and selected references.
+
+PostGWAS validates the file at startup and generates the native gene annotation
+files for the selected methods. A missing path or an invalid file stops the
+pipeline before formatting or analysis. The screen log records the reason.
+See the inputs and commands for [Gene Association](docs/wiki/modules/gene-association.md#input-requirements),
+[Gene-set Association](docs/wiki/modules/gene-set-association.md#input-requirements),
+and [Gene Scoring](docs/wiki/modules/gene-scoring.md#input-requirements).
+
 ## Quick Start
 
 ### Start from raw GWAS summary statistics
