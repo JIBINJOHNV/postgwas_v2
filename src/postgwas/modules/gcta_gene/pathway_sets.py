@@ -711,8 +711,8 @@ combination. The optional expanded audit is generated only when explicitly
 configured. Full provenance and checksums are in `{outputs['manifest']}` and
 `{outputs['checksums']}`.
 
-This resource is for fastBAT custom-set analysis. GCTA does not document an
-mBAT-combo option equivalent to `--fastBAT-set-list`.
+This resource can be used with GCTA `--fastBAT-set-list` or
+`--mBAT-set-list`.
 
 Format source:
 

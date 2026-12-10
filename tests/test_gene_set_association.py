@@ -69,3 +69,39 @@ def test_mhc_filter_uses_the_same_expanded_coordinates_as_variant_mapping():
     assert excluded == {"touching", "excluded_chr"}
     assert metrics["excluded_mhc_genes"] == 1
     assert metrics["retained_genes"] == 1
+
+
+def test_pathway_methods_share_one_gcta_backend():
+    from postgwas.config.loader import load_configuration
+    from postgwas.modules.gene_set_association.cli import method_dependencies, resolve_methods
+
+    arguments = ("--modules", "gene_set_association", "--method", "fastbat", "mbat_combo")
+    configuration = load_configuration()
+    assert resolve_methods(arguments, configuration) == ("fastbat", "mbat_combo")
+    assert method_dependencies(arguments, configuration) == {"gene_set_association": ("gcta_gene",)}
+
+
+def test_mbat_pathway_results_preserve_set_ids_and_validate_snp_counts(tmp_path):
+    from postgwas.config.loader import load_configuration
+    from postgwas.modules.gcta_gene.errors import GctaGeneError
+    from postgwas.modules.gcta_gene.mbat_pathways import validate_pathway_membership
+    from postgwas.modules.gcta_gene.results import validate_raw_gcta_results
+
+    configuration = load_configuration()
+    settings = configuration.modules.gene_set_association.mbat_combo
+    sets = tmp_path / "pathways.set"
+    sets.write_text("001\nrs1\nrs2\nEND\nNA\nrs3\nEND\n")
+    raw = tmp_path / "pathways.set.assoc.mbat"
+    header = "Set\tNo.SNPs\tP_mBATcombo\tP_mBAT\tP_fastBAT\n"
+    raw.write_text(header + "001\t2\t0.01\t0.005\t0.02\n")
+    results = validate_raw_gcta_results(raw, configuration.modules.gcta_gene, schema=settings.result_schema)
+    assert validate_pathway_membership(results, sets, settings) == (2, ["NA"])
+
+    raw.write_text(header + "NA\t1\t0.01\t0.005\t0.02\n")
+    results = validate_raw_gcta_results(raw, configuration.modules.gcta_gene, schema=settings.result_schema)
+    assert validate_pathway_membership(results, sets, settings) == (2, ["001"])
+
+    raw.write_text(header + "001\t3\t0.01\t0.005\t0.02\n")
+    results = validate_raw_gcta_results(raw, configuration.modules.gcta_gene, schema=settings.result_schema)
+    with pytest.raises(GctaGeneError, match="invalid SNP count"):
+        validate_pathway_membership(results, sets, settings)

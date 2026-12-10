@@ -594,6 +594,8 @@ def main():
     pathway_group = "gene_set_association" in plan.requested_modules
     if pathway_group:
         from postgwas.modules.gene_set_association import cli as pathway_cli
+
+        pathway_methods = pathway_cli.resolve_methods(tuple(sys.argv[1:]), configuration)
     association_methods = ()
     if "gene_association" in plan.requested_modules:
         from postgwas.modules.gene_association.cli import resolve_methods
@@ -647,6 +649,7 @@ def main():
                 ):
                     parent = pathway_cli.backend_parser(
                         factory(method_option=None) if m == "gcta_gene" else factory(),
+                        pathway_methods,
                     )
                 elif m in {"trait_architecture", "gene_association"}:
                     parent = factory(configuration=configuration)
@@ -926,7 +929,7 @@ def main():
         resolved_configuration = configuration
         if pathway_group:
             resolved_configuration = pathway_cli.configure(
-                args, configuration, dependency_overrides["gene_set_association"],
+                args, configuration, pathway_methods,
             )
         if association_methods:
             group = configuration.modules.gene_association.model_copy(

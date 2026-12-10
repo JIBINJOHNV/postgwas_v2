@@ -99,6 +99,7 @@ def read_delimited_table(
     columns: Sequence[str] | None = None,
     has_header: bool = True,
     column_names: Sequence[str] | None = None,
+    string_columns: Sequence[str] = (),
     error_type: Type[Exception] = RuntimeError,
     description: str = "table",
 ) -> tuple[pl.DataFrame, DelimiterDetectionResult]:
@@ -157,6 +158,7 @@ def read_delimited_table(
                     names=configured_names,
                     na_values=list(null_values),
                     keep_default_na=False,
+                    dtype={name: str for name in string_columns} or None,
                 )
             )
         else:
@@ -168,6 +170,7 @@ def read_delimited_table(
                 new_columns=configured_names,
                 null_values=list(null_values),
                 infer_schema_length=infer_schema_length,
+                schema_overrides={name: pl.String for name in string_columns} or None,
             )
         if projected is not None:
             frame = frame.select(projected)

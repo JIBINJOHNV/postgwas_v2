@@ -7,3 +7,16 @@ genome_build: null
 reference_population: null
 window_upstream: null
 window_downstream: null
+mbat_combo:
+  output_directory: mbat_combo
+  output_prefix: pathways
+  raw_result: pathways.set.assoc.mbat
+  normalized_result: mbat_combo_results.tsv
+  snp_count_column: No.SNPs
+  result_schema:
+    required_columns: [Set, No.SNPs, P_mBATcombo]
+    reportable_columns: [Set, No.SNPs, TopSNP, TopSNP_Pvalue, No.Eigenvalues, Chisq_mBAT, P_mBATcombo, P_mBAT, Chisq_fastBAT, P_fastBAT]
+    p_value_column: P_mBATcombo
+    identifier_columns: [Set]
+    component_p_value_columns: [P_mBAT, P_fastBAT]
+    unit_label: sets

@@ -2579,6 +2579,35 @@ def run_gcta_gene(
             output=str(analysis_set_path),
         )
 
+    pathway_methods = getattr(pipeline_args, "gene_set_methods", ())
+    if "mbat_combo" in pathway_methods:
+        from postgwas.modules.gcta_gene.mbat_pathways import run_pathway_mbat
+
+        if pipeline_resources is None or annotation_file is None or prepared_directory is None:
+            raise GctaGeneError("Pathway mBAT-combo requires a validated GMT-derived SNP set list.")
+
+        def run_mbat():
+            return run_pathway_mbat(
+                configuration, output, source, reference_prefix, annotation_file,
+                pipeline_resources, logger, exclude_variants_file=variant_exclusion_file,
+                dry_run=dry_run,
+            )
+
+        if "fastbat" not in pathway_methods:
+            result = run_mbat()
+            return ModuleResult(
+                "gcta_gene",
+                artifacts={
+                    **result.artifacts,
+                    "prepared_set_resource": Artifact("gcta_pathway_set_resource", prepared_directory),
+                    **({
+                        "variant_exclusion_list": Artifact("gcta_variant_exclusion_list", variant_exclusion_file),
+                    } if variant_exclusion_file is not None else {}),
+                },
+                metrics=result.metrics,
+                warnings=result.warnings,
+            )
+
     final_prefix = configured_output_path(
         output, layout.output_prefix, error_type=GctaGeneError, dataset_id=dataset_id,
     )
@@ -2803,6 +2832,8 @@ def run_gcta_gene(
                     measured_progress.fail()
                 raise
             if dry_run:
+                if "mbat_combo" in pathway_methods:
+                    run_mbat()
                 step.output("validated_command", output_prefix=str(final_prefix))
                 step.outcome(
                     "Validated the exact GCTA command without executing it.",
@@ -3164,10 +3195,19 @@ def run_gcta_gene(
             "Internal GCTA progress plan mismatch: completed "
             "%d of %d planned stages." % (stage_number, stage_total)
         )
+    mbat_warnings = ()
+    if "mbat_combo" in pathway_methods:
+        mbat_result = run_mbat()
+        mbat_warnings = mbat_result.warnings
+        artifacts.update({
+            "mbat_combo." + name: artifact for name, artifact in mbat_result.artifacts.items()
+        })
+        metrics["mbat_combo"] = mbat_result.metrics
     return ModuleResult(
         "gcta_gene",
         artifacts=artifacts,
         metrics=metrics,
+        warnings=mbat_warnings,
     )
 
 
@@ -3331,11 +3371,16 @@ def run_gcta_gene_direct(
             ),
             reference_maf_min=module.reference_maf_min,
             fastbat_ld_cutoff=module.fastbat_ld_cutoff,
-            mbat_svd_gamma=(module.mbat_svd_gamma if module.method == "mbat_combo" else None),
+            mbat_svd_gamma=(
+                module.mbat_svd_gamma
+                if module.method == "mbat_combo" or "mbat_combo" in getattr(args, "gene_set_methods", ())
+                else None
+            ),
             frequency_difference_max=module.frequency_difference_max,
             print_component_p_values=(
                 module.print_component_p_values
-                if module.method == "mbat_combo" else None
+                if module.method == "mbat_combo" or "mbat_combo" in getattr(args, "gene_set_methods", ())
+                else None
             ),
             write_snpset=module.write_snpset,
             reporting=module.reporting.model_dump(mode="json"),
@@ -3414,9 +3459,17 @@ def run_gcta_gene_direct(
         )
         if ctx is not None:
             ctx.publish(result)
-        if not result.metrics.get("dry_run"):
-            summary = result.metrics["scientific_summary"]
+        summary = result.metrics.get("scientific_summary")
+        if summary is not None:
             record_gcta_scientific_summary(logger, summary)
+        mbat_metrics = result.metrics.get("mbat_combo")
+        if result.metrics.get("method") == "mbat_combo" and summary is None:
+            mbat_metrics = result.metrics
+        if mbat_metrics is not None and not mbat_metrics.get("dry_run"):
+            print(screen_field(
+                "success", "mBAT-combo pathway results",
+                mbat_metrics["normalized_result"], indent=6,
+            ))
         if result.metrics.get("resumed"):
             print(screen_line(
                 "success",
@@ -3425,22 +3478,22 @@ def run_gcta_gene_direct(
             ))
         status = "VALIDATED" if result.metrics.get("dry_run") else "COMPLETED"
         logger.record(
-            "STATUS", "gcta_gene", status=status, method=module.method,
+            "STATUS", "gcta_gene", status=status,
+            method=result.metrics.get("method", module.method),
             resumed=bool(result.metrics.get("resumed")),
-            scientific_warnings=(
-                len(result.metrics["scientific_summary"]["warnings"])
-                if not result.metrics.get("dry_run") else None
-            ),
+            scientific_warnings=len(summary["warnings"]) if summary is not None else None,
         )
-        if not result.metrics.get("dry_run"):
+        if summary is not None:
             print(render_gcta_scientific_summary(
-                result.metrics["scientific_summary"],
+                summary,
                 dataset,
                 module,
                 result.artifacts,
                 log_path,
                 configuration.logging.terminal_label_width,
             ))
+            return result
+        if not result.metrics.get("dry_run"):
             return result
         lines = [
             "",

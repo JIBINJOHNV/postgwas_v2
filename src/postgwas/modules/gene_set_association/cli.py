@@ -10,7 +10,7 @@ from postgwas.core.ui.help import cli_option_values
 from postgwas.pipeline.registry import RequiredOption
 
 METHODS = get_args(GeneSetMethod)
-BACKENDS = dict(zip(METHODS, ("magma", "gcta_gene")))
+BACKENDS = {"magma": "magma", "fastbat": "gcta_gene", "mbat_combo": "gcta_gene"}
 ARGUMENTS = {
     "ld_reference": ("PREFIX", "Shared PLINK LD reference prefix."),
     "gene_set_file": ("PATH", "Pathway membership in GMT format."),
@@ -33,7 +33,7 @@ def get_parser(configuration):
     group.add_argument(
         "--method", nargs="+", metavar="METHOD", choices=(*METHODS, "all"),
         default=argparse.SUPPRESS,
-        help=help_with_default("Choose magma, fastbat, or all.", " ".join(settings.methods)),
+        help=help_with_default("Choose %s, or all." % ", ".join(METHODS), " ".join(settings.methods)),
     )
     group.add_argument(
         "--minimum-gene-id-overlap", type=float, metavar="FRACTION",
@@ -60,6 +60,11 @@ def method_dependencies(arguments, configuration):
         return {}
     if set(targets) - {"gene_set_association"}:
         raise ConfigurationError("Select gene_set_association as the only --modules target.")
+    methods = resolve_methods(arguments, configuration)
+    return {"gene_set_association": tuple(dict.fromkeys(BACKENDS[m] for m in methods))}
+
+
+def resolve_methods(arguments, configuration):
     explicit = cli_option_values(arguments, "--method")
     if sum(a == "--method" or a.startswith("--method=") for a in arguments) > 1:
         raise ConfigurationError("Provide --method once, followed by the selected methods.")
@@ -67,19 +72,21 @@ def method_dependencies(arguments, configuration):
         explicit or configuration.modules.gene_set_association.methods
     )
     if set(methods) - set(METHODS):
-        raise ConfigurationError("Select magma, fastbat, or all on its own.")
-    return {"gene_set_association": tuple(BACKENDS[m] for m in METHODS if m in methods)}
+        raise ConfigurationError("Select %s, or all on its own." % ", ".join(METHODS))
+    return tuple(method for method in METHODS if method in methods)
 
 
-def backend_parser(parser):
+def backend_parser(parser, methods):
     """Remove options owned by the group or specific to other analysis modes."""
     shared = set(ARGUMENTS) | {
         "magma_ld_reference", "magma_mapping", "primary_magma_mapping",
         "sample_size_column", "gene_set_identifier_mismatch", "minimum_gene_id_overlap",
         "gcta_reference_prefix", "gcta_reference_population", "gene_list",
         "gmt", "fastbat_set_list", "gene_window_kb", "fastbat_segment_size_kb",
-        "mbat_svd_gamma", "print_component_p_values", "gcta_minimum_gene_id_overlap",
+        "gcta_minimum_gene_id_overlap",
     }
+    if "mbat_combo" not in methods:
+        shared.update(("mbat_svd_gamma", "print_component_p_values"))
     for action in list(parser._actions):
         if action.dest in shared:
             for option in action.option_strings:
@@ -106,16 +113,15 @@ def get_examples():
     )
 
 
-def configure(args, configuration, backends):
+def configure(args, configuration, methods):
     from postgwas.config.loader import load_configuration
 
     overrides = {
         "modules.gene_set_association." + name: getattr(args, name)
         for name in ARGUMENTS if hasattr(args, name)
     }
-    overrides["modules.gene_set_association.methods"] = [
-        method for method, backend in BACKENDS.items() if backend in backends
-    ]
+    overrides["modules.gene_set_association.methods"] = list(methods)
+    args.gene_set_methods = tuple(methods)
     settings = load_configuration(
         getattr(args, "run_config", None), cli_overrides=overrides,
     ).modules.gene_set_association

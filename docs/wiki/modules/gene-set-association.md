@@ -1,11 +1,12 @@
 # Gene-set association
 
 Use `gene_set_association` to run positional MAGMA competitive gene-set
-association, GCTA fastBAT pathway SNP-set association, or both from one
-harmonized GWAS. The tests have different null hypotheses. Interpret and
-report each method's statistics and multiple-testing corrections separately.
+association, GCTA fastBAT, and GCTA mBAT-combo from one harmonized GWAS.
+Interpret MAGMA's competitive test separately from the GCTA pathway SNP-set
+tests. mBAT-combo includes a fastBAT component, so the component and
+standalone fastBAT result provide related evidence.
 
-## Run both methods
+## Run all methods
 
 ```bash
 postgwas pipeline --modules gene_set_association --method all \
@@ -19,7 +20,8 @@ postgwas pipeline --modules gene_set_association --method all \
   --dataset-id STUDY --output-directory results/pathways
 ```
 
-Use `--method magma` or `--method fastbat` to select one method. The default
+Use `--method magma`, `--method fastbat`, or `--method mbat_combo` to select
+one method. Use `--method fastbat mbat_combo` for the two GCTA tests. The default
 method is MAGMA. Supply an indexed, single-sample PostGWAS-harmonized VCF, a
 GMT, and a PLINK reference prefix with BED, BIM, and FAM companions. The
 coordinate inputs must use the declared genome build, and the LD reference
@@ -43,8 +45,16 @@ its existing configured window.
 
 Each backend writes its normal results, logs, and checkpoint. MAGMA reports
 competitive gene-set associations. fastBAT reports pathway SNP-set
-associations and an audit of the gene-to-variant mapping. Review retained
-pathways and variant coverage in each report.
+associations and an audit of the gene-to-variant mapping. When either GCTA
+method is selected, PostGWAS prepares the pathway SNP sets once. Chromosome
+mapping workers use the configured thread and memory budgets. If both
+GCTA methods are selected, the native tests run in sequence and each can
+use the full thread budget.
+
+Pathway mBAT-combo passes the shared resource to GCTA's `--mBAT-set-list`.
+It writes a native `.set.assoc.mbat` table and a corrected
+`mbat_combo_results.tsv` under the GCTA stage's `mbat_combo/` folder.
+Review retained pathways and variant coverage in each output.
 
 Run `postgwas pipeline --modules gene_set_association --method all --help`
 for the available controls. Shared resources, method selection, and

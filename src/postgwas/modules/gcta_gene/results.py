@@ -86,12 +86,15 @@ def _add_multiple_testing_columns(
 def validate_raw_gcta_results(
     raw_result: str | Path,
     module_config,
+    *,
+    schema=None,
 ) -> ValidatedGctaResults:
     """Validate required upstream columns and values without changing results."""
     settings = module_config.results
-    schema = settings.schemas[module_config.method]
+    string_identifiers = schema.identifier_columns if schema is not None else ()
+    schema = schema or settings.schemas[module_config.method]
     required = list(schema.required_columns)
-    if module_config.method == "mbat_combo" and module_config.print_component_p_values:
+    if module_config.print_component_p_values:
         required.extend(schema.component_p_value_columns)
     p_column = schema.p_value_column
     frame, detected = read_delimited_table(
@@ -101,10 +104,11 @@ def validate_raw_gcta_results(
         minimum_columns=len(required),
         maximum_columns=settings.maximum_columns,
         sample_lines=settings.sample_lines,
-        null_values=settings.null_values,
+        null_values=() if string_identifiers else settings.null_values,
         infer_schema_length=settings.infer_schema_length,
         error_type=GctaGeneError,
-        description="GCTA %s result" % module_config.method,
+        description="GCTA association result",
+        string_columns=string_identifiers,
     )
     if frame.is_empty():
         raise GctaGeneError("GCTA result contains no tested units: %s" % raw_result)
@@ -123,7 +127,7 @@ def validate_raw_gcta_results(
             % (module_config.method, incomplete_rows)
         )
     p_columns = [p_column]
-    if module_config.method == "mbat_combo" and module_config.print_component_p_values:
+    if module_config.print_component_p_values:
         p_columns.extend(schema.component_p_value_columns)
     parsed_p_values = {}
     for column in p_columns:
