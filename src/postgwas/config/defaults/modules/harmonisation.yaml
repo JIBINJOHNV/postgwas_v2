@@ -3707,7 +3707,7 @@ policies:
         kind: text
         pattern: '(?i)^(?!LP$)[A-Za-z_][A-Za-z0-9_]*$'
     clip_low:
-      default: 1.0e-300
+      default: 1.0e-307
       help: |-
         What it does: Sets the configured -log10(P) ceiling for replacements of literal
           source P = 0 and the placeholder value for force-cap. A valid positive source P
@@ -3720,10 +3720,10 @@ policies:
           The zero approximation in p-value units. It must be above 0 and below
           pvalue.clip_high. Smaller gives a larger approximate Z, but no configured value can
           recover the unknown magnitude of a literal zero.
-        Example: With force-cap and a floor of 1e-300, a literal zero is written with LP 300.
+        Example: With force-cap and a floor of 1e-307, a literal zero is written with LP 307.
           Step 08 does not treat that floor as independent evidence. If SE and a
           usable Z are absent, the default pvalue.zero_missing_se = fail stops clearly;
-          'approximate' explicitly derives |beta| / 37.07 and records that decision.
+          'approximate' explicitly derives |beta| / 37.50 and records that decision.
         Note: Float64 cannot hold a positive p-value below about 5e-324. PostGWAS preserves
           such positive source tokens and calculates in log-probability space; only a literal
           zero lacks the information needed for an exact Z or SE.
@@ -3863,7 +3863,7 @@ policies:
           reject - remove the affected variant and write it to the rejected-variant output with
             reason zero_p_missing_se.
         Example: with beta = 0.10, p = 0 and no SE or usable Z, 'approximate' at a
-          pvalue.clip_low of 1e-300 derives SE from a two-sided |Z| of about 37.07. That
+          pvalue.clip_low of 1e-307 derives SE from a two-sided |Z| of about 37.50. That
           SE is only a bound-based approximation; the true p-value may be much smaller.
         Scientific basis: the GWAS Catalog summary-statistics format requires precision metadata
           when any p-value equals zero. Prefer supplying SE, usable Z, -log10 p, or the original

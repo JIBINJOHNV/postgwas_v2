@@ -839,7 +839,7 @@ def test_recovery_includes_missing_pairs_in_denominator_and_replays_for_validati
     expected = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN) >= 100).select(
         (-pl.col(columns["pvalue_log_col"]) / math.log(10)).alias("lp")
     )["lp"].to_list()
-    assert expected == pytest.approx([270., 300., 400.])
+    assert expected == pytest.approx([270., 307., 400.])
     audit_input = frame.rename({
         SOURCE_INPUT_ROW_COLUMN: "input_row", "P": "input_p_source", "Z": "input_z_supplied",
         "BETA": "input_beta", "SE": "input_se",
@@ -960,8 +960,8 @@ def test_source_lp_zero_remains_p_one_even_with_zero_rejection():
 
 def test_positive_observation_at_the_export_ceiling_supports_recovery(tmp_path):
     frame = pl.DataFrame({
-        "P": ["1e-300", "0"],
-        "Z": [_two_sided_z_for_lp(300), _two_sided_z_for_lp(340)],
+        "P": ["1e-307", "0"],
+        "Z": [_two_sided_z_for_lp(307), _two_sided_z_for_lp(340)],
         SOURCE_INPUT_ROW_COLUMN: [10, 20],
     })
     mapping = {"pval_col": "P", "imp_z_col": "Z", "declared_pvalue_type": "raw"}
@@ -972,7 +972,7 @@ def test_positive_observation_at_the_export_ceiling_supports_recovery(tmp_path):
             "1", frame, mapping, policies=policies, decision=decisions, logger=logger,
         )
     assert qc["zero_p_recovered_capped"] == 1
-    assert result[columns["pval_col"]].to_list() == [1e-300, 1e-300]
+    assert result[columns["pval_col"]].to_list() == [1e-307, 1e-307]
     recorded = "\n".join(path.read_text() for path in tmp_path.glob("*.log"))
     audit = [
         json.loads(line.split("zero_p_record ", 1)[1])
@@ -981,7 +981,7 @@ def test_positive_observation_at_the_export_ceiling_supports_recovery(tmp_path):
     assert len(audit) == 1
     assert audit[0]["source_row"] == 20
     assert audit[0]["estimated_lp"] == pytest.approx(340.)
-    assert audit[0]["exported_lp"] == 300.
+    assert audit[0]["exported_lp"] == 307.
 
 
 @pytest.mark.parametrize("show_screen", [True, False])

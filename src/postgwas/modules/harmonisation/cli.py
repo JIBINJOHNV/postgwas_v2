@@ -880,8 +880,8 @@ def _add_harmonisation_options(
         metavar="P",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Set the raw-P table minimum in floor mode. Use 0 < P < 1 "
-            "with P/2 in the normal Float64 range",
+            "In floor mode, any P value below this cutoff is raised to the cutoff in the raw-P table. "
+            "For example, with a cutoff of 1e-307, 1e-310 becomes 1e-307",
             policy_defaults.get("pvalue.raw_p_floor"),
         ),
     )

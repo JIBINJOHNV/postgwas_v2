@@ -265,8 +265,8 @@ value, so P/2 remains normal for two-sided tail calculations. The default
   bypasses the agreement gate. Standard error and other variant QC still apply.
 
 LP means `−log10(P)`. A 1 LP difference is a factor of ten in P. With the
-packaged `pvalue.clip_low: 1e-300`, a supported estimate of LP 270 is written
-as 270 and LP 340 is written as 300. Reported positive probabilities keep
+packaged `pvalue.clip_low: 1e-307`, a supported estimate of LP 270 is written
+as 270 and LP 340 is written as 307. Reported positive probabilities keep
 their magnitude, including `1e-400`. A zero in an LP column means P = 1.
 If the study documents the largest raw P it reports as zero, set
 `pvalue.zero_reported_max_p`. PostGWAS checks the uncapped estimate against

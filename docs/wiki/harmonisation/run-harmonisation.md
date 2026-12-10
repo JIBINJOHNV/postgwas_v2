@@ -187,7 +187,7 @@ postgwas harmonisation \
   reconstructs a two-sided P from the study's Z-score or beta/SE, provided
   the study passes the agreement gate below, then caps the result at a
   configured −log₁₀(P) ceiling — a separate, YAML-only policy
-  (`pvalue.clip_low`, packaged at `1e-300`). `reject` drops the variant.
+  (`pvalue.clip_low`, packaged at `1e-307`). `reject` drops the variant.
   `force-cap` assigns the same ceiling to each reported zero that reaches
   this step, bypassing the agreement gate. The assigned value is a
   placeholder. Standard-error checks and other variant QC still apply.
@@ -629,7 +629,7 @@ postgwas harmonisation \
 
 | Option | What it does |
 | --- | --- |
-| `--zero-p-action ACTION` | Handles reported raw P = 0. Choices: `recover` (default) uses supplied Z or beta and SE when the study's agreement checks support recovery, then caps the result at a configured −log₁₀(P) ceiling (YAML-only policy `pvalue.clip_low`, packaged at `1e-300`). `reject` drops those variants. `force-cap` assigns the same ceiling as a placeholder to each reported zero that reaches the zero-P step, bypassing the agreement gate. Standard-error checks and other variant QC still apply. |
+| `--zero-p-action ACTION` | Handles reported raw P = 0. Choices: `recover` (default) uses supplied Z or beta and SE when the study's agreement checks support recovery, then caps the result at a configured −log₁₀(P) ceiling (YAML-only policy `pvalue.clip_low`, packaged at `1e-307`). `reject` drops those variants. `force-cap` assigns the same ceiling as a placeholder to each reported zero that reaches the zero-P step, bypassing the agreement gate. Standard-error checks and other variant QC still apply. |
 | `--z-p-tolerance-log10 LP` | Sets the largest allowed difference between reported and Z-based −log₁₀(P) for a pair to agree. Default `1.0`. A difference of 1 means a tenfold difference in P. This same tolerance also sets the separate, chromosome-level Z/P concordance check (`validation.z_pval_concordance`, `warn` by default), run on every other eligible variant with both Z and P — it excludes rows the zero-P policy already handled. |
 | `--zero-p-min-agreement-percent PERCENT` | Sets the required agreement percentage for recovery. Default `95`. Enter a number greater than 0 and at most 100. The denominator includes valid positive P rows even when they lack usable Z. The study and the relevant strong-signal band are checked. |
 | `--raw-p-output-action ACTION` | Controls the raw-P compatibility table. Choices: `floor` (default) raises very small positive P values up to `--raw-p-floor`. `preserve` writes the canonical decimal values through unchanged. The internal harmonised values and GWAS-VCF conversion are unaffected either way. |
