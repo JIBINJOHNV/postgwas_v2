@@ -46,8 +46,8 @@ and any filters. A directory name such as `EUR` is not sufficient provenance.
 | MAGMA | Matching PLINK genotypes and gene mapping; matching-ID gene sets for competitive gene-set analysis | [MAGMA](../modules/magma.md#input-requirements) |
 | GCTA gene/segment/set tests | Matching PLINK genotypes; gene coordinates for gene tests/GMT conversion; a native SNP-set list or GMT for set tests; fixed segments need no gene list | [GCTA gene analysis](../modules/gcta-gene.md#input-requirements) |
 | MAGMAcovar / single-cell integration | Gene-property matrices, an H5AD atlas and ID mapping for scDRS, or cell-type LD scores and `.ldcts` inputs for LDSC cell-type analysis | [MAGMAcovar](../modules/magmacovar.md#input-requirements), [Single-cell](../modules/single-cell.md#input-requirements) |
-| PoPS / K-POPS | Matching gene annotation and feature matrix or kernel resources | [PoPS](../modules/pops.md#input-requirements), [K-POPS](../modules/kpops.md#input-requirements) |
-| CALDERA / FLAMES | Compatible upstream results and method-specific annotations; selected FLAMES local modes also need VEP/CADD data | [CALDERA](../modules/caldera.md), [FLAMES](../modules/flames.md#input-requirements) |
+| Gene scoring | Matching gene annotation and feature matrix or kernel resources | [PoPS](../modules/pops.md#input-requirements), [K-POPS](../modules/kpops.md#input-requirements) |
+| Effector gene prioritisation | Compatible upstream results and method-specific annotations; selected FLAMES local modes also need VEP/CADD data | [CALDERA](../modules/caldera.md), [FLAMES](../modules/flames.md#input-requirements) |
 | GSA-MiXeR | BIM and annotation files, baseline/model/test GO tables, and LD or compatible load-library files | [MiXeR](../modules/mixer.md#input-requirements) |
 | Pathway enrichment | Gene symbols, network access, BioGRID key, registered DAVID email, and DSigDB GMT when that provider is needed | [Pathway enrichment](../modules/pathway-enrichment.md#input-requirements) |
 

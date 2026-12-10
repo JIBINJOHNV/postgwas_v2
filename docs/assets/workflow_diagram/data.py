@@ -89,7 +89,7 @@ BOXES = [
          tools=[("GCTA fastBAT", wiki("docs/wiki/modules/gcta-gene.md#pathway-fastbat-from-a-gmt-1")),
                 ("MAGMA", wiki("docs/wiki/modules/magma.md#positional-gene-and-gene-set-association")),
                 ("GSA-MiXeR", wiki("docs/wiki/modules/mixer.md#gsa-gene-set-analysis-1")),
-                ("mBAT-combo*", "https://github.com/JianYang-Lab/GCTA/blob/master/main/option.cpp#L978-L989")],
+                ("mBAT-combo", "https://yanglab.westlake.edu.cn/software/gcta/#mBAT-combo")],
          tools_label=""),
     dict(id="geneassoc", x=65.2, y=52, w=29.6, h=17, style=WHITE,
          title="Gene association\ntesting",
@@ -135,7 +135,7 @@ BOXES = [
                 ("STRINGdb", wiki("docs/wiki/modules/pathway-enrichment.md#what-the-analysis-does"))],
          tools_label=""),
     dict(id="gene_prioritisation", x=42, y=32, w=38, h=16, style=WHITE,
-         title="Gene prioritisation",
+         title="Gene scoring",
          href=wiki("docs/wiki/modules/pops.md"),
          desc=[],
          tools=[("PoPS", wiki("docs/wiki/modules/pops.md#pipeline-mode")),
@@ -159,7 +159,8 @@ BOXES = [
     # column, since that box now fills that space itself.
     dict(id="caldera_flames", x=42, y=20, w=116, h=10, style=WHITE,
          title="", href=None, desc=[], center=True, title_fontsize=13,
-         title_rich=[("CALDERA", wiki("docs/wiki/modules/caldera.md#pipeline-mode")),
+         title_rich=[("Effector gene prioritisation: ", None),
+                     ("CALDERA", wiki("docs/wiki/modules/caldera.md#pipeline-mode")),
                      (" and ", None),
                      ("FLAMES", wiki("docs/wiki/modules/flames.md#pipeline-mode"))]),
 ]
@@ -227,7 +228,6 @@ ARROWS = [
 ]
 
 FOOTNOTE = [
-    "* GCTA mBAT-combo tests pathway SNP sets in native GCTA. PostGWAS exposes its gene-based mode.",
     "Each analysis also requires its own compatible references and resources.",
 ]
 

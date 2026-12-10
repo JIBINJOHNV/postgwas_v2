@@ -217,7 +217,8 @@ cache and rebuild options. See also [Troubleshooting](../help/troubleshooting.md
 | **Gene, gene-set, and gene-property analysis** | [MAGMA](https://cncr.nl/research/magma/), [GCTA](https://yanglab.westlake.edu.cn/software/gcta/) |
 | **[Trait Architecture](../modules/trait-architecture.md)** | LDSC and MiXeR. Use the [optional native installer](../modules/trait-architecture.md#install-hdl-sumher-and-sbayess) for HDL, LDAK SumHer, and GCTB SBayesS. |
 | **Single-cell analysis** | [MAGMA](https://cncr.nl/research/magma/), [LDSC](https://github.com/CBIIT/ldsc), [scDRS](https://github.com/martinjzhang/scDRS) |
-| **Gene and effector-gene prioritisation** | [K-POPS](https://github.com/JasonTan-code/k-pops), [CALDERA](https://github.com/kheilbron/caldera), [Ensembl VEP](https://www.ensembl.org/info/docs/tools/vep/index.html) |
+| **Gene scoring** | [PoPS](https://github.com/FinucaneLab/pops), [K-PoPS](https://github.com/JasonTan-code/k-pops) |
+| **Effector gene prioritisation** | [CALDERA](https://github.com/kheilbron/caldera), [FLAMES](https://github.com/Marijn-Schipper/FLAMES), [Ensembl VEP](https://www.ensembl.org/info/docs/tools/vep/index.html) for local FLAMES annotation |
 | **Pathway and interaction enrichment** | Online services include [Enrichr](https://maayanlab.cloud/Enrichr/), [g:Profiler](https://biit.cs.ut.ee/gprofiler/), [DAVID](https://davidbioinformatics.nih.gov/), [ToppGene](https://toppgene.cchmc.org/), [STRING](https://string-db.org/), [OmniPath](https://omnipathdb.org/), [BioGRID](https://thebiogrid.org/), and [DGIdb](https://dgidb.org/). [WebGestaltR](https://github.com/bzhanglab/WebGestaltR) runs drug-signature enrichment using the [DSigDB GMT file](https://dsigdb.tanlab.org/DSigDBv1.0/download.html). |
 
 ## Next steps

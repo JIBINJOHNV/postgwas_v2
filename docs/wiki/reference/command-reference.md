@@ -17,10 +17,10 @@ inventory. The current public commands map to Wiki pages as follows.
 | `gcta_cojo` | GCTA-COJO conditional and joint analysis | [GCTA-COJO](../modules/gcta-cojo.md) |
 | `magmacovar` | MAGMA gene-property analysis | [MAGMAcovar](../modules/magmacovar.md) |
 | `single_cell` | MAGMA cell typing, scDRS, LDSC cell-type analysis | [Single-Cell Integration](../modules/single-cell.md) |
-| `pops` | PoPS gene prioritization | [PoPS](../modules/pops.md) |
-| `kpops` | Kernel-based K-POPS gene prioritization | [K-POPS](../modules/kpops.md) |
-| `caldera` | PoPS plus fine-mapped credible sets | [CALDERA](../modules/caldera.md) |
-| `flames` | Validated FLAMES effector-gene prioritization | [FLAMES](../modules/flames.md) |
+| `pops` | PoPS gene scoring | [PoPS](../modules/pops.md) |
+| `kpops` | Kernel-based K-PoPS gene scoring | [K-POPS](../modules/kpops.md) |
+| `caldera` | Effector gene prioritisation with CALDERA | [CALDERA](../modules/caldera.md) |
+| `flames` | Effector gene prioritisation with FLAMES | [FLAMES](../modules/flames.md) |
 | `trait_architecture` (pipeline) | LDSC, univariate MiXeR, HDL, SumHer, and SBayesS | [Trait Architecture](../modules/trait-architecture.md) |
 | `mixer` | MiXeR/GSA-MiXeR | [MiXeR](../modules/mixer.md) |
 | `visualization` (pipeline) | Association plots | [Visualization](../modules/visualization.md) |
