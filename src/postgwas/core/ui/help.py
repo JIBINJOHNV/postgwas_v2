@@ -46,6 +46,8 @@ _HELP_REQUIRED_ATTRIBUTE = "_postgwas_required_help"
 _NONBREAKING_DISPLAY_SPACE = "\ue000"
 _STYLED_DEFAULT_PLACEHOLDER = "\ue001%d\ue002"
 _WRAPPED_HELP_BLOCK_PREFIX = "\ue003"
+_CHOICE_BULLET = "• "
+_CHOICE_INDENT = "  "
 _STYLED_CHOICES_LABEL = (
     "[bold bright_yellow]Available options:[/bold bright_yellow]"
 )
@@ -107,10 +109,14 @@ class AlignedRichHelpFormatter(RawTextRichHelpFormatter):
         for logical_line in RawTextRichHelpFormatter._rich_split_lines(
             self, protected, width,
         ):
+            is_choice = logical_line.plain.startswith(_CHOICE_BULLET)
+            wrap_width = max(1, width - len(_CHOICE_INDENT)) if is_choice else width
             wrapped = RichHelpFormatter._rich_split_lines(
-                self, logical_line, width,
-            )
-            lines.extend(wrapped or [logical_line])
+                self, logical_line, wrap_width,
+            ) or [logical_line]
+            if is_choice:
+                wrapped[0] = Text(_CHOICE_INDENT) + wrapped[0]
+            lines.extend(wrapped)
         for line in lines:
             line.plain = line.plain.replace(_NONBREAKING_DISPLAY_SPACE, " ")
         return lines
@@ -170,7 +176,7 @@ def format_cli_choices(
     """Format the accepted values for one choice-constrained CLI option."""
     rows = [_STYLED_CHOICES_LABEL]
     for choice in choices:
-        row = f"• [bright_yellow]{escape(str(choice))}[/bright_yellow]"
+        row = f"{_CHOICE_BULLET}[bright_yellow]{escape(str(choice))}[/bright_yellow]"
         if descriptions is not None:
             row += f" — {escape(descriptions[choice])}"
         rows.append(row)

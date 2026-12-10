@@ -91,7 +91,12 @@ def test_strand_help_preserves_separate_actions(monkeypatch, width):
     assert [line.lstrip().split()[1] for line in block if line.lstrip().startswith("•")] == [
         "warn", "reject", "fail",
     ]
-    assert len({len(line) - len(line.lstrip()) for line in block if line.strip()}) == 1
+    label = next(line for line in block if line.strip() == "Available options:")
+    column = label.index("Available options:")
+    for line in block:
+        if line.strip():
+            expected_indent = 2 if line.lstrip().startswith("• ") else 0
+            assert line.index(line.lstrip()) == column + expected_indent
     assert any("Default: warn" in line for line in block)
 
 def test_retention_cli_resolves_all_policy_overrides():

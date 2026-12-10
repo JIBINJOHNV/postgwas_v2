@@ -698,7 +698,10 @@ def test_visualization_help_shows_case_insensitive_plot_options(validator, monke
     options = help_text.split("Plot selection:", 1)[1].split("Flags:", 1)[0]
     lines = options.strip("\n").splitlines()
     description_column = lines[0].index("Choose")
-    assert all(line.index(line.lstrip()) == description_column for line in lines[1:] if line.strip())
+    for line in lines[1:]:
+        if line.strip():
+            expected_indent = 2 if line.lstrip().startswith("• ") else 0
+            assert line.index(line.lstrip()) == description_column + expected_indent
     assert "(Default: both)" in " ".join(options.split())
     assert "Available options: • both • qq • manhattan" in " ".join(options.split())
     examples = help_text.split("Workflow examples", 1)[1]
