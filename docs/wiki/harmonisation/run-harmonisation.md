@@ -287,10 +287,10 @@ are absent from both output builds.
 
 ### Exclude palindromic SNPs from a run
 
-Use `--remove-palindromic` to exclude palindromic SNPs at or above a minimum
-MAF. The cutoff defaults to 0.40 when removal is enabled. The example below
-uses 0.42, which removes palindromic SNPs with working EAF between 0.42 and
-0.58, inclusive.
+Use `--remove-palindromic` to exclude palindromic SNPs with missing working
+EAF or MAF at or above the cutoff. The cutoff defaults to 0.40 when enabled. The example below
+uses 0.42, which also removes palindromic SNPs with working EAF between 0.42
+and 0.58, inclusive.
 
 ```console
 postgwas harmonisation \
@@ -523,7 +523,7 @@ workflow requires delivery of the input build. The YAML keys are
 | `--mhc-chrom CHROM` | Sets the chromosome for interval exclusion. Default is `6`. |
 | `--mhc-start POSITION` | Sets the one-based inclusive start in the input build. Default is `25000000`. |
 | `--mhc-end POSITION` | Sets the one-based inclusive end in the input build. Default is `35000000`. |
-| `--remove-palindromic` | Enables palindromic SNP removal after EAF assignment and checks in Chromosome Step 04. Default is off. |
+| `--remove-palindromic` | Removes palindromic SNPs with missing working EAF or MAF at or above the cutoff in Chromosome Step 04. Default is off. |
 | `--palindromic-maf-min FLOAT` | Sets the inclusive minimum MAF for `--remove-palindromic`. Default is `0.40`. Valid values range from `0` to `0.50`. Use `0` to remove all remaining palindromic SNPs. |
 
 <a id="computing-resources"></a>
@@ -556,7 +556,7 @@ workflow requires delivery of the input build. The YAML keys are
 
 | Option | What it does |
 | --- | --- |
-| `--strand-mode MODE` | SNP orientation mode. Choices `auto` and `reference_aligned`. Default `auto`. |
+| `--strand-mode VALUE` | Set how PostGWAS determines the study's strand. `auto` infers strand by matching informative SNPs to the reference file. `reference_aligned` declares that the study already uses the reference strand. Default `auto`. |
 | `--strand-unmatched-action ACTION` | No compatible panel allele pair. Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible rows to GWAS-to-VCF for REF matching. |
 | `--strand-ambiguous-action ACTION` | Choices `retain`, `reject`, and `fail`. Default `retain` forwards eligible non-palindromic rows to GWAS-to-VCF in their reported allele order. |
 | `--strand-multiallelic-action ACTION` | Choices `assume-pairwise`, `reject`, and `fail`. Default `assume-pairwise` permits a uniquely oriented effect swap with an approved external ALT-frequency source. |

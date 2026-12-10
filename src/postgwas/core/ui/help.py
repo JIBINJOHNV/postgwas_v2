@@ -1,7 +1,7 @@
 """Consistent, readable command-line help formatting."""
 
 import argparse
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 import re
 import shutil
 
@@ -164,8 +164,19 @@ def help_with_conditional_requirement(description: str, condition: str) -> str:
     )
 
 
-def format_cli_choices(choices: Iterable[object]) -> str:
+def format_cli_choices(
+    choices: Iterable[object], *, descriptions: Mapping[object, str] | None = None,
+) -> str:
     """Format the accepted values for one choice-constrained CLI option."""
+    if descriptions is not None:
+        return "\n".join((
+            _STYLED_CHOICES_LABEL,
+            *(
+                "[bright_yellow]%s[/bright_yellow] — %s"
+                % (escape(str(choice)), escape(descriptions[choice]))
+                for choice in choices
+            ),
+        ))
     rendered = ", ".join(escape(str(choice)) for choice in choices)
     return "%s [bright_yellow]%s[/bright_yellow]" % (
         _STYLED_CHOICES_LABEL,
@@ -173,14 +184,19 @@ def format_cli_choices(choices: Iterable[object]) -> str:
     )
 
 
-def help_with_choices(description: str, choices: Iterable[object]) -> str:
+def help_with_choices(
+    description: str, choices: Iterable[object], *,
+    descriptions: Mapping[object, str] | None = None,
+) -> str:
     """Append a consistently styled list of accepted CLI values once."""
     if _STYLED_CHOICES_LABEL in description:
         return description
     choice_values = tuple(choices)
     if not choice_values:
         return description
-    rendered = format_cli_choices(choice_values)
+    rendered = format_cli_choices(choice_values, descriptions=descriptions)
+    if descriptions is not None:
+        return f"{description.rstrip()}\n{rendered}"
     return "%s %s." % (description.rstrip(), rendered)
 
 

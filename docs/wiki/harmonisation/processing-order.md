@@ -797,10 +797,10 @@ stop chromosome processing.
 At the end of Step 04, `--remove-palindromic` optionally excludes A/T and C/G
 SNPs using the final working EAF. The default cutoff is MAF 0.40 when removal
 is enabled. For a positive minimum MAF `t`, PostGWAS removes palindromic SNPs
-with working EAF in the inclusive interval from `t` to `1 − t`. The working
+with missing working EAF or working EAF in the inclusive interval from `t`
+to `1 − t`. The working
 EAF can come from the study column, an approved external or replacement file,
-or an explicitly enabled orientation-panel fallback. Rows with no usable EAF
-remain subject to the existing EAF policies. Set `--palindromic-maf-min 0` to
+or an explicitly enabled orientation-panel fallback. Set `--palindromic-maf-min 0` to
 remove every palindromic SNP still present in Step 04, including rows without
 EAF. The filter runs before Step 05 and GWAS-to-VCF, so excluded rows are
 absent from both output builds. If the filter removes the last row on a

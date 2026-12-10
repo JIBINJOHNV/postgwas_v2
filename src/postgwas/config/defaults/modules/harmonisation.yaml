@@ -2187,7 +2187,7 @@ policies:
     remove_palindromic:
       default: false
       help: |-
-        What it does: Excludes palindromic SNPs using allele.palindromic_maf_min.
+        What it does: Excludes palindromic SNPs with missing working EAF or MAF at or above allele.palindromic_maf_min.
         When it applies: At the end of chromosome step 04, after assigning and checking the working EAF.
         Values: false skips the filter. true applies it before exporting either build.
         Example: --remove-palindromic enables removal.
@@ -2201,11 +2201,11 @@ policies:
       help: |-
         What it does: Sets the inclusive minimum MAF for palindromic SNP removal.
         When it applies: At the end of chromosome step 04 when allele.remove_palindromic is true.
-        Values: 0 removes all remaining palindromic SNPs, including those missing EAF.
+        Values: 0 removes all remaining palindromic SNPs.
           A positive value up to 0.50 uses the final working EAF from the selected source.
-          Rows with no usable EAF remain subject to the existing frequency policies.
+          Palindromic SNPs with missing working EAF are removed at every cutoff.
         Example: --remove-palindromic --palindromic-maf-min 0.42 excludes palindromic SNPs
-          with working EAF between 0.42 and 0.58, inclusive.
+          with missing working EAF or working EAF between 0.42 and 0.58, inclusive.
       origin: allele_frequency.py:harmonise_allele_frequency
       recommendation: null
       type: float
@@ -2774,9 +2774,7 @@ policies:
     mode:
       default: auto
       cli_help: |-
-        Choose how to align the reported effect to ALT.
-        • auto checks both SNP strands and allele orders.
-        • reference_aligned checks both allele orders on the declared reference strand.
+        Set how PostGWAS determines the GWAS study's strand.
       help: |-
         What it does: Selects how study alleles are oriented, while always validating every retained
           row against the selected build's configured CHROM/POS/REF/ALT/AF reference.

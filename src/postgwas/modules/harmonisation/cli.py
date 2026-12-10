@@ -67,6 +67,7 @@ from postgwas.core.ui import (
     AlignedRichHelpFormatter,
     format_cli_default,
     format_cli_examples,
+    help_with_choices,
     help_with_default,
     screen_field,
     screen_line,
@@ -586,8 +587,8 @@ def get_harmonisation_parser(add_help: bool = False) -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         metavar="PATH",
         help=(
-            "REQUIRED. CSV or TSV file listing each GWAS dataset and the names "
-            "of its columns. See examples/configs/harmonisation for templates."
+            "REQUIRED. GWAS files and column names (CSV/TSV). "
+            "See examples/configs/harmonisation for templates."
         ),
     )
     files.add_argument(
@@ -636,6 +637,7 @@ def _add_harmonisation_options(
     harmonisation = configuration.modules.harmonisation
     policy_defaults = load_policies(harmonisation.policies)
     zero_p_policy = POLICIES["pvalue.zero_action"]
+    raw_p_output_policy = POLICIES["pvalue.raw_p_output_action"]
     minimum_zero_p_agreement = policy_defaults.get(
         "validation.study_z_p_recovery_agreement_fraction"
     )
@@ -665,9 +667,7 @@ def _add_harmonisation_options(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Exclude chromosome X after configured label normalization, before "
-            "quality checks and study-wide decisions. Excluded rows are counted "
-            "with their original provenance; X-specific references are not required",
+            "Exclude chromosome X variants from the analysis",
             policy_defaults.get("chromosome.exclude_x"),
         ),
     )
@@ -676,8 +676,7 @@ def _add_harmonisation_options(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Exclude rows with different effect- and other-allele lengths after allele "
-            "validation, before chromosome processing. Applies to both output builds",
+            "Remove insertion and deletion variants",
             policy_defaults.get("allele.remove_indels"),
         ),
     )
@@ -686,7 +685,8 @@ def _add_harmonisation_options(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Remove palindromic SNPs using --palindromic-maf-min after assigning and checking EAF",
+            "Remove palindromic SNPs if their allele frequency is missing or their "
+            "MAF is at or above the cutoff",
             policy_defaults.get("allele.remove_palindromic"),
         ),
     )
@@ -696,9 +696,8 @@ def _add_harmonisation_options(
         metavar="FLOAT",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Set the inclusive minimum MAF for --remove-palindromic (0 to 0.50). "
-            "Use 0 to remove all palindromic SNPs, including rows with missing EAF. "
-            "Positive cutoffs use the working EAF",
+            "Set the minor allele frequency cutoff (0 to 0.50). "
+            "Use 0 to remove all palindromic SNPs",
             policy_defaults.get("allele.palindromic_maf_min"),
         ),
     )
@@ -707,8 +706,7 @@ def _add_harmonisation_options(
         action="store_true",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Exclude variants in the configured interval after coordinate and allele validation. "
-            "The interval uses input-build coordinates and can target any supported chromosome",
+            "Remove variants in the configured interval using input-build coordinates",
             policy_defaults.get("chromosome.remove_mhc"),
         ),
     )
@@ -765,10 +763,21 @@ def _add_harmonisation_options(
             {"choices": policy.validator.members, "metavar": "VALUE"}
             if policy.type == "enum" else {"type": float, "metavar": "FLOAT"}
         )
+        default = policy_defaults.get(policy.key)
+        help_text = f"{policy.cli_help}\n{format_cli_default(default)}"
+        if policy.key == "strand.mode":
+            help_text = help_with_choices(
+                help_with_default(policy.cli_help, default),
+                policy.validator.members,
+                descriptions={
+                    "auto": "Infer strand by matching informative SNPs to the reference file.",
+                    "reference_aligned": "Declare that the study already uses the reference strand.",
+                },
+            )
         add(
             policy_groups[policy.group], "--" + name,
             default=argparse.SUPPRESS,
-            help=f"{policy.cli_help}\n{format_cli_default(policy_defaults.get(policy.key))}",
+            help=help_text,
             **kwargs,
         )
     add(
@@ -800,11 +809,9 @@ def _add_harmonisation_options(
         default=argparse.SUPPRESS,
         metavar="VALUE",
         help=(
-            "Explicitly assign one INFO value to every variant only for datasets "
-            "that provide neither an internal INFO column nor an external INFO "
-            "file. Must be between 0 and 1. Internal INFO has first priority and "
-            "external INFO has second priority. The assigned value is logged as "
-            "user-provided, not measured per variant."
+            "Assign one INFO value (0 to 1) to all variants only when neither an "
+            "internal INFO column nor an external INFO file is supplied. Internal "
+            "INFO takes priority over external INFO."
         ),
     )
     statistics = parser.add_argument_group("P-value recovery and output")
@@ -813,12 +820,18 @@ def _add_harmonisation_options(
         choices=zero_p_policy.validator.members,
         default=argparse.SUPPRESS,
         metavar="ACTION",
-        help=help_with_default(
-            "Handle raw P = 0. recover estimates a two-sided P from supplied Z "
-            "or beta and SE when study agreement supports it, then applies the "
-            "configured LP ceiling. reject removes the variant. force-cap "
-            "assigns the ceiling directly and bypasses the agreement gate",
-            policy_defaults.get("pvalue.zero_action"),
+        help=help_with_choices(
+            help_with_default(
+                "Handle reported P = 0. The zero-P floor is set by YAML pvalue.clip_low "
+                f"(currently {policy_defaults.get('pvalue.clip_low')})",
+                policy_defaults.get("pvalue.zero_action"),
+            ),
+            zero_p_policy.validator.members,
+            descriptions={
+                "recover": "If agreement passes, estimate two-sided P from Z or beta and SE, then apply the zero-P floor.",
+                "reject": "Remove the variant.",
+                "force-cap": "Assign the zero-P floor without checking agreement.",
+            },
         ),
     )
     add(
@@ -827,9 +840,8 @@ def _add_harmonisation_options(
         default=argparse.SUPPRESS,
         metavar="LP",
         help=help_with_default(
-            "Maximum absolute difference between reported and Z-based "
-            "-log10(P) for a pair to agree. An LP difference of 1 corresponds "
-            "to a tenfold difference in P",
+            "Set the maximum absolute -log10(P) difference between reported and "
+            "Z-based P for recovery and Z/P QC. A difference of 1 means tenfold in P",
             policy_defaults.get("validation.z_pval_tolerance_log10"),
         ),
     )
@@ -839,23 +851,27 @@ def _add_harmonisation_options(
         default=argparse.SUPPRESS,
         metavar="PERCENT",
         help=help_with_default(
-            "Minimum share of valid positive P rows that must agree for "
-            "recovery. Includes rows with no usable Z in the denominator. "
-            "Applies to the study and relevant strong-signal band. "
-            "Enter a value greater than 0 and at most 100",
+            "Set the agreement required for recovery (>0 to 100%%) study-wide "
+            "and in the relevant strong-signal band. Count all valid positive P "
+            "rows in the denominator, even without usable Z",
             f"{minimum_zero_p_agreement * 100:g}%%",
         ),
     )
     add(
         statistics, "--raw-p-output-action",
-        choices=POLICIES["pvalue.raw_p_output_action"].validator.members,
+        choices=raw_p_output_policy.validator.members,
         metavar="ACTION",
         default=argparse.SUPPRESS,
-        help=help_with_default(
-            "Choose how to write positive P-values in the raw-P compatibility table. "
-            "floor raises values below the cutoff to that cutoff. preserve writes the "
-            "canonical decimal value. GWAS-VCF conversion uses the harmonised values",
-            policy_defaults.get("pvalue.raw_p_output_action"),
+        help=help_with_choices(
+            help_with_default(
+                "Write positive P in the raw-P compatibility table. GWAS-VCF uses harmonised values",
+                policy_defaults.get("pvalue.raw_p_output_action"),
+            ),
+            raw_p_output_policy.validator.members,
+            descriptions={
+                "floor": "Raise values below --raw-p-floor to that minimum.",
+                "preserve": "Keep canonical decimal values.",
+            },
         ),
     )
     add(
@@ -864,8 +880,8 @@ def _add_harmonisation_options(
         metavar="P",
         default=argparse.SUPPRESS,
         help=help_with_default(
-            "Minimum raw P written in floor mode. Use a positive probability below one "
-            "whose half stays in the normal Float64 range",
+            "Set the raw-P table minimum in floor mode. Use 0 < P < 1 "
+            "with P/2 in the normal Float64 range",
             policy_defaults.get("pvalue.raw_p_floor"),
         ),
     )

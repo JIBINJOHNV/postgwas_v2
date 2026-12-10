@@ -3,10 +3,28 @@
 import argparse
 
 import pytest
+from rich.text import Text
 
 from postgwas.core.errors import ConfigurationError
 from postgwas.modules.harmonisation import cli
 from postgwas.modules.harmonisation.policies import load_policies
+
+
+@pytest.mark.parametrize("option", ["--strand-mode", "--zero-p-action", "--raw-p-output-action"])
+def test_harmonisation_help_explains_each_choice_on_a_coloured_row(option):
+    parser = cli.get_harmonisation_parser()
+    action = next(action for action in parser._actions if option in action.option_strings)
+    markup = Text.from_markup(action.help)
+    colours = [(markup.plain[span.start:span.end], span.style) for span in markup.spans]
+    assert ("Default:", "bold green") in colours
+    assert ("Available options:", "bold bright_yellow") in colours
+    for choice in action.choices:
+        assert (choice, "bright_yellow") in colours
+
+    lines = [line.strip() for line in parser.format_help().splitlines()]
+    start = next(index for index, line in enumerate(lines) if line.startswith(option))
+    end = next(index for index in range(start + 1, len(lines)) if lines[index].startswith("--"))
+    assert [line.partition(" — ")[0] for line in lines[start:end] if " — " in line] == list(action.choices)
 
 
 def test_strand_cli_options_use_packaged_choices_and_no_argparse_defaults():
@@ -499,11 +517,12 @@ def test_palindromic_filter_rejects_invalid_cutoffs(value):
     ("enable", "cutoff", "external", "fallback", "expected"),
     [
         (False, 0.42, False, False, []),
-        (True, 0.42, False, False, [1, 2, 5]),
-        (True, 0.42, True, False, [1, 2, 5]),
+        (True, 0.42, False, False, [1, 2, 5, 6]),
+        (True, 0.42, True, False, [1, 2, 5, 6]),
         (True, 0.42, True, True, [1, 2, 5, 6]),
         (True, 0.0, True, False, [1, 2, 3, 4, 5, 6]),
-        (True, 0.5, False, False, [5]),
+        (True, 0.5, False, False, [5, 6]),
+        (True, 0.05, False, False, [1, 2, 3, 4, 5, 6]),
     ],
 )
 def test_palindromic_filter_uses_the_selected_working_eaf(

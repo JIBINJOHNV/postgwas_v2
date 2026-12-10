@@ -4204,7 +4204,7 @@ def harmonise_allele_frequency(
                     pl.col(std_cols["ea"]), pl.col(std_cols["oa"])
                 )
                 if minimum_maf > 0:
-                    exclude = exclude & frequency.is_between(minimum_maf, upper_eaf)
+                    exclude = exclude & frequency.is_between(minimum_maf, upper_eaf).fill_null(True)
                 frequency_source = qc_info["decision_source"]
                 row_source = pl.lit(frequency_source)
                 if fallback_column is not None:
