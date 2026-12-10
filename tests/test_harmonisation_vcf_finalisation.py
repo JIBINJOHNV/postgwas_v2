@@ -333,3 +333,86 @@ def test_indexed_vcf_report_distinguishes_retained_chromosomes_from_header(
         assert "Chromosome count (index) : 2" in screen
         assert "Chromosomes with variants : 1, 3" in screen
         assert "Contigs declared in VCF header : 1–3" in screen
+
+
+@pytest.mark.skipif(not shutil.which("bcftools"), reason="bcftools is required")
+@pytest.mark.parametrize(
+    ("selection", "published"),
+    [("GRCh37", {"GRCh37"}), ("GRCh38", {"GRCh38"}), ("both", {"GRCh37", "GRCh38"})],
+)
+def test_unannotated_build_publication_with_native_bcftools(tmp_path, selection, published):
+    from postgwas.modules.harmonisation import vcf_processing
+    from postgwas.modules.harmonisation.policies import default_policies
+    from postgwas.modules.harmonisation.service import _resolved_harmonisation_outputs
+
+    requires_conversion = "GRCh38" in published
+    if not shutil.which("tabix"):
+        pytest.skip("tabix is required")
+    if requires_conversion and "liftover" not in _bcftools("plugin", "-l", capture_output=True).stdout.splitlines():
+        pytest.skip("bcftools liftover plugin is required")
+    config = load_configuration().modules.harmonisation
+    layout = dict(config.output_layout.root)
+    vcf_config = config.vcf_processing.model_dump()
+    values = dict(dataset_id="study", chromosome="1", build="GRCh37", target_build="GRCh38")
+    raw = tmp_path / layout["chromosome_raw_vcf"].format(**values)
+    fasta = tmp_path / "source.fa"
+    target = tmp_path / "target.fa"
+    chain = tmp_path / "source_to_target.chain"
+    fasta.write_text(">1\n" + "A" * 20 + "\n")
+    if requires_conversion:
+        target.write_text(">1\n" + "AAAAG" + "A" * 15 + "\n")
+        chain.write_text("chain 1 1 20 + 0 20 1 20 + 0 20 1\n20\n\n")
+    columns = ("AF", "AFR", "EAS", "EUR", "SAS")
+    info = [f'##INFO=<ID={tag},Number=A,Type=Float,Description="ALT frequency">' for tag in columns]
+    formats = [
+        f'##FORMAT=<ID={tag},Number=A,Type=Float,Description="Statistic">'
+        for tag in ("AF", "ES", "SE", "EZ", "LP")
+    ]
+    variant = "1\t5\trs1\tA\tG\t.\tPASS\t" + ";".join(f"{tag}=0.2" for tag in columns)
+    vcf = "\n".join([
+        "##fileformat=VCFv4.2", "##contig=<ID=1,length=20>", *info, *formats,
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tstudy",
+        variant + "\tAF:ES:SE:EZ:LP\t0.2:0.4:0.2:2:1.34", "",
+    ])
+    _bcftools("view", "-Oz", "-o", raw, "-", input=vcf)
+    _bcftools("index", "-t", raw)
+    policies = default_policies().with_overrides({
+        "vcf.consequence_annotation_enabled": False,
+        "vcf.output_builds": selection,
+    })
+    executables = {name: shutil.which(name) for name in ("bash", "bcftools", "tabix")}
+    vcf_processing.annotate_and_liftover_vcf(
+        str(tmp_path), "study", "1", str(raw), str(raw), str(fasta),
+        str(target), None, str(chain), "GRCh37", 1, layout, executables,
+        vcf_config, policies=policies,
+    )
+    transcript = (tmp_path / layout["bcftools_transcript"].format(**values)).read_text()
+    assert "STEP3_CSQ" not in transcript
+    assert ("STEP4_LIFTOVER" in transcript) is requires_conversion
+
+    merged = vcf_processing.concat_vcfs_by_build(
+        str(tmp_path), "study", "GRCh37", ["1"], 1, layout, executables,
+        vcf_config, policies=policies,
+    )
+    outputs = _resolved_harmonisation_outputs(
+        tmp_path, "study", "GRCh37", layout, vcf_config, policies=policies,
+    )
+    assert set(outputs) == published | {"gwas2vcf"}
+    for build in ("GRCh37", "GRCh38"):
+        final = tmp_path / layout["merged_build_vcf"].format(dataset_id="study", build=build)
+        assert final.is_file() is (build in published)
+        if build not in published:
+            continue
+        header = _bcftools("view", "-h", final, capture_output=True).stdout
+        assert f"##genome_build={build}" in header
+        assert "BCSQ" not in header
+        assert Path(f"{final}.tbi").is_file()
+        row = _bcftools(
+            "query", "-f", "%REF\t%ALT[\t%AF\t%ES\t%EZ]\n", final, capture_output=True,
+        ).stdout.strip().split("\t")
+        assert row[:2] == (["A", "G"] if build == "GRCh37" else ["G", "A"])
+        assert [float(value) for value in row[2:]] == pytest.approx(
+            [0.2, 0.4, 2.0] if build == "GRCh37" else [0.8, -0.4, -2.0]
+        )
+    if "GRCh37" not in published:
+        assert Path(merged["grch37"]) == tmp_path / layout["merged_qc_vcf"].format(**values)

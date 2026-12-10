@@ -34,7 +34,9 @@ from postgwas.modules.harmonisation.cli import (
     run_harmonisation,
 )
 from postgwas.modules.harmonisation.vcf_processing import require_binaries
-from postgwas.modules.harmonisation.policies import load_policies
+from postgwas.modules.harmonisation.policies import (
+    load_policies, published_output_builds, requires_liftover,
+)
 from postgwas.modules.harmonisation.resource_preflight import (
     preflight_resource_identities,
     resource_preflight_file_paths,
@@ -230,6 +232,15 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
     """Validate exact PRED-LD files and downstream harmonisation executables."""
     module = configuration.modules.imputation
     _require_imputation_arguments(configuration)
+    harmonisation = configuration.modules.harmonisation
+    policies = load_policies(harmonisation.policies)
+    build = module.genome_build.value
+    target_build = harmonisation.vcf_processing.target_builds[build]
+    if build not in published_output_builds(policies, build, target_build):
+        raise ValueError(
+            "Invalid argument --output-builds. Post-imputation harmonisation "
+            "must publish the pipeline input build %s." % build
+        )
     resource_root = Path(configuration.resources.root).expanduser().resolve()
     if not resource_root.is_dir():
         raise ValueError(
@@ -257,8 +268,7 @@ def _validate_imputation_resources(configuration) -> PredLDPipelineResources:
     executables = require_binaries(
         harmonisation_executable_requirements(configuration),
         plugins=(configuration.modules.harmonisation.vcf_processing.liftover_plugin,)
-        if load_policies(configuration.modules.harmonisation.policies).get("vcf.liftover_enabled")
-        else (),
+        if requires_liftover(policies, build) else (),
     )
     support_files = [script, script.with_name("pred_ld.py"), script.with_name("pred_ld_functions.py")]
     support_files.extend(

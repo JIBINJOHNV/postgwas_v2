@@ -688,3 +688,43 @@ def test_source_only_preflight_skips_liftover_plugin_and_target_files(monkeypatc
         "1", resources, require_default_eaf=False, liftover_enabled=False,
     )
     assert checked == {*resources.values(), "source.fa.fai"}
+
+
+def test_annotation_and_output_build_cli_overrides():
+    from postgwas.modules.harmonisation import cli
+    from postgwas.modules.harmonisation.policies import load_policies
+
+    config = cli.resolve_harmonisation_configuration([
+        "--no-consequence-annotation", "--output-builds", "GRCh38",
+    ])
+    policies = load_policies(config.modules.harmonisation.policies)
+    assert policies.get("vcf.consequence_annotation_enabled") is False
+    assert policies.get("vcf.output_builds") == "GRCh38"
+
+
+def test_output_build_help_displays_shared_defaults_and_choices():
+    from postgwas.modules.harmonisation import cli
+
+    help_text = " ".join(cli.get_harmonisation_parser().format_help().split())
+    assert "--output-builds BUILD" in help_text
+    assert "Default: both" in help_text
+    assert "Available options: GRCh37, GRCh38, both." in help_text
+
+
+def test_no_liftover_rejects_an_explicit_request_for_both_builds():
+    from postgwas.modules.harmonisation import cli
+    from postgwas.core.errors import ConfigurationError
+
+    with pytest.raises(ConfigurationError, match="Publishing both builds requires liftover"):
+        cli.resolve_harmonisation_configuration(["--no-liftover", "--output-builds", "both"])
+
+
+def test_output_build_selector_preserves_legacy_no_liftover_and_rejects_conversion():
+    from postgwas.modules.harmonisation.policies import default_policies, published_output_builds
+
+    policies = default_policies().with_overrides({"vcf.liftover_enabled": False})
+    assert published_output_builds(policies, "GRCh37", "GRCh38") == ("GRCh37",)
+    with pytest.raises(ValueError, match="Publishing GRCh38 from GRCh37 requires liftover"):
+        published_output_builds(
+            policies.with_overrides({"vcf.output_builds": "GRCh38"}), "GRCh37", "GRCh38",
+        )

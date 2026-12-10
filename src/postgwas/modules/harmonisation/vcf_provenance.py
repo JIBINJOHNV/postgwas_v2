@@ -17,6 +17,7 @@ from postgwas.modules.harmonisation.effect_from_z import (
     describe_effect_from_z_reconstruction,
     resolve_effect_trait_type,
 )
+from postgwas.modules.harmonisation.policies import consequence_annotation_enabled
 from postgwas.modules.harmonisation.vcf_processing import CONSEQUENCE_ANNOTATION_MODE
 from postgwas.modules.harmonisation.study_properties import selected_eaf_replacement
 
@@ -575,7 +576,10 @@ def build_harmonisation_vcf_provenance(
         "target_fasta_files": paths("target_fasta"),
         "liftover_chain_files": paths("chain_file"),
         "annotation_files": paths("annot_path"),
-        "consequence_annotation": CONSEQUENCE_ANNOTATION_MODE,
+        "consequence_annotation": (
+            CONSEQUENCE_ANNOTATION_MODE if consequence_annotation_enabled(policies)
+            else "skipped_by_request"
+        ),
         "dbsnp_reference_files": paths("dbsnp_file"),
         "strand_consensus": str(study_decisions.get("strand") or missing),
         "strand_reference_column": str(

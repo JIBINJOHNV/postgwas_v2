@@ -62,6 +62,11 @@ to review before using the output.
 
 ## Primary VCFs
 
+`--output-builds` controls which indexed build-specific GWAS-VCFs are delivered.
+Both are selected by default. Target-only runs keep the source merge
+as a QC intermediate until successful finalisation. Liftover rejections remain
+separate audit artifacts.
+
 Chromosome screen summaries use separate labelled sections in processing order:
 effect-scale conversion, strand/allele alignment and EAF, sample size, effect
 inputs, p-values, SE, Z, effect QC, INFO, identifiers and final completeness.
@@ -120,6 +125,9 @@ primary VCFs are reindexed and checked before publication. Optional concordance
 reads the final input-build VCF afterwards.
 
 ### Consequence annotations
+
+With `--no-consequence-annotation`, PostGWAS omits `INFO/BCSQ` and records
+the skip in the run manifest and VCF provenance.
 
 `INFO/BCSQ` reports per-record consequences from `bcftools csq --local-csq`.
 It does not establish joint haplotype effects. Intergenic records can legitimately

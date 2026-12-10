@@ -366,11 +366,10 @@ def _unlink(path, logger=None):
 
 
 def remove_merged_gwas2vcf_intermediate(
-    vcf_path, *, output_directory, logger=None,
+    vcf_path, *, output_directory, logger=None, label="raw GWAS-to-VCF intermediate",
 ):
-    """Delete one validated raw adapter VCF and its exact tabix/CSI indexes.
+    """Delete a validated intermediate VCF and its exact tabix/CSI indexes.
 
-    The caller supplies the path resolved from ``output_layout.merged_raw_vcf``.
     Wildcards are deliberately forbidden so cleanup cannot affect another study
     or either final build-specific VCF. A cleanup error is fatal: a successful
     run must not claim that the configured intermediate was removed when it was
@@ -382,18 +381,18 @@ def remove_merged_gwas2vcf_intermediate(
         raw_vcf.resolve(strict=False).relative_to(output_root)
     except ValueError as exc:
         raise RuntimeError(
-            "Refusing to remove GWAS-to-VCF intermediate outside the dataset "
-            "output directory %s: %s." % (output_root, raw_vcf)
+            "Refusing to remove the %s outside the dataset "
+            "output directory %s: %s." % (label, output_root, raw_vcf)
         ) from exc
     if raw_vcf.is_symlink():
         raise RuntimeError(
-            "Refusing to remove the GWAS-to-VCF intermediate because its "
-            "configured path is a symbolic link: %s." % raw_vcf
+            "Refusing to remove the %s because its "
+            "configured path is a symbolic link: %s." % (label, raw_vcf)
         )
     if not raw_vcf.is_file() or raw_vcf.stat().st_size == 0:
         raise RuntimeError(
-            "Cannot remove the validated GWAS-to-VCF intermediate because it "
-            "is missing or empty: %s." % raw_vcf
+            "Cannot remove the validated %s because it "
+            "is missing or empty: %s." % (label, raw_vcf)
         )
 
     candidates = [
@@ -406,8 +405,7 @@ def remove_merged_gwas2vcf_intermediate(
             continue
         if path.is_symlink() or not path.is_file():
             raise RuntimeError(
-                "Refusing to remove an invalid index path for the GWAS-to-VCF "
-                "intermediate: %s." % path
+                "Refusing to remove an invalid index path for the %s: %s." % (label, path)
             )
     removed = []
     for path in candidates:
@@ -417,17 +415,17 @@ def remove_merged_gwas2vcf_intermediate(
             path.unlink()
         except OSError as exc:
             raise RuntimeError(
-                "Could not remove the GWAS-to-VCF intermediate artifact %s: %s."
-                % (path, exc)
+                "Could not remove the %s artifact %s: %s."
+                % (label, path, exc)
             ) from exc
         removed.append(path)
 
     _emit(
         logger,
-        "Removed raw GWAS-to-VCF intermediate after successful final "
+        "Removed %s after successful final "
         "validation: %s%s."
         % (
-            raw_vcf,
+            label, raw_vcf,
             " (and %d index file(s))" % (len(removed) - 1)
             if len(removed) > 1 else "",
         ),

@@ -198,7 +198,7 @@ row below is a real hand-off; the representation changes only where shown.
 | [Chromosome step 13](#chromosome-step-13--check-required-output-fields) | rows that meet the required-field rules, including eligible rows still awaiting the converter's REF check | per-chromosome table |
 | [Chromosome step 14](#chromosome-step-14--export-adapter-input) | a TSV plus a JSON column mapping the adapter understands | adapter input |
 | [Chromosome step 15](#chromosome-step-15--gwas-to-vcf-conversion) | a first VCF in the study's input build, with effects expressed relative to ALT | indexed per-chromosome VCF |
-| [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | a normalized, dbSNP- and AF-annotated VCF in both builds | per-chromosome VCF ×2 builds |
+| [Chromosome step 16](#chromosome-step-16--normalize-annotate-and-lift-over) | a normalized, dbSNP- and AF-annotated VCF with optional consequences and liftover | per-chromosome VCFs for selected builds and source QC |
 | [Post-merge step 1](#post-merge-step-1--merge-chromosome-vcfs) | one whole-genome VCF per build | merged, bgzipped, indexed VCF |
 | [Post-merge step 5](#post-merge-step-5--finish-the-dataset) | a validated, QC-assessed deliverable | the file downstream modules consume |
 
@@ -986,7 +986,11 @@ bcftools:
 9. normalizes and splits target-build records, globally sorts them, removes
    exact duplicates, then compresses, indexes, and counts the final VCF.
 
-With `--no-liftover`, Step 16 ends after source-build annotation (item 5).
+With `--no-consequence-annotation`, Step 16 uses the indexed reference-frequency
+VCF as its source for merge and any requested liftover. With `--no-liftover` or
+when the selected output build matches the input, Step 16 ends after preparing
+the source VCF. `--output-builds` selects which build merges are delivered.
+A target-only run keeps the source merge temporarily for source-build QC.
 Only the indexed input-build VCF is merged and published. Liftover counts
 are not applicable.
 

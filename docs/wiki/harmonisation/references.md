@@ -13,7 +13,7 @@ subject to the configured chromosome policy.
 | dbSNP VCF | Annotate matching variants with dbSNP identifiers | One BGZF-compressed VCF per chromosome and build, with a `.tbi` or `.csi` index. The default source label is `dbSNP157`. |
 | Allele-orientation frequency table | Check strand orientation and assess whether the study frequency is MAF or EAF | One `.tsv.gz` per chromosome and build with `CHROM`, `POS`, `REF`, `ALT`, and the selected population frequency column. The frequency must refer to `ALT`. |
 | Comparison frequency VCF | Add population frequencies and compare them with study allele frequencies | One BGZF-compressed VCF per chromosome and build, with a `.tbi` or `.csi` index. The configured population tags must be ALT-specific INFO fields declared as `Number=A,Type=Float`. |
-| Gene annotation | Annotate variant consequences using genes and transcripts for that build | One compatible GFF3 file per build. The default layout uses `.gff3.gz`. |
+| Gene annotation | Annotate variant consequences using genes and transcripts for that build | One compatible GFF3 file per input build when consequence annotation is enabled. The default layout uses `.gff3.gz`. |
 | Liftover chains | Convert coordinates between GRCh37 and GRCh38 | Two directional `.chain` files. Use the file with the correct source and target builds. |
 
 The two frequency references both default to **ALFA EUR** and are configured

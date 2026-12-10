@@ -131,3 +131,7 @@ postgwas harmonisation \
 To try one study first, add `--dataset-id height` and replace `height` with that row's `dataset_id`. Add `--validate` if you also want PostGWAS to compare the source study with its same-build harmonised VCF. This comparison runs as part of harmonisation.
 
 Open `results/harmonisation/run_metadata/harmonisation_run_report.html` and check for `OK` beside each dataset you plan to use. For an initial validation failure, open `harmonisation_preflight.csv` in the same folder and check the listed row, field, or resource. If an individual study fails during processing, use the failure reason and dataset log shown in the run summary.
+
+
+See the [harmonisation output controls](../../../docs/wiki/harmonisation/run-harmonisation.md#liftover)
+to publish a single build or skip functional consequence annotation.

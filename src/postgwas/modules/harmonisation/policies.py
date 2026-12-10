@@ -1716,3 +1716,36 @@ def _yaml_scalar(value):
             return value
         return json.dumps(value, ensure_ascii=False)
     return repr(value)
+
+
+
+def consequence_annotation_enabled(policies):
+    """Resolve the consequence step, including for library callers passing partial policies."""
+    return policies.get(
+        "vcf.consequence_annotation_enabled",
+        POLICIES["vcf.consequence_annotation_enabled"].default,
+    )
+
+
+def _output_build_selector(policies):
+    return policies.get("vcf.output_builds", POLICIES["vcf.output_builds"].default)
+
+
+def requires_liftover(policies, input_build):
+    """Report whether this input requires an enabled coordinate conversion."""
+    return policies.get("vcf.liftover_enabled") and _output_build_selector(policies) != input_build
+
+
+def published_output_builds(policies, input_build, target_build):
+    """Resolve the build artifacts a dataset must publish."""
+    selection = _output_build_selector(policies)
+    builds = (input_build, target_build) if selection == "both" else (selection,)
+    if policies.get("vcf.liftover_enabled"):
+        return builds
+    if input_build not in builds:
+        raise ValueError(
+            "Invalid argument --output-builds. Publishing %s from %s requires liftover. "
+            "Remove --no-liftover or publish %s."
+            % (builds[0], input_build, input_build)
+        )
+    return (input_build,)

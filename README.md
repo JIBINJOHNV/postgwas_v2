@@ -137,8 +137,11 @@ Harmonisation runs in two blocks for each study:
    Step 14 exports the adapter input. Step 15 runs the bundled `gwas2vcf`
    adapter against the source-build FASTA. Step 16 normalizes, annotates, lifts
    over, and indexes the chromosome VCFs. Corrected allele swaps are kept by
-   default. Use `--liftover-swap exclude` to exclude them, or `--no-liftover`
-   to produce only the input-build VCF.
+   default. Use `--liftover-swap exclude` to exclude them. PostGWAS publishes
+   both builds by default. Use `--output-builds GRCh37` or
+   `--output-builds GRCh38` to select one build, or `--no-liftover` for the
+   input build. Use `--no-consequence-annotation` to skip BCFtools consequence
+   annotation. [Harmonisation output controls](docs/wiki/harmonisation/run-harmonisation.md#liftover)
    [Step 15 — GWAS-to-VCF conversion](docs/wiki/harmonisation/processing-order.md#chromosome-step-15--gwas-to-vcf-conversion)
 
 After chromosome processing, PostGWAS merges the VCFs and writes the QC

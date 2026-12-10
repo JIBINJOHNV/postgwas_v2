@@ -483,7 +483,9 @@ for what the file can hold.
 | Option | What it does | Default |
 | --- | --- | --- |
 | `--liftover-swap {keep,exclude}` | Keep or exclude successfully lifted records with swapped or added reference alleles. | `keep` |
-| `--no-liftover` | Write only the indexed input-build VCF. | Liftover enabled |
+| `--no-liftover` | Write only the indexed input-build VCF. An explicit request for the other build or for both requires liftover. | Liftover enabled |
+| `--output-builds BUILD` | Publish final indexed GWAS-VCFs for `GRCh37`, `GRCh38`, or `both`. A single build matching the input skips liftover for that study. | `both` |
+| `--no-consequence-annotation` | Skip BCFtools functional consequence annotation. The VCF omits `INFO/BCSQ` and the run does not require a gene-annotation GFF. Reference-allele normalisation, dbSNP IDs, and allele-frequency processing still run. | Consequence annotation enabled |
 
 ```console
 postgwas harmonisation \
@@ -492,6 +494,24 @@ postgwas harmonisation \
   --output-directory /project/results/harmonisation-source \
   --no-liftover
 ```
+
+Publish just GRCh38 without functional consequence annotation.
+
+```console
+postgwas harmonisation \
+  --sample-sheet /project/studies.csv \
+  --resource-directory /project/references/harmonisation \
+  --output-directory /project/results/harmonisation-grch38 \
+  --output-builds GRCh38 \
+  --no-consequence-annotation
+```
+
+A GRCh37 study in the sheet still needs liftover resources to produce GRCh38.
+PostGWAS uses a temporary GRCh37 merge for source-build QC in that case and
+removes it after successful validation. The separate `--validate` concordance
+workflow requires delivery of the input build. The YAML keys are
+`modules.harmonisation.policies.vcf.output_builds` and
+`modules.harmonisation.policies.vcf.consequence_annotation_enabled`.
 
 ### Variant scope
 

@@ -468,6 +468,7 @@ module:
     chromosome_not_lifted_vcf: '{dataset_id}_chr{chromosome}_{target_build}_CSQ_notlifted.vcf.gz'
     sort_temp_directory: 'temp_chr{chromosome}'
     merged_build_vcf: '{dataset_id}_{build}_merged.vcf.gz'
+    merged_qc_vcf: 'qc_summary/{dataset_id}_{build}_source_qc.vcf.gz'
     merged_raw_vcf: '{dataset_id}_gwas2vcf_{build}_merged.vcf.gz'
     merged_not_lifted_vcf: '{dataset_id}_notlifted_{target_build}_merged.vcf.gz'
     dataset_reject: 'rejected/{dataset_id}_rejected_variants.tsv.gz'
@@ -6188,12 +6189,30 @@ policies:
   # chromosome 15-16 and the merge   VCF conversion and liftover
   # =================================================================
   vcf:
+    consequence_annotation_enabled:
+      default: true
+      help: Run BCFtools functional consequence annotation on the input build.
+      origin: vcf_processing.py:annotate_and_liftover_vcf
+      recommendation: null
+      type: bool
+      validator:
+        kind: flag
+    output_builds:
+      default: both
+      help: Select the genome build or builds to publish as indexed GWAS-VCFs.
+      origin: vcf_processing.py:concat_vcfs_by_build
+      recommendation: null
+      type: enum
+      validator:
+        kind: enum
+        allow_none: false
+        members: [GRCh37, GRCh38, both]
     liftover_enabled:
       default: true
       help: |-
         What it does: Produces a harmonised VCF in the other genome build.
         When it applies: Chromosome step 16, after source-build annotation.
-        Values: true writes both builds. false writes only the input build.
+        Values: true allows conversion when a selected output requires it. false writes only the input build.
         Example: --no-liftover writes only the input build.
       origin: vcf_processing.py:annotate_and_liftover_vcf
       recommendation: null

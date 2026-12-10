@@ -368,7 +368,7 @@ class HarmonisationOutputLayout(RootModel[dict[str, str]]):
             "chromosome_normalized_vcf", "chromosome_id_vcf",
             "chromosome_frequency_vcf", "chromosome_annotated_vcf",
             "chromosome_lifted_vcf", "chromosome_not_lifted_vcf",
-            "sort_temp_directory", "merged_build_vcf", "merged_raw_vcf",
+            "sort_temp_directory", "merged_build_vcf", "merged_qc_vcf", "merged_raw_vcf",
             "merged_not_lifted_vcf", "dataset_reject", "reject_summary",
             "run_manifest", "field_completeness", "qc_summary",
             "gwas2vcf_summary", "dataset_log", "raw_p_output",

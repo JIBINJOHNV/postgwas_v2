@@ -24,6 +24,7 @@ from postgwas.modules.harmonisation.shared.variant_columns import (
     retained_chromosome_scope,
 )
 from postgwas.modules.harmonisation.shared.statistics import frequency_maf_screen
+from .policies import consequence_annotation_enabled, requires_liftover
 from .shared.csq_contigs import (
     CSQ_PREFIX_CONFIG_KEY, resolve_csq_prefixes, csq_contig_lookup, csq_target_contig,
 )
@@ -489,7 +490,8 @@ def validate_harmonisation_resource_maps(
         chromosome: resource_maps[chromosome]
         for chromosome in retained_chromosome_scope(resource_maps, policies)
     }
-    csq_prefixes = resolve_csq_prefixes(vcf_config, grch_version)
+    annotation_enabled = consequence_annotation_enabled(policies)
+    csq_prefixes = resolve_csq_prefixes(vcf_config, grch_version) if annotation_enabled else {}
     csq_names = {}
     issues: dict[tuple[str, str, str], set[str]] = {}
     file_cache: dict[str, str | None] = {}
@@ -510,7 +512,9 @@ def validate_harmonisation_resource_maps(
         )
     }
     required_keys = list(_ALWAYS_REQUIRED_KEYS if resource_keys is None else resource_keys)
-    if not policies.get("vcf.liftover_enabled"):
+    if not annotation_enabled:
+        required_keys = [key for key in required_keys if key != "annot_path"]
+    if not requires_liftover(policies, grch_version):
         required_keys = [key for key in required_keys if key not in ("target_fasta", "chain_file")]
     if require_default_eaf and resource_keys is None:
         required_keys.insert(0, "default_eaf_file")
@@ -810,11 +814,14 @@ def recheck_preflighted_resource_map(
     *,
     require_default_eaf: bool,
     liftover_enabled: bool = True,
+    annotation_enabled: bool = True,
 ) -> None:
     """Cheap worker-side guard against resources disappearing after preflight."""
     issues: dict[tuple[str, str, str], set[str]] = {}
     active_keys = [key for key in _ALWAYS_REQUIRED_KEYS
                    if liftover_enabled or key not in ("target_fasta", "chain_file")]
+    if not annotation_enabled:
+        active_keys.remove("annot_path")
     if require_default_eaf:
         active_keys.insert(0, "default_eaf_file")
     active_keys.extend(

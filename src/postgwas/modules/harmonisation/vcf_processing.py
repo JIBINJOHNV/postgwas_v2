@@ -29,7 +29,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Mapping, Sequence
 
 
-from .policies import default_policies
+from .policies import (
+    consequence_annotation_enabled, default_policies, published_output_builds,
+    requires_liftover,
+)
 from .pvalue_stage_counts import count_merged_vcf
 from .scheduling import is_worker_resource_failure
 from .shared.csq_contigs import resolve_csq_prefixes, csq_prefix_arguments, csq_target_contig
@@ -413,8 +416,11 @@ def annotate_and_liftover_vcf(
 ) -> str | None:
 
     plugin = str(vcf_config["liftover_plugin"])
-    csq_prefixes = resolve_csq_prefixes(vcf_config, grch_version)
-    csq_target_contig(str(chromosome), csq_prefixes, "vcf")
+    policies = policies if policies is not None else default_policies()
+    annotate_consequences = consequence_annotation_enabled(policies)
+    if annotate_consequences:
+        csq_prefixes = resolve_csq_prefixes(vcf_config, grch_version)
+        csq_target_contig(str(chromosome), csq_prefixes, "vcf")
     binaries = dict(executables)
     bash = binaries["bash"]
     bcftools = binaries["bcftools"]
@@ -580,41 +586,49 @@ def annotate_and_liftover_vcf(
         # =======================================================
         # STEP 3: CSQ
         # =======================================================
-        if logger is not None:
-            logger.record(
-                "PARAM", "consequence_annotation",
-                mode=CONSEQUENCE_ANNOTATION_MODE,
-                source_build=grch_version,
-                chromosome_prefixes=csq_prefixes,
+        source_vcf = af_vcf
+        liftover_input_count = counts["EAF"]
+        if annotate_consequences:
+            if logger is not None:
+                logger.record(
+                    "PARAM", "consequence_annotation",
+                    mode=CONSEQUENCE_ANNOTATION_MODE,
+                    source_build=grch_version,
+                    chromosome_prefixes=csq_prefixes,
+                )
+            _run_bcftools_step([
+                bcftools, "csq",
+                "--local-csq",
+                "--fasta-ref", str(genome_fasta_file),
+                "--gff-annot", str(gff_file),
+                "--threads", str(threads),
+                *csq_prefix_arguments(csq_prefixes),
+                "-Oz", "-o", str(csq_vcf),
+                "--write-index=tbi",
+                str(af_vcf)
+            ], transcript_file, "STEP3_CSQ", chromosome, logger=logger)
+
+            counts["CSQ"] = get_vcf_variant_count(
+                str(csq_vcf), bcftools, logger=logger,
             )
-        _run_bcftools_step([
-            bcftools, "csq",
-            "--local-csq",
-            "--fasta-ref", str(genome_fasta_file),
-            "--gff-annot", str(gff_file),
-            "--threads", str(threads),
-            *csq_prefix_arguments(csq_prefixes),
-            "-Oz", "-o", str(csq_vcf),
-            "--write-index=tbi",
-            str(af_vcf)
-        ], transcript_file, "STEP3_CSQ", chromosome, logger=logger)
+            record_vcf_variant_counts(
+                "CSQ", counts["CSQ"], counts["EAF"], chromosome,
+                drop_warn_fraction=drop_warn_fraction, logger=logger,
+            )
 
-        counts["CSQ"] = get_vcf_variant_count(
-            str(csq_vcf), bcftools, logger=logger,
-        )
-        record_vcf_variant_counts(
-            "CSQ", counts["CSQ"], counts["EAF"], chromosome,
-            drop_warn_fraction=drop_warn_fraction, logger=logger,
-        )
+            source_vcf = csq_vcf
+            liftover_input_count = counts["CSQ"]
+        else:
+            _emit("Consequence annotation skipped by request.", logger=logger)
 
-        if not _policy_value(policies, "vcf.liftover_enabled"):
+        if not requires_liftover(policies, grch_version):
             if qc_info is not None:
                 qc_info["status"] = "skipped_by_request"
-            _emit("Liftover skipped by request. Source-build annotation completed.", logger=logger)
+            _emit("Liftover skipped. The requested outputs do not require conversion.", logger=logger)
             return None
 
         csq_header = read_vcf_header(
-            csq_vcf, bcftools, logger=logger, error_type=RuntimeError,
+            source_vcf, bcftools, logger=logger, error_type=RuntimeError,
         )
         plugin_tag_args, resolved_liftover_tags = _resolve_liftover_tag_arguments(
             csq_header, vcf_config,
@@ -643,7 +657,7 @@ def annotate_and_liftover_vcf(
         sort_mem_mb = max(1, int(threads * sort_memory_mb))
 
         liftover_commands = [[
-            bcftools, "+%s" % plugin, str(csq_vcf), "--no-version", "-Ou", "--",
+            bcftools, "+%s" % plugin, str(source_vcf), "--no-version", "-Ou", "--",
             "--src-fasta-ref", str(genome_fasta_file),
             "--fasta-ref", str(target_genome_fasta_file),
             "--chain", str(chain_file), "--reject", str(reject_vcf),
@@ -710,10 +724,10 @@ def annotate_and_liftover_vcf(
             accounting_problems.append(
                 "plugin rejection and policy-exclusion counts exceed plugin input"
             )
-        if counts["CSQ"] is not None and counts["CSQ"] != plugin_counts["total"]:
+        if liftover_input_count is not None and liftover_input_count != plugin_counts["total"]:
             accounting_problems.append(
-                "CSQ=%s but the plugin processed %s"
-                % (counts["CSQ"], plugin_counts["total"])
+                "source VCF=%s but the plugin processed %s"
+                % (liftover_input_count, plugin_counts["total"])
             )
         if (
             counts["REJECTED"] is not None
@@ -800,7 +814,7 @@ def annotate_and_liftover_vcf(
             )
 
         record_vcf_variant_counts(
-            "LIFTED", counts["LIFTED"], counts["CSQ"], chromosome,
+            "LIFTED", counts["LIFTED"], liftover_input_count, chromosome,
             drop_warn_fraction=drop_warn_fraction, logger=logger,
         )
 
@@ -815,21 +829,25 @@ def annotate_and_liftover_vcf(
         # of the configurable plugin-rejection limit because policy exclusion,
         # normalization and deduplication are separate audited transformations.
         if (
-            counts["CSQ"] is not None
-            and counts["CSQ"] > 0
+            liftover_input_count is not None
+            and liftover_input_count > 0
             and counts["LIFTED"] == 0
         ):
             raise LiftoverFailureRateError(
-                "chr%s: %s annotated variants entered liftover, but the required "
+                "chr%s: %s %svariants entered liftover, but the required "
                 "target-build VCF contains zero variants (reported rejected count: "
                 "%r). A zero-survivor liftover is invalid regardless of "
                 "vcf.liftover_fail_fraction."
-                % (chromosome, counts["CSQ"], counts["REJECTED"])
+                % (
+                    chromosome, liftover_input_count,
+                    "annotated " if annotate_consequences else "",
+                    counts["REJECTED"],
+                )
             )
 
         # 🚨 LIFTOVER PLUGIN REJECTION WARNING
-        if counts["CSQ"] and counts["REJECTED"] is not None:
-            failure_rate = counts["REJECTED"] / counts["CSQ"]
+        if liftover_input_count and counts["REJECTED"] is not None:
+            failure_rate = counts["REJECTED"] / liftover_input_count
             _emit(
                 "Liftover plugin rejection rate: %.2f%%."
                 % (failure_rate * 100),
@@ -862,8 +880,8 @@ def annotate_and_liftover_vcf(
         else:
             message = (
                 "[chr%s] ⚠️ Liftover plugin rejection rate could not be computed "
-                "(CSQ count %r, rejected count %r), so the failure-rate gate did not run."
-                % (chromosome, counts.get("CSQ"), counts.get("REJECTED"))
+                "(input count %r, rejected count %r), so the failure-rate gate did not run."
+                % (chromosome, liftover_input_count, counts.get("REJECTED"))
             )
             _emit(message, logger=logger, level="warn")
 
@@ -1065,11 +1083,17 @@ def concat_vcfs_by_build(
     # Build membership is carried by the resolved source/target build values
     # and rendered output-layout paths. A dataset ID containing a build name
     # therefore cannot move a chromosome VCF into the wrong merge group.
-    source_annotated, source_failures = required_chromosome_outputs(
-        "chromosome_annotated_vcf", build=grch_version, target=target_build,
+    policies = policies if policies is not None else default_policies()
+    selected_builds = published_output_builds(policies, grch_version, target_build)
+    source_pattern = (
+        "chromosome_annotated_vcf" if consequence_annotation_enabled(policies)
+        else "chromosome_frequency_vcf"
     )
-    liftover_enabled = _policy_value(policies, "vcf.liftover_enabled")
-    build_files = {grch_version: source_annotated}
+    source_vcfs, source_failures = required_chromosome_outputs(
+        source_pattern, build=grch_version, target=target_build,
+    )
+    liftover_enabled = requires_liftover(policies, grch_version)
+    build_files = {grch_version: source_vcfs}
     target_failures = []
     if liftover_enabled:
         build_files[target_build], target_failures = required_chromosome_outputs(
@@ -1271,7 +1295,7 @@ def concat_vcfs_by_build(
             files,
             configured_output_path(
                 outdir,
-                output_layout["merged_build_vcf"],
+                output_layout["merged_build_vcf" if build in selected_builds else "merged_qc_vcf"],
                 dataset_id=gwas_outputname,
                 build=build,
                 target_build=target_build,
@@ -1328,7 +1352,11 @@ def concat_vcfs_by_build(
 
     # Remove stale merged outputs before deciding which tasks can run. A path
     # from an earlier attempt must never satisfy downstream output validation.
+    resolved_merge_paths = [path.resolve() for _files, path, _build in merge_inputs.values()]
+    if len(set(resolved_merge_paths)) != len(resolved_merge_paths):
+        raise VcfMergeError("Configured merge output paths must be distinct.")
     for _files, out_path, _build in merge_inputs.values():
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         unlink_vcf(out_path)
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -1399,6 +1427,8 @@ def concat_vcfs_by_build(
         "chromosome_normalized_vcf", "chromosome_id_vcf",
         "chromosome_frequency_vcf",
     ):
+        if pattern_name == source_pattern:
+            continue
         for path in chromosome_outputs(
             pattern_name, build=grch_version, target=target_build,
         ):

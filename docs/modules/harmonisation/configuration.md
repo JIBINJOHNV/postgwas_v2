@@ -1120,9 +1120,16 @@ vendor artifact outside the supported harmonisation workflow.
 and remove successfully harmonised records marked `SWAP=1` or `SWAP=-1`.
 Both modes apply the same allele-aware correction. Set
 `vcf.liftover_enabled: false` or pass `--no-liftover` to publish only the
-input-build VCF. Source-build normalization, annotation, and QC still run.
+input-build VCF. Source-build normalisation and QC still run.
 
-Before liftover, PostGWAS reads the annotated VCF header. It validates the
+`vcf.output_builds` defaults to `both` and accepts `GRCh37`, `GRCh38`, or
+`both`. A single selection matching the input build skips liftover. Selecting
+the other build requires the liftover plugin, target FASTA and chain.
+`vcf.consequence_annotation_enabled` defaults to `true`. Set it to `false`
+or pass `--no-consequence-annotation` to omit `INFO/BCSQ` and skip the GFF
+requirement.
+
+Before liftover, PostGWAS reads the prepared source VCF header. It validates the
 canonical study fields `INFO/AF`, `FORMAT/AF`, `FORMAT/ES`, and `FORMAT/EZ`,
 then derives population-frequency INFO fields from
 `vcf_processing.external_frequency_columns`. Every field passed as an AF or

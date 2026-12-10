@@ -37,7 +37,10 @@ from postgwas.modules.harmonisation.sample_sheet import (
 )
 from postgwas.modules.harmonisation.resource_paths import validate_external_resource_spec, matching_external_resource_files
 from postgwas.modules.harmonisation.resource_preflight import ResourcePreflightError, resource_preflight_file_paths
-from postgwas.modules.harmonisation.policies import KEY_ORDER, POLICIES, load_policies
+from postgwas.modules.harmonisation.policies import (
+    KEY_ORDER, POLICIES, consequence_annotation_enabled, load_policies,
+    published_output_builds, requires_liftover,
+)
 from postgwas.modules.harmonisation.allele_frequency import StudyAlleleFrequencyError
 from postgwas.modules.harmonisation.errors import SummaryStatisticsReadError
 from postgwas.modules.harmonisation.qc_reporting import (
@@ -251,6 +254,8 @@ CLI_OVERRIDE_PATHS = {
     "validate": "modules.harmonisation.concordance_validation.enabled",
     "fixed_info": "modules.harmonisation.fixed_info.value",
     "exclude_chr_x": "modules.harmonisation.policies.chromosome.exclude_x",
+    "consequence_annotation_enabled": "modules.harmonisation.policies.vcf.consequence_annotation_enabled",
+    "output_builds": "modules.harmonisation.policies.vcf.output_builds",
     "liftover_enabled": "modules.harmonisation.policies.vcf.liftover_enabled",
     "liftover_swap": "modules.harmonisation.policies.vcf.liftover_swap",
     "remove_indels": "modules.harmonisation.policies.allele.remove_indels",
@@ -881,6 +886,25 @@ def _add_harmonisation_options(
     )
     validation = parser.add_argument_group("Outputs and validation")
     add(
+        validation, "--no-consequence-annotation", dest="consequence_annotation_enabled",
+        action="store_false", default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Skip functional consequence annotation and omit INFO/BCSQ",
+            "consequence annotation enabled" if consequence_annotation_enabled(policy_defaults)
+            else "consequence annotation disabled",
+        ),
+    )
+    add(
+        validation, "--output-builds", metavar="BUILD",
+        choices=POLICIES["vcf.output_builds"].validator.members,
+        default=argparse.SUPPRESS,
+        help=help_with_default(
+            "Select which genome build to publish as an indexed GWAS-VCF. "
+            "Publishing both builds requires liftover",
+            policy_defaults.get("vcf.output_builds"),
+        ),
+    )
+    add(
         validation, "--validate",
         action="store_true",
         default=argparse.SUPPRESS,
@@ -929,10 +953,14 @@ def _eaf_replacement_input_files(config) -> dict[str, Path]:
 
 def _load_harmonisation_configuration(args):
     """Resolve canonical YAML and explicit overrides before paired validation."""
-    return load_run_configuration_for_module(
+    config = load_run_configuration_for_module(
         "harmonisation", getattr(args, "run_config", None),
         module_overrides=explicit_overrides(args, CLI_OVERRIDE_PATHS),
     )
+    policies = load_policies(config.modules.harmonisation.policies)
+    if getattr(args, "output_builds", None) == "both" and not policies.get("vcf.liftover_enabled"):
+        raise ConfigurationError("Invalid argument --output-builds both. Publishing both builds requires liftover.")
+    return config
 
 
 def resolve_harmonisation_configuration(arguments):
@@ -1752,7 +1780,9 @@ def _declared_reporting_sources(
                     default_eaf_reference_column=defaults["default_eaf_reference_column"],
                     default_comparison_af_column=defaults["default_comparison_af_column"],
                     user_eaf_file=None, user_eaf_column=None, user_info_file=None, user_info_column=None,
-                    validate_files=False, liftover_enabled=policies.get("vcf.liftover_enabled"),
+                    validate_files=False,
+                    liftover_enabled=requires_liftover(policies, build),
+                    annotation_enabled=consequence_annotation_enabled(policies),
                 )
         expanded.update(resource_preflight_file_paths(
             resource_maps, include_alternate_indexes=checkpoint_inventory,
@@ -2216,6 +2246,14 @@ def _run_validated_rows(
                     threads=config.execution.threads,
                     preparation_only=True,
                 )
+                if config.modules.harmonisation.concordance_validation.enabled:
+                    input_build = prepared_run.genome_build
+                    target_build = defaults["vcf_processing"]["target_builds"][input_build]
+                    if input_build not in published_output_builds(
+                        load_policies(config.modules.harmonisation.policies),
+                        input_build, target_build,
+                    ):
+                        raise ConfigurationError("--validate requires publication of the input genome build.")
                 active_stage = "harmonisation pipeline"
                 result = run_harmonisation_pipeline(
                     sample_column_dict=engine_input,
@@ -2850,6 +2888,17 @@ def main(*, configuration=None, resolved_executables=None) -> int:
                     "--mhc-chrom 8",
                     "--mhc-start 7000000",
                     "--mhc-end 12000000",
+                ),
+            ),
+            (
+                "Publish only GRCh38 without consequence annotation:",
+                "postgwas harmonisation",
+                (
+                    "--sample-sheet studies.csv",
+                    "--resource-directory resources",
+                    "--output-directory results",
+                    "--output-builds GRCh38",
+                    "--no-consequence-annotation",
                 ),
             ),
             (
