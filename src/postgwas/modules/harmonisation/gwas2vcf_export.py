@@ -246,7 +246,10 @@ def export_gwas2vcf_input(
             )
     if pvalue_stage_evidence is not None and pvalue_column is not None:
         pvalue_stage_evidence.update(
-            count_pvalues(export_df, pvalue_column, significance_thresholds)["raw"]
+            count_pvalues(
+                export_df, pvalue_column, significance_thresholds,
+                allele_columns=(pairs["ea_col"], pairs["oa_col"]),
+            )["raw"]
         )
     values = {"dataset_id": gwas_outputname, "chromosome": chromosome}
     tsv_path = configured_output_path(

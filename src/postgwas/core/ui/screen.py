@@ -119,7 +119,7 @@ def screen_section_lines(kind, title, indent=6):
     return ["", "", screen_line(kind, title, indent=indent), ""]
 
 
-def screen_table(headers, rows, *, width=None, indent=6, min_widths=()):
+def screen_table(headers, rows, *, width=None, indent=6, min_widths=(), right_align=()):
     """Wrap a compact text table on the shared terminal indentation grid."""
     indent = _screen_indent(indent)
     available = max(32, (width or shutil.get_terminal_size(fallback=(128, 24)).columns) - indent)
@@ -136,8 +136,11 @@ def screen_table(headers, rows, *, width=None, indent=6, min_widths=()):
                  for value, size in zip(row, widths)]
         for number in range(max(map(len, cells))):
             parts = [cell[number] if number < len(cell) else "" for cell in cells]
-            lines.append(" " * indent + " | ".join(value + " " * max(0, size - cell_len(value))
-                for value, size in zip(parts, widths)).rstrip())
+            cells_aligned = []
+            for column, (value, size) in enumerate(zip(parts, widths)):
+                padding = " " * max(0, size - cell_len(value))
+                cells_aligned.append(padding + value if column in right_align else value + padding)
+            lines.append(" " * indent + " | ".join(cells_aligned).rstrip())
     return "\n".join(lines)
 
 

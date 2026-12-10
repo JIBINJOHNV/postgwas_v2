@@ -595,9 +595,14 @@ def _variant_masks() -> dict[str, pl.Expr]:
         | ((ref == "C") & (alt == "G"))
         | ((ref == "G") & (alt == "C"))
     )
+    indel = length_changing_variant(ref, alt)
+    alt_length = alt.str.len_chars()
+    ref_length = ref.str.len_chars()
     return {
         "snp": _safe(snp),
-        "indel": length_changing_variant(ref, alt),
+        "indel": indel,
+        "insertion": indel & (alt_length > ref_length),
+        "deletion": indel & (alt_length < ref_length),
         "transition": _safe(transition),
         "transversion": _safe(snp & ~transition),
         "palindromic": _safe(palindromic),
@@ -1149,6 +1154,9 @@ def _metric_expressions(
         _count(subset & masks["snp"], prefix + "__num_snps"),
         _count(subset & ~masks["snp"], prefix + "__num_non_snps"),
         _count(subset & masks["indel"], prefix + "__num_indels"),
+        _count(subset & masks["insertion"], prefix + "__num_insertions"),
+        _count(subset & masks["deletion"], prefix + "__num_deletions"),
+        _count(subset & masks["palindromic"], prefix + "__num_palindromic_snps"),
         _count(subset & ~masks["snp"] & ~masks["indel"], prefix + "__num_other_variants"),
         _count(subset & masks["transition"], prefix + "__transitions"),
         _count(subset & masks["transversion"], prefix + "__transversions"),
@@ -1231,6 +1239,7 @@ def assess_variant_table(
     delimiter: str,
     null_values: list[str],
     expected_threads: int | None = None,
+    reporting_pvalue_thresholds: Mapping[str, float] | None = None,
     logger=None,
 ) -> dict[str, Any]:
     """Calculate raw-rule and combined QC metrics in two streaming table scans."""
@@ -1276,6 +1285,7 @@ def assess_variant_table(
         combined_failure = combined_failure | failure
         failure_count = failure_count + failure.cast(pl.UInt16)
 
+    palindromic = _variant_masks()["palindromic"]
     for index, failure in enumerate(rule_failures, 1):
         rule_selections.extend([
             _count(failure, "rule_%02d__failed_raw" % index),
@@ -1287,6 +1297,8 @@ def assess_variant_table(
                 failure & (failure_count > 1),
                 "rule_%02d__overlap_raw" % index,
             ),
+            _count(failure & palindromic, "rule_%02d__palindromic_failed" % index),
+            _count(failure & palindromic & (failure_count == 1), "rule_%02d__palindromic_unique" % index),
         ])
 
     combined_failure_column = "__combined_qc_failure"
@@ -1329,6 +1341,20 @@ def assess_variant_table(
         difference_cutoff, sample_size_sd_multiplier,
         sample_size_reference_value, sample_size_minimum_threshold,
     ))
+    significance_metrics = {}
+    if reporting_pvalue_thresholds:
+        from math import log10
+
+        masks = _variant_masks()
+        lp = _number("FORMAT_LP")
+        valid_lp = lp.is_finite() & (lp > 0)
+        for key, cutoff in reporting_pvalue_thresholds.items():
+            limit = -log10(cutoff)
+            significant = lp >= limit if key == "genome_wide" else lp > limit
+            for kind, subset in (("all", _all_rows()), ("snp", masks["snp"]), ("indel", masks["indel"])):
+                name = f"reporting__{kind}__{key}"
+                selections.append(_count(qc_passed_subset & subset & valid_lp & significant, name))
+                significance_metrics.setdefault(kind, {})[key] = name
     values = collect_streaming(
         frame.select(selections),
         error_type=VcfAssessmentError,
@@ -1337,6 +1363,7 @@ def assess_variant_table(
     def stage_metrics(prefix: str) -> dict[str, Any]:
         integer_metrics = {
             "num_records", "num_snps", "num_non_snps", "num_indels", "num_other_variants", "transitions",
+            "num_insertions", "num_deletions", "num_palindromic_snps",
             "transversions", "format_af_missing", "format_si_missing",
             "study_af_missing", "external_af_missing", "af_comparable",
             "af_difference_above_cutoff", "effective_sample_size_available",
@@ -1399,11 +1426,17 @@ def assess_variant_table(
                 values.get(prefix + "unique_only_raw") or 0
             ),
             "overlap_raw": int(values.get(prefix + "overlap_raw") or 0),
+            "palindromic_failed": int(values[prefix + "palindromic_failed"]),
+            "palindromic_unique": int(values[prefix + "palindromic_unique"]),
             "details": details,
         })
 
     raw = stage_metrics("raw")
     qc_passed = stage_metrics("qc_passed")
+    palindromic_failed = raw["num_palindromic_snps"] - qc_passed["num_palindromic_snps"]
+    palindromic_unique = sum(rule["palindromic_unique"] for rule in rule_results)
+    if not (0 <= palindromic_unique <= palindromic_failed <= sum(rule["palindromic_failed"] for rule in rule_results)):
+        raise VcfAssessmentError("Palindromic SNP QC failure counts do not reconcile with the variant totals.")
     rule_match_total = sum(rule["failed_raw"] for rule in rule_results)
     excluded_total = raw["num_records"] - qc_passed["num_records"]
     extra_rule_matches = int(values.get("assessment__extra_rule_matches") or 0)
@@ -1473,8 +1506,17 @@ def assess_variant_table(
         "inactive_rules": inactive_qc_rules(policy),
         "active_rule_count": len(rule_results),
         "qc_passed": qc_passed,
+        **({"qc_passed_pvalue_counts": {
+            "thresholds": dict(reporting_pvalue_thresholds),
+            "counts": {kind: {key: int(values[name]) for key, name in metrics.items()}
+                       for kind, metrics in significance_metrics.items()},
+        }} if significance_metrics else {}),
         "excluded_total": excluded_total,
         "unique_rule_only_total": unique_rule_only_total,
+        "palindromic_qc_failures": {
+            "failed_one_rule": palindromic_unique,
+            "failed_multiple_rules": palindromic_failed - palindromic_unique,
+        },
         "accounting_balanced": True,
         "retained_fraction": (
             qc_passed["num_records"] / raw["num_records"]
@@ -1649,6 +1691,7 @@ def run_vcf_qc_assessment(
     stage_progress: StageProgress | None = None,
     stage_number_offset: int = 0,
     rule_contract: Mapping[str, Any] | None = None,
+    reporting_pvalue_thresholds: Mapping[str, float] | None = None,
     metrics_completed: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Extract once, assess raw rules, persist summaries, and remove the TSV."""
@@ -1750,6 +1793,7 @@ def run_vcf_qc_assessment(
                     "delimiter": table_configuration.delimiter,
                     "null_values": table_configuration.null_values,
                     "expected_threads": threads,
+                    "reporting_pvalue_thresholds": reporting_pvalue_thresholds,
                 },
             )
         if logger is not None:

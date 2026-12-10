@@ -14,6 +14,7 @@ from postgwas.modules.harmonisation.pvalue_stage_counts import (
     assemble_stage_counts,
     count_pvalues,
     render_stage_counts,
+    render_variant_pvalue_tables,
     significance_thresholds,
 )
 from postgwas.modules.harmonisation.summary_statistics_io import load_summary_statistics_table
@@ -73,6 +74,28 @@ def test_log_zero_is_probability_one_and_printed_cutoff_is_audited():
     assert counts["printed_cutoff_counts"] == {"genome_wide": 1, "suggestive": 1, "nominal": 1}
 
 
+def test_variant_type_counts_reconcile_including_exact_boundaries_and_invalid_values():
+    frame = pl.DataFrame({
+        "A1": ["A", "A", "AT", "AT", "A", "A", "A"],
+        "A2": ["C", "C", "A", "A", "<INS>", "AG", "C"],
+        "P": ["5e-8", "0", "1e-400", "0", "0.01", "0.05", None],
+    })
+    thresholds = significance_thresholds(default_policies())
+    counts = count_pvalues(frame, "P", thresholds, allele_columns=("A1", "A2"))["raw"]
+    by_type = counts.pop("by_variant_type")
+    assert counts == count_pvalues(frame, "P", thresholds)["raw"]
+    assert counts["zero_spellings"] == {"0": 2}
+    assert by_type["snp"]["missing_or_invalid"] == 1
+    assert by_type["indel"]["records"] == 3
+    assert by_type["indel"]["genome_wide"] == 1
+    assert by_type["nonstandard"]["nominal"] == 1
+    table = "\n".join(render_variant_pvalue_tables({
+        "stages": {"input": {**counts, "by_variant_type": by_type}}, "thresholds": thresholds,
+    }))
+    assert "SNPs" in table and "Sequence-resolved indels" in table
+    assert "GWAS-to-VCF output, merged" not in table
+
+
 def test_rejects_reversed_reporting_thresholds():
     with pytest.raises(PolicyError, match="significance_genome_wide"):
         load_policies({"pvalue.significance_genome_wide": 0.01})
@@ -111,7 +134,7 @@ def test_all_five_stages_use_recorded_counts_and_render_in_order(tmp_path):
             tmp_path, layout[group], dataset_id="study", chromosome="1",
             build="GRCh37", target_build="GRCh38",
         )
-        data = "".join(f"1\t{i}\t.\tA\tC\t.\tPASS\t.\tLP\t{value}\n"
+        data = "".join(f"1\t{i}\t.\tA\t{'C' if i % 2 else 'AT'}\t.\tPASS\t.\tLP\t{value}\n"
                        for i, value in enumerate(values, 1))
         subprocess.run(["bcftools", "view", "-Oz", "-o", output, "-"],
                        input=header + data, text=True, check=True)
@@ -122,12 +145,15 @@ def test_all_five_stages_use_recorded_counts_and_render_in_order(tmp_path):
         config, policies=policies, pvalue_thresholds=thresholds,
     )
     merged_counts = merges["pvalue_stage_counts"]
+    assert merged_counts["GRCh37"]["by_variant_type"]["snp"]["records"] == 2
+    assert merged_counts["GRCh37"]["by_variant_type"]["indel"]["records"] == 1
     audit = assemble_stage_counts(dataset, merges, ("GRCh37", "GRCh38"), thresholds)
     assert [x["records"] for x in audit["stages"].values()] == [6, 4, 4, 3, 2]
     assert [x["genome_wide"] for x in audit["stages"].values()] == [1, 1, 1, 1, 0]
     screen = render_stage_counts("study", audit)
     html = render_run_report([{"dataset_id": "study"}], {"study": {"pvalue_stage_counts": audit}})
-    for text in (screen, html):
+    pvalue_audit = html.split("<h3>P-value counts by stage</h3>", 1)[1]
+    for text in (screen, pvalue_audit):
         positions = [text.index(stage) for stage in (
             "Original summary statistics", "Sent to GWAS-to-VCF", "GWAS-to-VCF output, merged",
             "Final GRCh37 VCF", "Final GRCh38 VCF",

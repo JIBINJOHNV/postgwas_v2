@@ -52,7 +52,8 @@ h4{font-size:18px;margin:18px 0 8px}h5{font-size:16px;margin:0 0 8px}.section-no
 .run-matrix table{table-layout:fixed;width:100%;min-width:max(36rem,calc((var(--datasets, 3) + 2) * 9rem))}
 .run-matrix thead th:first-child{width:16rem}
 .run-matrix tbody td:first-child{font-weight:650;background:#f8fafb}
-table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}th.numeric,td.numeric{text-align:right;white-space:nowrap}th[scope=colgroup]{text-align:center}
+.compact-significance h3{font-size:15px}.compact-significance table{font-size:12px}.compact-significance th,.compact-significance td{padding:6px 8px}
 thead th{background:#edf3f6;font-size:12px;font-weight:750;position:sticky;top:0}tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}.key-value th{width:34%;color:#445c6c;background:#f8fafb;font-weight:600}
 .stage-card{border:1px solid var(--line);border-left:3px solid #5a9f9e;border-radius:8px;margin:16px 0;padding:16px;background:#fff}.stage-card p{margin:8px 0}
 .stage-card .badge{margin-left:8px}.path{overflow-wrap:anywhere;word-break:break-word}.file-path{font-size:12px}
@@ -282,7 +283,9 @@ _INTERACTIVE_TABLE_SCRIPT = r"""<script id="postgwas-table-interactivity">
   }
 
   document.querySelectorAll(dynamicSelector).forEach(initializeDynamic);
-  document.querySelectorAll('table').forEach(initializeStatic);
+  document.querySelectorAll('table').forEach(table => {
+    if (!table.closest('[data-postgwas-static-tables]')) initializeStatic(table);
+  });
 })();
 </script>"""
 

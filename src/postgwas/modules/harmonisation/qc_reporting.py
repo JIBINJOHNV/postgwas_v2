@@ -7,8 +7,10 @@ from collections import Counter
 from typing import Any, Mapping
 
 from postgwas.core.ui.screen import (
+    screen_field,
     screen_line,
     screen_summary_card,
+    screen_table,
     terminal_presentation,
     terminal_settings,
 )
@@ -16,10 +18,12 @@ from postgwas.modules.qc_summary.reporting import (
     format_metric_count,
     format_metric_percent,
     metric_available,
+    palindromic_report_fields,
     qc_passed_metric_fields,
     qc_report_file_fields,
     qc_summary_lines,
 )
+from .pvalue_stage_counts import VARIANT_TYPES, render_variant_pvalue_tables
 from .strand import (
     PALINDROMIC_CONFLICT_CONSENSUS_BASIS,
     PALINDROMIC_CONFLICT_FORWARDED_ACTION,
@@ -353,6 +357,149 @@ def harmonisation_qc_summary_lines(
         title="Harmonisation quality-control summary",
         consolidated_outcome=True,
     )
+
+
+def compact_harmonisation_lines(pre_vcf, assessment, dataset, manifest, primary_outputs):
+    """Render one terminal summary from saved evidence and validated outputs."""
+    status = manifest.get("status")
+    dataset_id = manifest.get("sample_id") or assessment.get("dataset_id")
+    outcome = "success" if status == "OK" else "warning"
+    lines = [screen_line(outcome, f"Harmonisation · {dataset_id} · {status}", indent=2)]
+
+    def section(kind, title):
+        lines.extend(("", screen_line(kind, title, indent=2)))
+
+    def field(label, value, kind="info"):
+        if value is not None:
+            lines.extend(screen_field(kind, label, value, indent=6).splitlines())
+
+    def table(headers, rows):
+        lines.append(screen_table(headers, rows, indent=6, right_align=range(1, len(headers))))
+
+    audit = manifest.get("pvalue_stage_counts") or {}
+    stages = audit.get("stages") or {}
+    original = stages.get("input") or {}
+    sent = stages.get("adapter_input") or {}
+
+    def type_count(stage, key):
+        counts = stage.get("by_variant_type")
+        return counts.get(key, {}).get("records", 0) if counts is not None else None
+
+    section("analysis", "Input and study decisions")
+    source = manifest.get("sumstat_file")
+    if source:
+        field("Input summary statistics", source.rsplit("/", 1)[-1])
+    counts = [
+        ("Total variant rows", pre_vcf.get("total_variant_infile"), pre_vcf.get("total_variant_in_vcf_input")),
+        *((label, type_count(original, key), type_count(sent, key)) for key, label in VARIANT_TYPES),
+    ]
+    table(("Variant type", "Original", "Sent to GWAS-to-VCF"), [
+        (label, format_metric_count(before), format_metric_count(after))
+        for label, before, after in counts
+    ])
+    provenance = manifest.get("vcf_provenance") or {}
+    decisions = dataset.get("study_decisions") or {}
+    build = dataset.get("genome_build") or {}
+    inferred = build.get("inferred_build")
+    tested = build.get("testable_variants")
+    matched = (build.get("matches") or {}).get(inferred)
+    if inferred:
+        evidence = (f" · {format_metric_count(matched)} / {format_metric_count(tested)} matched"
+                    if metric_available(matched) and metric_available(tested) else "")
+        field("Declared input genome build" if build.get("forced") else "Inferred input genome build", inferred + evidence)
+    field("Strand consensus", get_strand_orientation_summary(dataset).get("study_consensus"))
+    for label, kind, keys in (
+        ("Effect size", "effect_type", ("effect_input_type", "effect_input_column", "effect_output_scale")),
+        ("P-value", "pvalue_type", ("pvalue_input_scale", "pvalue_input_column")),
+        ("Allele frequency", None, ("af_input_type", "af_source", "af_input_column")),
+        ("Imputation quality", None, ("info_source", "info_input_column")),
+    ):
+        parts = [str(provenance[key]).replace("_", " ") for key in keys
+                 if provenance.get(key) not in {None, "not_provided"}]
+        if kind and decisions.get(f"{kind}_matches_declaration") is True:
+            parts.append("declaration confirmed")
+        if label == "Imputation quality" and decisions.get("info_score_type"):
+            parts.insert(0, str(decisions["info_score_type"]).replace("_", " "))
+        field(label, " · ".join(parts) or None)
+
+    section("decision", "Rows removed before VCF creation")
+    for label, key in (
+        ("Total removed", "total_variant_rejected_end_to_end"),
+        ("Non-standard allele notation", "total_variant_removed_non_standard_alleles"),
+        ("User-excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
+        ("User-excluded indels", "total_variant_removed_excluded_indels"),
+        ("User-excluded region", "total_variant_removed_excluded_region"),
+        ("Missing mandatory values", "total_variant_removed_missing_values"),
+        ("Invalid coordinates", "total_variant_removed_null_coords"),
+        ("Unsupported chromosomes", "total_variant_removed_unsupported_chromosomes"),
+    ):
+        if pre_vcf.get(key) or key == "total_variant_rejected_end_to_end":
+            field(label, format_metric_count(pre_vcf.get(key)), "loss")
+    reasons = dataset.get("reject_counts") or {}
+    for label, key in (
+        ("Swapped-orientation duplicate rows", "swapped_orientation_duplicate"),
+        ("Conflicting duplicate rows", "conflicting_duplicate"),
+        ("Unsupported multiallelic orientation", "multiallelic_effect_orientation_unsupported"),
+    ):
+        if reasons.get(key):
+            field(label, format_metric_count(reasons[key]), "loss")
+    if dataset.get("reject_reason_table"):
+        field("Full removal breakdown", str(dataset["reject_reason_table"]).rsplit("/", 1)[-1])
+
+    palindrome = palindromic_report_fields(pre_vcf)
+    if any(value is not None for value in palindrome.values()):
+        section("analysis", "Palindromic SNP checks")
+        for label, value in palindrome.items():
+            field(label, value)
+
+    section("decision", "VCF files and quality checks")
+    output_builds = [build for build in audit.get("builds", ()) if build in primary_outputs]
+    assessed_build = assessment.get("genome_build")
+    raw = assessment["raw"]
+    if output_builds:
+        def vcf_count(build, variant, metric):
+            if build == assessed_build and metric in raw:
+                return format_metric_count(raw[metric])
+            stage = stages.get(build) or {}
+            if variant == "other":
+                other, nonstandard = (type_count(stage, key) for key in ("other", "nonstandard"))
+                return format_metric_count(other + nonstandard if other is not None else None)
+            return format_metric_count(type_count(stage, variant) if variant else stage.get("records"))
+
+        table(("Record type", *(f"{build} VCF file" for build in output_builds)), [
+            (label, *(vcf_count(build, variant, metric) for build in output_builds))
+            for label, variant, metric in (
+                ("Total", None, "num_records"), ("SNPs", "snp", "num_snps"),
+                ("Indels", "indel", "num_indels"), ("Other variants", "other", "num_other_variants"),
+            )
+        ])
+    total = raw.get("num_records")
+    passed = assessment["qc_passed"].get("num_records")
+    if assessed_build:
+        lines.append(screen_line("analysis", f"{assessed_build} quality checks", indent=6))
+    for kind, label, count in (
+        ("success", "Passed all QC checks", passed),
+        ("loss", "Did not pass every QC check", assessment.get("excluded_total")),
+    ):
+        field(label, f"{format_metric_count(count)} / {format_metric_count(total)} "
+                     f"({format_metric_percent(count, total)})", kind)
+    if metric_available(raw.get("num_snps")) and metric_available(assessment["qc_passed"].get("num_snps")):
+        snps = raw["num_snps"]
+        passed_snps = assessment["qc_passed"]["num_snps"]
+        field("SNPs passing all QC checks", f"{format_metric_count(passed_snps)} / "
+              f"{format_metric_count(snps)} ({format_metric_percent(passed_snps, snps)})", "success")
+    for rule in assessment.get("rules", ()):
+        field(rule["label"], f"{format_metric_count(rule.get('failed_raw'))} failed · {rule['criterion']}")
+    if assessment.get("rules"):
+        lines.append(screen_line("info", "A record can fail more than one check.", indent=6))
+
+    if stages:
+        section("analysis", "P-value counts by variant type")
+        lines.extend(render_variant_pvalue_tables(audit))
+    reports = assessment.get("reports") or {}
+    if reports.get("html"):
+        field("Detailed QC report", str(reports["html"]).rsplit("/", 1)[-1])
+    return lines
 
 
 def harmonisation_qc_takeaway_lines(

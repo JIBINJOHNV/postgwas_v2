@@ -1,5 +1,6 @@
 """Count P-value evidence at the input, adapter and merged VCF boundaries."""
 
+from collections import Counter
 from decimal import Decimal
 from math import log10
 from pathlib import Path
@@ -12,6 +13,7 @@ from postgwas.core.ui.screen import screen_field, screen_line, screen_table
 from postgwas.core.vcf import extract_vcf_table
 
 from .p_values import _decimal_value
+from .shared.variant_columns import canonical_allele_expression
 
 
 BANDS = ("genome_wide", "suggestive", "nominal")
@@ -34,7 +36,25 @@ def significance_headers(thresholds):
     )
 
 
-def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False):
+def variant_type_expression(first, second):
+    """Classify sequence allele pairs at their current processing stage."""
+    a, b = (canonical_allele_expression(pl.col(column)) for column in (first, second))
+    sequence = a.str.contains(r"^[ACGT]+$") & b.str.contains(r"^[ACGT]+$")
+    return (
+        pl.when(~sequence.fill_null(False)).then(pl.lit("nonstandard"))
+        .when((a.str.len_chars() == 1) & (b.str.len_chars() == 1) & (a != b)).then(pl.lit("snp"))
+        .when(a.str.len_chars() != b.str.len_chars()).then(pl.lit("indel"))
+        .otherwise(pl.lit("other"))
+    )
+
+
+VARIANT_TYPES = (
+    ("snp", "SNPs"), ("indel", "Sequence-resolved indels"),
+    ("other", "Other sequence variants"), ("nonstandard", "Non-standard allele notation"),
+)
+
+
+def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False, allele_columns=None):
     """Use numeric projections for aggregation and inspect ambiguous raw tokens exactly.
 
     A rounded binary64 value can change a strict comparison only at a boundary,
@@ -42,7 +62,8 @@ def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False):
     raw tokens with Decimal. The original column retains its type and values.
     """
     token = pl.col(column).cast(pl.String).str.strip_chars()
-    values = frame.lazy().select(token.alias("token")).with_columns(
+    variant_type = variant_type_expression(*allele_columns) if allele_columns else pl.lit("all")
+    values = frame.lazy().select(token.alias("token"), variant_type.alias("variant_type")).with_columns(
         pl.col("token").cast(pl.Float64, strict=False).alias("number"),
     )
     number = pl.col("number")
@@ -72,13 +93,38 @@ def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False):
                 printed = float(f"{limit:.6g}")
                 metrics.append(total(log_usable & (number == printed), "ties_" + name))
 
-    aggregate = collect_streaming(values.select(metrics)).row(0, named=True)
-    records = aggregate["records"]
-    result = {}
+    aggregates = collect_streaming(values.group_by("variant_type").agg(metrics))
     edges = collect_streaming(values.filter(
         raw_edges if "raw" in scales else finite & (number == 0)
-    ).group_by("token").len())
-    boundary = [(token, _decimal_value(token), count) for token, count in edges.iter_rows()]
+    ).group_by("variant_type", "token").len())
+    all_counts = Counter()
+    all_edges = []
+    edges_by_type = {}
+    for variant, token, rows in edges.iter_rows():
+        observation = (token, _decimal_value(token), rows)
+        all_edges.append(observation)
+        edges_by_type.setdefault(variant, []).append(observation)
+    by_type = {}
+    for row in aggregates.iter_rows(named=True):
+        variant = row.pop("variant_type")
+        all_counts.update(row)
+        if allele_columns:
+            by_type[variant] = _count_from_aggregates(
+                row, edges_by_type.get(variant, ()), column, cutoffs, scales, vcf,
+            )
+    result = _count_from_aggregates(all_counts, all_edges, column, cutoffs, scales, vcf)
+    if allele_columns:
+        for scale, counts in result.items():
+            counts["by_variant_type"] = {
+                variant: {key: evidence[scale][key] for key in COUNT_FIELDS}
+                for variant, evidence in by_type.items()
+            }
+    return result
+
+
+def _count_from_aggregates(aggregate, boundary, column, cutoffs, scales, vcf):
+    records = aggregate["records"]
+    result = {}
     if "raw" in scales:
         positive = aggregate["raw_usable"]
         counts = {name: aggregate["raw_" + name] for name in BANDS}
@@ -88,7 +134,7 @@ def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False):
             if exact is None or not 0 <= exact <= 1:
                 continue
             if exact.is_zero():
-                zeros[spelling] = rows
+                zeros[spelling] = zeros.get(spelling, 0) + rows
                 continue
             positive += rows
             for index, (name, cutoff) in enumerate(zip(BANDS, exact_cutoffs)):
@@ -123,7 +169,16 @@ def merge_adapter_counts(chromosome_summaries, completed):
     ]
     if not parts or any(part is None for part in parts):
         return None
+    by_type = [part.get("by_variant_type") for part in parts]
+    variants = {}
+    if all(group is not None for group in by_type):
+        for variant, _ in VARIANT_TYPES:
+            variants[variant] = {
+                key: sum(group.get(variant, {}).get(key, 0) for group in by_type)
+                for key in COUNT_FIELDS
+            }
     return {
+        **({"by_variant_type": variants} if variants else {}),
         **{key: sum(part[key] for part in parts) for key in COUNT_FIELDS},
         "field": ", ".join(sorted({part["field"] for part in parts})),
         "scale": "raw",
@@ -134,23 +189,27 @@ COUNT_FIELDS = ("records", *BANDS, "zero_p", "missing_or_invalid")
 
 
 def count_merged_vcf(path, dataset_id, config, bcftools, thresholds, expected_records, logger):
-    """Query only the configured log P-value field of a validated merged VCF."""
+    """Query alleles and the configured log P-value from a validated VCF."""
     path = Path(path)
-    field = config["concordance_fields"]["LP"]
+    fields = config["concordance_fields"]
+    field = fields["LP"]
     with TemporaryDirectory(dir=path.parent, prefix="pvalue-counts-") as temporary:
         table = Path(temporary) / ("pvalues" + config["temporary_table_suffix"])
         column = "log_p"
         extract_vcf_table(
-            path, table, dataset_id, {column: field}, bcftools,
+            path, table, dataset_id, {column: field, "REF": fields["REF"], "ALT": fields["ALT"]}, bcftools,
             delimiter=config["table_delimiter"], io_buffer_bytes=config["io_buffer_bytes"],
             logger=logger, purpose="Reading merged VCF P-values for significance counts",
         )
         frame = pl.scan_csv(
             table, separator=config["table_delimiter"],
-            schema_overrides={column: pl.String},
+            schema_overrides={name: pl.String for name in (column, "REF", "ALT")},
             null_values=config["table_null_values"],
         )
-        counts = count_pvalues(frame, column, thresholds, scales=("neglog10",), vcf=True)["neglog10"]
+        counts = count_pvalues(
+            frame, column, thresholds, scales=("neglog10",), vcf=True,
+            allele_columns=("REF", "ALT"),
+        )["neglog10"]
         counts["field"] = field
     if counts["records"] != expected_records:
         raise ValueError(f"P-value count does not reconcile with the merged VCF index for {path}.")
@@ -197,3 +256,28 @@ def render_stage_counts(dataset_id, audit):
             "Rounding near a cutoff can change counts. Boundary counts are in the dataset log and HTML report.", indent=6,
         ))
     return "\n".join(lines)
+
+
+def render_variant_pvalue_tables(audit):
+    """Show type-specific counts where the stages recorded variant classifications."""
+    stages = audit["stages"]
+    labels = [(key, label) for key, label in STAGES if key != "adapter_vcf"]
+    labels.extend((build, f"{build} VCF file") for build in audit.get("builds", ()))
+    headers = ("Stage", "Records", *significance_headers(audit["thresholds"]), "Zero P", "Missing/invalid")
+    lines = []
+    for variant, title in VARIANT_TYPES:
+        rows = []
+        for key, label in labels:
+            if key not in stages:
+                continue
+            classified = stages[key].get("by_variant_type")
+            counts = None if classified is None else classified.get(variant, {})
+            rows.append((label, *(
+                "—" if counts is None else f"{counts.get(field, 0):,}" for field in COUNT_FIELDS
+            )))
+        if rows and (variant in {"snp", "indel"} or any(row[1] not in {"0", "—"} for row in rows)):
+            lines.extend((screen_line("analysis", title, indent=6),
+                          screen_table(headers, rows, indent=6, right_align=range(1, len(headers)))))
+    if lines:
+        lines.append(screen_field("info", "P-value counts", "Thresholds overlap. A dash means the stage did not record counts by variant type. VCF counts use stored −log10(P).", indent=6))
+    return lines

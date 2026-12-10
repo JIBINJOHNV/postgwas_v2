@@ -151,6 +151,7 @@ def run_qc_assessment(
     stage_progress: StageProgress | None = None,
     stage_number_offset: int = 0,
     rule_contract: dict[str, Any] | None = None,
+    reporting_pvalue_thresholds: dict[str, float] | None = None,
     metrics_completed: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Run the shared two-pass assessment used by pipelines and harmonisation."""
@@ -170,6 +171,7 @@ def run_qc_assessment(
         stage_progress=stage_progress,
         stage_number_offset=stage_number_offset,
         rule_contract=rule_contract,
+        reporting_pvalue_thresholds=reporting_pvalue_thresholds,
         metrics_completed=metrics_completed,
     )
 

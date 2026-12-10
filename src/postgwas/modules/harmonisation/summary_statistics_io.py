@@ -1710,8 +1710,10 @@ def read_summary_statistics(
     python_read_count = df.height
     pvalue_column = sample_column_dict.get("pval_col")
     if pvalue_stage_evidence is not None and pvalue_column in df.columns:
+        allele_columns = tuple(sample_column_dict.get(key) for key in ("ea_col", "oa_col"))
         pvalue_stage_evidence.update(count_pvalues(
             df, pvalue_column, significance_thresholds(policies), scales=("raw", "neglog10"),
+            allele_columns=allele_columns if all(name in df.columns for name in allele_columns) else None,
         ))
 
     removed_coords = 0

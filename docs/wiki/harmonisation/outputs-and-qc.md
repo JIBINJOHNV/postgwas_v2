@@ -75,12 +75,30 @@ frequency QC section shows one combined removal total and lists the recorded
 reasons and actions. A reference-frequency disagreement kept under a warning
 policy is reported as an observation on a retained variant.
 
+The terminal QC summary and HTML reports show whether the optional
+`--remove-palindromic` filter was enabled. They show the number of palindromic
+SNPs reaching the filter, the resolved MAF cutoff (default `0.4`), and separate
+counts for SNPs meeting the cutoff and SNPs with missing working EAF. Outcomes
+use `retained / removed`. With the user filter disabled, its removed count is
+zero. Earlier orientation and frequency checks have their own outcomes. A
+palindromic SNP with unavailable orientation cannot be retained. For a SNP
+with resolved orientation and a later frequency disagreement, the configured
+action can warn and retain, reject, or stop the chromosome. Subsequent checks
+and VCF conversion can still remove retained SNPs.
+
 The VCF section distinguishes variants rejected by liftover from successfully
 lifted variants excluded by the configured swap policy. These counts reuse
 validated liftover accounting. If detailed metrics are unavailable, the report
 says so instead of assigning an unverified removal cause or assuming zero.
 Saved screen reports use the same layout; already-running processes retain the
 formatter loaded when they started.
+
+After the live post-merge stages, the terminal shows one compact dataset summary.
+Input and converter counts come first, followed by the study decisions, removals,
+palindromic checks, VCF quality checks, and P-value counts by allele-pair type.
+VCF variant types describe the alleles stored at that stage, which can change
+during conversion. The detailed population and QC diagnostics remain in the
+dataset log and report artifacts. Section colours follow the shared terminal theme.
 
 The command promises two non-empty primary files:
 
@@ -175,6 +193,20 @@ totals to sum when one includes the other.
 
 ### Standalone dataset report
 
+The opening outcome compares total records, SNPs and indels in the original
+summary statistics, the records sent to GWAS-to-VCF, and each output VCF file.
+The significance table compares genome-wide, suggestive, and nominal counts
+for all records, SNPs and indels across those stages and the QC-passed subset
+of the assessed VCF.
+It also shows the assessed build, the genome-wide
+P-value reporting cutoff, and QC pass counts for SNPs, palindromic SNPs, and
+indels split by direction. Insertions and deletions use the VCF ALT length
+relative to REF. Palindromic SNPs are included in the SNP total. The two checks
+with the most failures show both total failures and records failing only that
+check. The palindromic SNP breakdown reports failures and unique failures for
+each active QC rule, plus the number failing one or multiple rules. The
+detailed audit preserves the complete criteria and evidence.
+
 It follows the analysis from input validation to final outputs. Use the opening
 findings for a quick review, the section navigation to follow a question, and
 expandable evidence for the underlying counts and settings. A processing status
@@ -213,6 +245,13 @@ interpreted according to their configured action rather than assumed to be
 automatic exclusions.
 
 ### Run-level report
+
+The run report opens with a variant-count table followed by a significance
+table. Both use one SNP row and one indel row per dataset. Each significance
+stage groups the genome-wide, suggestive and nominal reporting cutoffs.
+The study-wide decisions table places datasets in columns and reports the
+input columns, their interpretation, source and nonmissing coverage before
+GWAS-to-VCF conversion.
 
 `<output>/run_metadata/harmonisation_run_report.html` begins with a
 one-row-per-sample overview and provides dataset search plus expandable

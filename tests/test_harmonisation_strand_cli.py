@@ -592,6 +592,12 @@ def test_palindromic_filter_uses_the_selected_working_eaf(
     )
     audit = rejected.frame()
     assert qc["palindromic_removed_by_user"] == len(expected)
+    assert qc["palindromic_retained_by_user_filter"] == 6 - len(expected)
+    assert qc["palindromic_at_user_filter"] == 6
+    assert qc["palindromic_missing_eaf_at_user_filter"] == (0 if fallback else 1)
+    assert qc["palindromic_at_user_maf_cutoff"] + qc["palindromic_missing_eaf_at_user_filter"] == (
+        len(expected) if enable else 4
+    )
     assert result["POS"].to_list() == [pos for pos in positions if pos not in expected]
     assert audit["POS"].cast(pl.Int64).to_list() == expected
     assert audit["reject_reason"].to_list() == ["palindromic_excluded_by_user"] * len(expected)

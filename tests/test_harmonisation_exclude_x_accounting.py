@@ -11,7 +11,9 @@ from postgwas.config import load_configuration
 from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.modules.harmonisation import service
 from postgwas.modules.harmonisation.cli import _engine_defaults
-from postgwas.modules.harmonisation.html_report import _input_section, _overview_inputs
+from postgwas.modules.harmonisation.html_report import (
+    _input_section, _overview_inputs, _run_input_study_table, render_dataset_report, render_run_report,
+)
 from postgwas.modules.harmonisation.qc_reporting import (
     harmonisation_qc_summary_lines,
     harmonisation_qc_takeaway_lines,
@@ -71,6 +73,111 @@ def test_html_cards_and_fallback_qc_preserve_recorded_exclusion_count():
     assert counts == original
 
 
+def test_html_opens_with_variant_pass_counts_cutoff_and_two_largest_qc_reasons(tmp_path):
+    table = tmp_path / "variants.tsv"
+    table.write_text(
+        "CHROM\tPOS\tREF\tALT\tINFO_AF\tINFO_EXTERNAL_AF\tFORMAT_AF\tFORMAT_SI\tFORMAT_LP\tFORMAT_NEF\n"
+        "1\t100\tA\tT\t0.2\t0.21\t0.2\t0.9\t8\t100\n"
+        "1\t101\tC\tCT\t0.3\t0.65\t0.3\t0.9\t8\t100\n"
+        "1\t102\tAG\tA\t0.001\t0.2\t0.001\t0.9\t1\t100\n"
+        "1\t103\tG\tC\t0.001\t0.2\t0.001\t0.9\t1\t100\n"
+    )
+    config = load_configuration().modules.qc_summary
+    thresholds = {"genome_wide": 5e-8, "suggestive": 1e-5, "nominal": 0.05}
+    assessment = assess_variant_table(
+        table, config, "GRCh37", "EUR", config.vcf_fields.model_dump(),
+        delimiter=config.table.delimiter, null_values=config.table.null_values,
+        reporting_pvalue_thresholds=thresholds,
+    )
+    assessment["genome_build"] = "GRCh37"
+    assert [assessment["raw"][name] for name in ("num_insertions", "num_deletions", "num_palindromic_snps")] == [1, 1, 2]
+    assert assessment["qc_passed"]["num_palindromic_snps"] == 1
+    assert assessment["qc_passed"]["num_indels"] == 0
+    assert assessment["qc_passed_pvalue_counts"]["counts"] == {
+        "all": dict.fromkeys(thresholds, 1), "snp": dict.fromkeys(thresholds, 1),
+        "indel": dict.fromkeys(thresholds, 0),
+    }
+    assert assessment["palindromic_qc_failures"] == {"failed_one_rule": 1, "failed_multiple_rules": 0}
+    frequency = next(rule for rule in assessment["rules"] if rule["key"] == "allele_frequency")
+    assert frequency["palindromic_failed"] == frequency["palindromic_unique"] == 1
+    record = {"dataset_id": "study", "status": "OK"}
+    vcf = tmp_path / "study.vcf.gz"
+    vcf.touch()
+    vcf.with_suffix(".gz.csi").touch()
+    manifest = {
+        "report_context": {"qc_assessment": assessment}, "qc_genome_build": "GRCh37",
+        "output_builds": ["GRCh37"],
+        "merged_vcfs": {"grch37": str(vcf)},
+        "pvalue_stage_counts": {
+            "builds": ["GRCh37"], "thresholds": thresholds,
+            "stages": {
+                "input": {"records": 5, "by_variant_type": {"snp": {"records": 3}, "indel": {"records": 2}}},
+                "adapter_input": {"records": 4, "by_variant_type": {"snp": {"records": 2}, "indel": {"records": 2}}},
+                "GRCh37": {"records": 4, "genome_wide": 2, "by_variant_type": {
+                    "snp": {"records": 2, "genome_wide": 1}, "indel": {"records": 2, "genome_wide": 1},
+                }},
+            },
+        },
+    }
+    standalone = render_dataset_report(record, manifest)
+    combined = render_run_report([record], {"study": manifest})
+    for report in (standalone, combined):
+        outcome = report.split('<section class="overview dataset-outcome" data-postgwas-static-tables>', 1)[1].split('</section>', 1)[0]
+        for stage, count, snps in (("Original summary statistics", 5, 3), ("Sent to GWAS-to-VCF", 4, 2), ("GRCh37 VCF file", 4, 2)):
+            assert f'<td>{stage}</td><td class="numeric">{count}</td><td class="numeric">{snps}</td><td class="numeric">2</td>' in outcome
+        assert 'Palindromic SNPs</td><td class="numeric">2</td><td class="numeric">1</td>' in outcome
+        assert 'Insertions</td><td class="numeric">1</td><td class="numeric">0</td>' in outcome
+        assert 'Deletions</td><td class="numeric">1</td><td class="numeric">0</td>' in outcome
+        assert "Genome-wide reporting cutoff · P ≤ 5e-08" in outcome
+        assert "Indels meeting cutoff" in outcome
+        assert "Main contributors to QC failure" in outcome
+        assert "Failed only this check" in outcome
+        assert "Palindromic SNP QC by rule" in outcome
+        assert 'GRCh37 VCF · passed QC</td><td>SNPs</td><td class="numeric">1</td><td class="numeric">1</td>' in outcome
+        assert 'GRCh37 VCF · passed QC</td><td>Indels</td><td class="numeric">0</td><td class="numeric">0</td>' in outcome
+    front = combined.split('id="dataset-outcomes"', 1)[1].split('</section>', 1)[0]
+    assert "Indexed VCFs · study 1 / 1" in front
+    assert "P-value counts by stage" in front
+    assert front.count('<th scope="colgroup" colspan="3">') == 4
+    assert front.count("P &lt; 1e-05") == front.count("P &lt; 0.05") == 4
+    assert front.count('<td>study</td><td>SNPs</td>') == 2
+    assert front.count('<td></td><td>Indels</td>') == 2
+    assert '3 (60.00%)' in front and '1 (50.00%)' in front
+    assert front.index("Study-wide decisions before GWAS-to-VCF") > front.index("P-value counts by stage")
+
+
+def test_study_wide_decisions_use_dataset_columns_and_input_coverage():
+    records = [{"dataset_id": "study-a", "input_variants": 10}, {"dataset_id": "study-b", "input_variants": 8}]
+    manifests = {
+        "study-a": {
+            "dataset": {
+                "field_completeness": {"fields": [
+                    {"field": "beta", "input_column": "OR", "input_rows": 10, "post_parse_missing": 1},
+                    {"field": "eaf", "input_column": "AF", "input_rows": 10, "post_parse_missing": 2},
+                ]},
+                "study_decisions": {"effect_type": "odds_ratio", "effect_type_matches_declaration": True,
+                                    "eaf_selected_source": "study_supplied", "eaf_input_interpretation": "eaf"},
+            },
+        },
+        "study-b": {
+            "dataset": {
+                "study_decisions": {"eaf_selected_source": "external_eaf"},
+                "field_completeness": {"fields": [
+                    {"field": "zscore", "input_column": "Z", "input_rows": 8, "post_parse_missing": 0},
+                ]},
+            },
+            "vcf_provenance": {"af_input_column": "EUR"},
+        },
+    }
+    table = _run_input_study_table(records, manifests)
+    assert '<th scope="col">study-a</th><th scope="col">study-b</th>' in table
+    assert "Odds ratio · OR · Declared and confirmed" in table
+    assert "9 (90.00%)" in table
+    assert "Internal · AF · EAF · 8 (80.00%)" in table
+    assert "External reference · EUR" in table
+    assert "Z-score · Z" in table and "8 (100.00%)" in table
+
+
 @pytest.mark.parametrize("columns", [72, 120])
 def test_final_qc_reports_stage_counts_and_configured_af_match_once(
     tmp_path, monkeypatch, columns,
@@ -96,8 +203,44 @@ def test_final_qc_reports_stage_counts_and_configured_af_match_once(
     report = "example_" + "long_" * 16 + "assessment.json"
     assessment["reports"] = {"json": str(tmp_path / report)}
     original = deepcopy(assessment)
-    counts = dict(_counts(), total_variant_in_vcf_input=3)
+    counts = dict(
+        _counts(), total_variant_in_vcf_input=3,
+        total_variant_removed_unsupported_chromosomes=1,
+        total_variant_removed_palindromic_by_user=4,
+        palindromic_user_filter_status="Enabled",
+        palindromic_user_maf_cutoff=0.4,
+        palindromic_at_user_filter=7,
+        palindromic_at_user_maf_cutoff=3,
+        palindromic_missing_eaf_at_user_filter=1,
+        total_variant_retained_by_palindromic_user_filter=3,
+        total_variant_removed_palindromic_orientation_unavailable=5,
+        total_variant_removed_palindromic_frequency_conflict=2,
+        palindromic_conflicts_forwarded=1,
+        palindromic_conflicts_retained_consensus=2,
+        strand_palindromic_af_discordant_retained=6,
+        strand_palindromic_af_discordant_removed=0,
+        total_variant_with_missing_eaf=8,
+    )
     detailed = harmonisation_qc_summary_lines(counts, assessment)
+    from rich.cells import cell_len
+    from postgwas.core.ui.screen import style_screen_block, terminal_presentation, terminal_style
+    from postgwas.modules.harmonisation.qc_reporting import compact_harmonisation_lines
+
+    with terminal_presentation(load_configuration().logging):
+        compact = "\n".join(compact_harmonisation_lines(
+            counts, assessment, {}, {"sample_id": "study", "status": "OK"}, {},
+        ))
+        styled = style_screen_block(compact)
+        separator_columns = {
+            cell_len(line.split(" : ", 1)[0])
+            for line in compact.splitlines() if " : " in line
+        }
+        assert len(separator_columns) == 1
+        assert any(span.style == terminal_style("analysis") for span in styled.spans)
+        assert any(span.style == terminal_style("decision") for span in styled.spans)
+        assert styled.plain == compact
+    assert "User filter · retained / removed" in " ".join(compact.split())
+    assert "Population-frequency diagnostics" not in compact
     outcome = harmonisation_qc_takeaway_lines(
         counts, assessment, genome_build_info={}, study_decisions={},
         population_frequency={
@@ -121,6 +264,20 @@ def test_final_qc_reports_stage_counts_and_configured_af_match_once(
         primary_outputs={"GRCh37": "study.vcf.gz"}, final_status="PARTIAL",
     )
     full_text = " ".join(" ".join(detailed + outcome).split())
+    for field in (
+        "Unsupported chromosomes removed : 1",
+        "User palindromic SNP filter : Enabled",
+        "Palindromic SNPs reaching user filter : 7",
+        "User filter MAF cutoff : 0.4",
+        "Palindromic SNPs at or above MAF cutoff : 3",
+        "Palindromic SNPs with missing EAF : 1",
+        "User filter · retained / removed : 3 / 4",
+        "Orientation unavailable · retained / removed : 0 / 5",
+        "Strand/EAF conflict · retained / removed : 3 / 2",
+        "After orientation, discordant AF · retained / removed : 6 / 0",
+        "Missing EAF at frequency alignment : 8",
+    ):
+        assert full_text.count(field) == 1
     for label in (
         "GWAS input data rows", "GWAS rows parsed", "GWAS rows exported for conversion",
         "Records in merged GRCh37 VCF", "Rows excluded by chromosome selection",

@@ -119,6 +119,51 @@ def format_metric_count(value: Any) -> str:
         return str(value)
 
 
+def palindromic_report_fields(pre_vcf: Mapping[str, Any]) -> dict[str, str | None]:
+    """Present distinct palindromic checks using a consistent retained / removed order."""
+    def count(key):
+        value = pre_vcf.get(key)
+        return format_metric_count(value) if metric_available(value) else None
+
+    def tally(retained, removed):
+        if not any(metric_available(value) for value in (retained, removed)):
+            return None
+        return f"{format_metric_count(retained)} / {format_metric_count(removed)}"
+
+    def removal_only(reason):
+        removed = pre_vcf.get(f"total_variant_removed_palindromic_{reason}")
+        return tally(0 if metric_available(removed) else None, removed)
+
+    forwarded = pre_vcf.get("palindromic_conflicts_forwarded")
+    consensus = pre_vcf.get("palindromic_conflicts_retained_consensus")
+    conflicts_retained = (
+        forwarded + consensus if metric_available(forwarded) and metric_available(consensus) else None
+    )
+    cutoff = pre_vcf.get("palindromic_user_maf_cutoff")
+    return {
+        "User palindromic SNP filter": pre_vcf.get("palindromic_user_filter_status"),
+        "Palindromic SNPs reaching user filter": count("palindromic_at_user_filter"),
+        "User filter MAF cutoff": str(cutoff) if metric_available(cutoff) else None,
+        "Palindromic SNPs at or above MAF cutoff": count("palindromic_at_user_maf_cutoff"),
+        "Palindromic SNPs with missing EAF": count("palindromic_missing_eaf_at_user_filter"),
+        "User filter · retained / removed": tally(
+            pre_vcf.get("total_variant_retained_by_palindromic_user_filter"),
+            pre_vcf.get("total_variant_removed_palindromic_by_user"),
+        ),
+        "Orientation unavailable · retained / removed": removal_only("orientation_unavailable"),
+        "No frequency-supported orientation · retained / removed": removal_only("frequency_discordant"),
+        "Ambiguous palindromic strand · retained / removed": removal_only("ambiguous"),
+        "Strand/EAF conflict · retained / removed": tally(
+            conflicts_retained, pre_vcf.get("total_variant_removed_palindromic_frequency_conflict"),
+        ),
+        "After orientation, discordant AF action": pre_vcf.get("palindromic_af_discordance_action"),
+        "After orientation, discordant AF · retained / removed": tally(
+            pre_vcf.get("strand_palindromic_af_discordant_retained"),
+            pre_vcf.get("strand_palindromic_af_discordant_removed"),
+        ),
+    }
+
+
 def _ratio(value: Any) -> str:
     if not metric_available(value):
         return "unavailable"
@@ -332,24 +377,15 @@ def _render_qc_summary_lines(
         ),
         ("Duplicate rows", "total_variant_removed_duplicates", "loss"),
         ("Invalid coordinates", "total_variant_removed_null_coords", "loss"),
+        ("Unsupported chromosomes removed", "total_variant_removed_unsupported_chromosomes", "loss"),
         ("Non-standard alleles", "total_variant_removed_non_standard_alleles", "loss"),
-        ("Passed initial input validation", "total_variant_remaining_for_harmonisation", "success"),
-        ("Ready SNPs", "total_variant_ready_snps", "genetic"),
-        ("Ready indels / other variants", "total_variant_ready_indels_or_other", "genetic"),
-        (
-            "Palindromic orientation unavailable",
-            "total_variant_removed_palindromic_orientation_unavailable",
-            "loss",
-        ),
-        (
-            "Palindromic frequency discordant",
-            "total_variant_removed_palindromic_frequency_discordant",
-            "loss",
-        ),
-        ("Palindromic ambiguous removed", "total_variant_removed_palindromic_ambiguous", "loss"),
+        ("Rows ready for chromosome processing", "total_variant_remaining_for_harmonisation", "success"),
+        ("SNP rows ready for chromosome processing", "total_variant_ready_snps", "genetic"),
+        ("Other rows ready for chromosome processing", "total_variant_ready_indels_or_other", "genetic"),
+        ("", "palindromic", "genetic"),
         ("Reference unmatched removed", "total_variant_removed_reference_unmatched", "loss"),
         ("Reference ambiguous removed", "total_variant_removed_reference_ambiguous", "loss"),
-        ("Missing effect frequency", "total_variant_with_missing_eaf", "warning"),
+        ("Missing EAF at frequency alignment", "total_variant_with_missing_eaf", "warning"),
         ("Invalid effect statistics", "total_variant_with_invalid_beta_se", "loss"),
         ("All chromosome-stage removals", "total_variant_removed_chromosome_harmonisation", "loss"),
         (
@@ -359,6 +395,14 @@ def _render_qc_summary_lines(
         ),
         ("Sent to GWAS-to-VCF", "total_variant_in_vcf_input", "count"),
     ):
+        if key == "palindromic":
+            fields = {label: value for label, value in palindromic_report_fields(pre_vcf).items()
+                      if value is not None}
+            if fields:
+                lines.append(screen_line(kind, "Palindromic SNP checks", indent=8))
+                for field_label, value in fields.items():
+                    lines.extend(_field("info", field_label, value, 8))
+            continue
         if key in pre_vcf and not (
             consolidated_outcome and key in {
                 "total_variant_infile",
@@ -371,7 +415,7 @@ def _render_qc_summary_lines(
             }
         ):
             lines.extend(_field(
-                kind, label, format_metric_count(pre_vcf.get(key)), 8,
+                kind, label, format_metric_count(pre_vcf[key]), 8,
             ))
 
     initial = pre_vcf.get("total_variant_remaining_for_harmonisation")

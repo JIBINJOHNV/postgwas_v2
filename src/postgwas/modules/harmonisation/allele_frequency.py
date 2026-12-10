@@ -4035,7 +4035,7 @@ def harmonise_allele_frequency(
                         % (_fmt_int(n_non_pal_discordant), tolerance)
                     )
                 if palindromic_action == "reject":
-                    final_df, _ = reject_rows(
+                    final_df, n_pal_discordant_removed = reject_rows(
                         final_df,
                         palindromic_discordant,
                         step_label=STEP_LABEL,
@@ -4058,6 +4058,7 @@ def harmonise_allele_frequency(
                         record_empty=True,
                     )
                 else:
+                    n_pal_discordant_removed = 0
                     emit.qc(
                         "palindromic study/reference frequency concordance",
                         "%s of %s comparable variants differ from the aligned population "
@@ -4073,6 +4074,10 @@ def harmonise_allele_frequency(
                         warn=n_pal_discordant > 0,
                         step=STEP_LABEL,
                     )
+                qc_info["strand_palindromic_af_discordant_removed"] = n_pal_discordant_removed
+                qc_info["strand_palindromic_af_discordant_retained"] = (
+                    n_pal_discordant - n_pal_discordant_removed
+                )
                 if non_palindromic_action == "reject":
                     final_df, _ = reject_rows(
                         final_df,
@@ -4195,16 +4200,23 @@ def harmonise_allele_frequency(
                 )
                 qc_info["eaf_degenerate_removed"] = 0
 
+            palindromic = palindromic_snp_expression(
+                pl.col(std_cols["ea"]), pl.col(std_cols["oa"])
+            )
+            minimum_maf = pol.get("allele.palindromic_maf_min")
+            frequency = pl.col(final_eaf_col).cast(pl.Float64, strict=False)
+            missing_eaf = frequency.is_null()
+            at_cutoff = frequency.is_not_null() if minimum_maf == 0 else frequency.is_between(
+                minimum_maf, complementary_allele_frequency(minimum_maf),
+            ).fill_null(False)
+            qc_info.update(final_df.select(
+                palindromic_at_user_filter=palindromic.sum(),
+                palindromic_at_user_maf_cutoff=(palindromic & at_cutoff).sum(),
+                palindromic_missing_eaf_at_user_filter=(palindromic & missing_eaf).sum(),
+            ).row(0, named=True))
             qc_info["palindromic_removed_by_user"] = 0
             if pol.get("allele.remove_palindromic"):
-                minimum_maf = pol.get("allele.palindromic_maf_min")
-                upper_eaf = complementary_allele_frequency(minimum_maf)
-                frequency = pl.col(final_eaf_col).cast(pl.Float64, strict=False)
-                exclude = palindromic_snp_expression(
-                    pl.col(std_cols["ea"]), pl.col(std_cols["oa"])
-                )
-                if minimum_maf > 0:
-                    exclude = exclude & frequency.is_between(minimum_maf, upper_eaf).fill_null(True)
+                exclude = palindromic & (at_cutoff | missing_eaf)
                 frequency_source = qc_info["decision_source"]
                 row_source = pl.lit(frequency_source)
                 if fallback_column is not None:
@@ -4230,6 +4242,9 @@ def harmonise_allele_frequency(
                         row_source,
                     ),
                 )
+            qc_info["palindromic_retained_by_user_filter"] = (
+                qc_info["palindromic_at_user_filter"] - qc_info["palindromic_removed_by_user"]
+            )
 
             final_stats = _summarise_frequency_after_changes(
                 final_df, final_eaf_col,

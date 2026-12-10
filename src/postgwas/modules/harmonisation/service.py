@@ -79,7 +79,7 @@ from postgwas.core.pipeline_logging import (
     print_chromosome_summary,
 )
 from postgwas.core.ui import MeasuredProgress, StageProgress
-from postgwas.core.ui.progress import elapsed_progress, print_screen_message
+from postgwas.core.ui.progress import elapsed_progress, print_screen_block, print_screen_message
 from postgwas.core.ui.screen import screen_field, screen_line
 from postgwas.core.paths import configured_output_path, validate_filename_component
 from postgwas.core.variant_qc import single_base_variant
@@ -210,6 +210,7 @@ from postgwas.config.models.modules.qc_summary import QCSummaryConfig
 from postgwas.modules.qc_summary.service import run_qc_assessment
 from postgwas.modules.harmonisation.qc_reporting import (
     STRAND_ORIENTATION_SUMMARY_KEY,
+    compact_harmonisation_lines,
     harmonisation_qc_summary_lines,
     harmonisation_qc_takeaway_lines,
     summarise_strand_orientation,
@@ -5020,7 +5021,7 @@ def _run_post_merge_stages(
     manifest["population_frequency_qc"] = population_frequency_result
     population_diagnostics = _population_frequency_block(population_frequency_result)
     if population_diagnostics:
-        _announce(logger, "\n" + population_diagnostics)
+        logger.log("OBSERVED", population_diagnostics, screen=False, wrap=False)
     for warning in population_frequency_result.get("warnings") or []:
         logger.warn(warning)
 
@@ -5057,12 +5058,6 @@ def _run_post_merge_stages(
                 "OUTPUT", "raw_p_output " + json.dumps(raw_p_output, allow_nan=False),
                 screen=False, wrap=False,
             )
-            _announce(logger, screen_field(
-                "info", "Raw P compatibility table",
-                f"{_count(raw_p_output['rows'])} rows · "
-                f"{_count(raw_p_output['floored'])} floored · {raw_p_output['path']}",
-                indent=8, label_width=26,
-            ))
 
     observed_adapter_rows = cleaned.get("adapter_input_rows_by_chromosome")
     total_variants_in_gwas2vcf_input = cleaned.get("total_adapter_input_rows")
@@ -5140,6 +5135,7 @@ def _run_post_merge_stages(
         )
 
     dataset_reconciliation = dataset_extra.get("reconciliation") or {}
+    orientation = dataset_extra.get(STRAND_ORIENTATION_SUMMARY_KEY) or {}
     pre_vcf_summary = {
         "total_variant_infile": qc_results.get("total_variant_infile"),
         "total_variant_read": qc_results.get("total_variant_read"),
@@ -5175,6 +5171,27 @@ def _run_post_merge_stages(
         ),
         "total_variant_removed_palindromic_by_user": _metric_total(
             postgwas_qc_df2, "palindromic_removed_by_user"
+        ),
+        "palindromic_user_filter_status": (
+            "Enabled" if policies.get("allele.remove_palindromic")
+            else "Disabled — keep all palindromic SNPs at this step"
+        ),
+        "palindromic_user_maf_cutoff": policies.get("allele.palindromic_maf_min"),
+        "palindromic_af_discordance_action": policies.get("strand.palindromic_af_discordance_action"),
+        "palindromic_conflicts_forwarded": orientation.get("palindromic_conflicts_forwarded")
+        if orientation.get("complete_chromosome_coverage") else None,
+        "palindromic_conflicts_retained_consensus": orientation.get("palindromic_conflicts_retained_consensus")
+        if orientation.get("complete_chromosome_coverage") else None,
+        **{
+            metric: _metric_total(postgwas_qc_df2, metric)
+            for metric in (
+                "palindromic_at_user_filter", "palindromic_at_user_maf_cutoff",
+                "palindromic_missing_eaf_at_user_filter",
+                "strand_palindromic_af_discordant_removed", "strand_palindromic_af_discordant_retained",
+            )
+        },
+        "total_variant_retained_by_palindromic_user_filter": _metric_total(
+            postgwas_qc_df2, "palindromic_retained_by_user_filter"
         ),
         "total_variant_removed_palindromic_ambiguous": (
             dataset_extra.get("reject_counts") or {}
@@ -5261,6 +5278,7 @@ def _run_post_merge_stages(
             supported_genome_builds=tuple(vcf_config["target_builds"]),
             threads=threads,
             provenance_headers=dict(vcf_config["provenance"]["headers"]),
+            reporting_pvalue_thresholds=pvalue_counts["thresholds"],
             logger=logger,
         )
         manifest["qc_genome_build"] = assessment["genome_build"]
@@ -5327,11 +5345,9 @@ def _run_post_merge_stages(
             % ("retain" if keep_gwas2vcf_intermediate else "delete")
         )
 
-        _announce(
-            logger,
-            "\n" + "\n".join(
-                harmonisation_qc_summary_lines(pre_vcf_summary, assessment)
-            ) + "\n",
+        logger.log(
+            "OBSERVED", "\n".join(harmonisation_qc_summary_lines(pre_vcf_summary, assessment)),
+            screen=False, wrap=False,
         )
 
         validated_outputs = _resolved_harmonisation_outputs(
@@ -5404,10 +5420,8 @@ def _run_post_merge_stages(
         }
         pvalue_block = render_stage_counts(sample_id, pvalue_counts)
         logger.log("OBSERVED", pvalue_block, level=logger.level, screen=False, wrap=False)
-        _announce(None, "\n" + pvalue_block + "\n")
-        _announce(
-            logger,
-            "\n" + "\n".join(harmonisation_qc_takeaway_lines(
+        logger.log(
+            "OBSERVED", "\n".join(harmonisation_qc_takeaway_lines(
                 pre_vcf_summary,
                 assessment,
                 genome_build_info=dataset_extra.get("genome_build") or {},
@@ -5420,14 +5434,19 @@ def _run_post_merge_stages(
                 dataset_id=sample_id,
                 reference_source=default_eaf_reference_source,
                 reference_population=default_eaf_reference_column,
-            )) + "\n",
+            )), screen=False, wrap=False,
         )
+        compact_report = "\n".join(compact_harmonisation_lines(
+            pre_vcf_summary, assessment, dataset_extra, manifest, primary_outputs,
+        ))
+        logger.log("OBSERVED", compact_report, screen=False, wrap=False)
 
     # The completed step writes its final STATUS/footer on context exit.
     combined_log = _write_combined_log(
         outdir, sample_id, dataset_extra.get("chromosomes") or {}, output_layout,
     )
     manifest["combined_log"] = combined_log
+    print_screen_block("\n" + compact_report + "\n")
 
     return _PostMergeOutcome(
         primary_outputs=primary_outputs,
