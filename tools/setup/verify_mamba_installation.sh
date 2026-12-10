@@ -108,7 +108,7 @@ required_commands=(
     plink plink2 gcta64
     magma finemap ldstore bgenix
     ldsc.py munge_sumstats.py scdrs k-pops.py
-    mixer.py mixer_figures.py vep
+    mixer.py mixer_figures.py vep ldak gctb
 )
 for executable in "${required_commands[@]}"; do
     require_command "$executable"
@@ -124,8 +124,8 @@ python -c \
     "from importlib.resources import files; model = files('postgwas.modules.flames.resources.model'); assert model.joinpath('FLAMES_XGB_model.sav').is_file(); assert model.joinpath('features.txt').read_text(encoding='utf-8').strip()"
 verify_postgwas_import_origins python "$install_prefix" "$repository_root"
 
-Rscript -e \
-    "for (p in c('data.table','dplyr','ggplot2','susieR','survey','xml2')) stopifnot(requireNamespace(p, quietly=TRUE))" \
+Rscript --vanilla -e \
+    ".libPaths(c(.Library, .libPaths())); for (p in c('data.table','dplyr','ggplot2','susieR','survey','xml2','HDL')) stopifnot(requireNamespace(p, quietly=TRUE))" \
     >/dev/null
 
 bcftools_version="$(bcftools --version-only)"

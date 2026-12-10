@@ -154,7 +154,7 @@ It also builds its own logging from a `StringIO` plus `log_print`/`log_warn` clo
 
 **O4 — a temporary file is created only to mint a path, deleted, then written twice.** `:1118-1126` opens a `NamedTemporaryFile`, closes it and immediately `unlink()`s it; `_write_filter_reason_report` then creates its *own* temporary file and `os.replace`s onto that path; `:1145` replaces it again onto the destination. One atomic write is enough.
 
-**O5 — two of the three missing-value actions have no CLI flag.** `--missing-info-action` exists (`common.py:1233`) and is mapped in `MODULE_CLI_OVERRIDES`; `missing_af_action` and `missing_pvalue_action` are YAML-only and absent from the map. They are equally scientific policies.
+**O5 — the reviewed CLI did not expose all missing-value policies.** The INFO score policy had a CLI option. The frequency and P-value policies could only be set in YAML.
 
 **O6 — `missing_pvalue_action` is inert under the shipped defaults.** The LP missing check is appended only when `minimum_neglog10_p is not None` (`:711-719`), and the default is `null`, so `missing_pvalue_action: remove` can never fire. The behaviour is right; the default reads as an active policy.
 
@@ -189,7 +189,7 @@ All executed against bcftools 1.19 / htslib 1.19 with purpose-built fixtures.
 
 - The Limitations note about multi-study VCFs understates C2. The behaviour is not "does not select one study/sample"; it is "every FORMAT-based rule is satisfied by whichever study in the file is most permissive".
 - Nothing documents what happens when reconciliation fails — that the filtered VCF is still published and the per-reason counts are known to be wrong.
-- Common problems says missing values "are never silently treated as passing values". That holds for the three `missing_*_action` rules but not for the palindromic exclusion: `-e (palindromic & AF >= lower & AF <= upper)` is false when `FORMAT/AF` is missing, so a strand-ambiguous SNP with no frequency is always kept, whatever `missing_af_action` says. Reachable whenever `maf_min` is null or `missing_af_action: keep` — and the same gap exists in `qc_summary`'s palindromic rule.
+- Common problems says missing values "are never silently treated as passing values". The palindromic exclusion also needs a usable study frequency: `-e (palindromic & AF >= lower & AF <= upper)` is false when `FORMAT/AF` is missing, so a strand-ambiguous SNP with no frequency is always kept, if it passes the other rules. This was reachable with no minimum MAF cutoff or when the study-frequency policy allowed missing values — and the same gap exists in `qc_summary`'s palindromic rule.
 
 ---
 

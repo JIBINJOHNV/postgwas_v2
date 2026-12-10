@@ -25,6 +25,10 @@ dependencies:
   - tar
   - bzip2
   - unzip
+  # GCTB build headers and the Apple-silicon OpenMP runtime.
+  - libboost-headers
+  - zlib
+  - sel(osx): llvm-openmp
 
   # PostGWAS core and analysis runtime.
   - pydantic>=2.7,<3

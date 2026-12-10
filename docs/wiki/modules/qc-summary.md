@@ -153,10 +153,6 @@ in your installed version.
 | `--sample-size-reference-quantile VALUE` | Chooses which percentile of usable input effective sample sizes (Neff) supplies the benchmark. QC reports that percentile and its Neff value. | 0.90 |
 | `--sample-size-minimum-fraction VALUE` | Sets the low-Neff cutoff as a fraction of the benchmark. QC reports how many variants fall below it before and after QC. These variants can still pass. | Two-thirds |
 
-Existing configurations that used `missing_af_action` can preserve their
-behavior by setting both `missing_study_af_action` and
-`missing_reference_af_action` to the previous value.
-
 For the reference comparison, use frequencies for the same allele and genome
 build and a population appropriate for your study. A missing value inside a
 record follows the relevant missing-value rule. A missing header declaration

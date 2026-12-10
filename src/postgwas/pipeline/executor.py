@@ -380,5 +380,18 @@ def execute_pipeline(
         from postgwas.modules.visualization.service import print_visualization_results
 
         print_visualization_results(outputs, context.get("visualization_summary", {}), output_root)
+    if "trait_architecture" in plan.requested_modules:
+        from postgwas.modules.trait_architecture.inventory import print_output_inventory
+        from postgwas.pipeline.validation_reporting import validation_report_path
+
+        print_output_inventory(
+            output_root, validated_checkpoints.values(),
+            metadata=(
+                audit_path,
+                validation_report_path(args, configuration),
+                output_root / configuration.logging.screen_log_file,
+            ),
+            console=console,
+        )
     print_screen_block("\n" + screen_line("success", "All tasks completed successfully.") + "\n", console=console)
     return context

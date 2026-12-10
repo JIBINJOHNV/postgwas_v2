@@ -281,4 +281,11 @@ postgwas_component mixer "${component_inputs[@]}" "${mixer_inputs[@]}" \
     --output "$install_prefix/bin/mixer.py" --output "$install_prefix/bin/mixer_figures.py" \
     --output "$install_prefix/bin/mixer_dev.py" \
     -- install_mixer
+trait_installer="$script_directory/install_trait_architecture.sh"
+postgwas_component trait-architecture "${component_inputs[@]}" \
+    --input "$trait_installer" --input "$install_prefix/conda-meta/*.json" \
+    --value "$POSTGWAS_HDL_COMMIT:$POSTGWAS_LDAK_COMMIT:$POSTGWAS_LDAK_VERSION:$POSTGWAS_GCTB_COMMIT:$POSTGWAS_EIGEN_VERSION:$POSTGWAS_EIGEN_SHA256" \
+    --output "$install_prefix/bin/ldak" --output "$install_prefix/bin/gctb" \
+    --output "$("$install_prefix/bin/R" RHOME)/library/HDL" \
+    -- env POSTGWAS_TRAIT_BUILD_JOBS="$build_jobs" bash "$trait_installer" --default-runtime "$install_prefix"
 printf 'Installed external scientific programs successfully.\n'

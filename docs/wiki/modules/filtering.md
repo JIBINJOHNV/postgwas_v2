@@ -181,10 +181,6 @@ in your installed version.
 | `--mhc-end POSITION` | Overrides the one-based inclusive MHC end for the inferred build. Requires the MHC rule to be enabled. | Build-specific `mhc_regions` entry |
 | `--write-soft-filter-vcf` | Also writes an indexed audit VCF that retains every input record, with FILTER IDs for each active rule it fails. The hard-filtered VCF remains the pipeline output used downstream. | Off |
 
-Existing configurations that used `missing_af_action` can preserve their
-behavior by setting both `missing_study_af_action` and
-`missing_reference_af_action` to the previous value.
-
 Compare frequencies for the same allele and use a reference population
 appropriate for the study. Read the VCF's imputation-score provenance before
 setting `--maximum-info`. Both filtering and QC summary leave it unset by

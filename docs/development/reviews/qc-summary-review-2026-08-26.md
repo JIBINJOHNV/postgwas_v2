@@ -23,14 +23,7 @@
 
 All three collapse to the same null. `_missing()` (`:122`) therefore cannot distinguish them, and every rule that consults a missing-value policy treats "this file has no frequency field" exactly as "this variant has no frequency".
 
-The shipped defaults are `missing_af_action: remove`, `missing_info_action: remove`, `missing_pvalue_action: remove`. So if the VCF simply does not declare `INFO/<reference_af_column>` (default `EUR`), or `INFO/AF`, or `FORMAT/AF`, or `FORMAT/SI`:
-
-```python
-missing_for_comparison = missing_study_info_af | missing_external_af      # true on every row
-"failure": discordant | (missing_for_comparison if af_missing_action == "remove" else …)
-```
-
-**every variant fails QC.** `qc_passed.num_records == 0`, `retained_fraction == 0.0`.
+In the reviewed implementation, the defaults treated missing frequency, INFO score, and P-value as failures. If a required frequency or INFO score field was absent from the header, **every variant failed QC.** `qc_passed.num_records == 0`, `retained_fraction == 0.0`.
 
 **Nothing raises.** The accounting invariants at `:570-581` balance perfectly — 0 passed + N excluded = N raw, and the rule matches reconcile — so `accounting_balanced` is written `True`, the completion manifest records `qc_passed_variants: 0`, and the log records `STATUS=COMPLETED`. The user receives a clean, internally consistent report stating that none of their variants passed quality control.
 
@@ -144,7 +137,7 @@ Assess a GRCh38 VCF that way and the MHC rule excludes `chr6:28,477,797–33,448
 
 ## OPTIONAL
 
-**O1 — `INFO/AF` and `FORMAT/AF` are the same number, extracted and reported twice.** The GWAS-VCF writer sets both from one value: `record.info["AF"] = result.alt_freq` (`adapters/gwas2vcf/vcf.py:220`) and `record.samples[trait_id]["AF"] = result.alt_freq` (`:231`), where `alt_freq` is the study's own effect-allele frequency (`gwas.py:333-337`). Harmonisation's `population_frequency_qc.study_field: '%INFO/AF'` confirms INFO/AF is the study frequency, not a reference one, and nothing rewrites either tag after VCF creation. So `study_info_af` and `study_format_af` are duplicate columns in the ten-field extraction, `study_af_missing` and `format_af_missing` are duplicate metrics, and `missing_af_action` is applied twice to one underlying value. The module's own fixture writes them equal on every row (`tests/test_qc_summary_af.py:36-43`). If tolerating VCFs where they differ is intentional, document why; otherwise extract one.
+**O1 — `INFO/AF` and `FORMAT/AF` are the same number, extracted and reported twice.** The GWAS-VCF writer sets both from one value: `record.info["AF"] = result.alt_freq` (`adapters/gwas2vcf/vcf.py:220`) and `record.samples[trait_id]["AF"] = result.alt_freq` (`:231`), where `alt_freq` is the study's own effect-allele frequency (`gwas.py:333-337`). Harmonisation's `population_frequency_qc.study_field: '%INFO/AF'` confirms INFO/AF is the study frequency, not a reference one, and nothing rewrites either tag after VCF creation. So `study_info_af` and `study_format_af` are duplicate columns in the ten-field extraction, `study_af_missing` and `format_af_missing` are duplicate metrics, and the study-frequency missing-value rule applies to both copies. The module's own fixture writes them equal on every row (`tests/test_qc_summary_af.py:36-43`). If tolerating VCFs where they differ is intentional, document why; otherwise extract one.
 
 **O2 — the section-renumbering hack in `qc_summary_lines`.** For the standalone path the function builds the whole "1. Before VCF creation" block, then finds it by searching rendered output for the literal strings `"1. Before VCF creation"` and `"2. Raw merged VCF"` (`reporting.py:405-413`), deletes the slice, and runs three `str.replace` calls across **every** line to renumber (`:415-426`). The `next(...)` calls raise a bare `StopIteration` if the rendering ever changes, and the blanket replace rewrites those substrings wherever they appear, including inside a filename or a rule criterion. Emitting the pre-VCF block only when `include_pre_vcf` and numbering from a counter is shorter, faster, and cannot mis-fire.
 

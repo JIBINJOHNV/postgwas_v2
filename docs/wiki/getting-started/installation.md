@@ -215,7 +215,7 @@ cache and rebuild options. See also [Troubleshooting](../help/troubleshooting.md
 | **Locus discovery with COJO and conditional analysis** | [GCTA-COJO](https://yanglab.westlake.edu.cn/software/gcta/#COJO) |
 | **Fine-mapping** | [susieR](https://stephenslab.github.io/susieR/), [PLINK 1.9](https://www.cog-genomics.org/plink/1.9/), [PLINK 2.0](https://www.cog-genomics.org/plink/2.0/), [FINEMAP](https://www.christianbenner.com/), [LDstore](https://www.christianbenner.com/), [BGENIX](https://enkre.net/cgi-bin/code/bgen/dir?ci=tip) |
 | **Gene, gene-set, and gene-property analysis** | [MAGMA](https://cncr.nl/research/magma/), [GCTA](https://yanglab.westlake.edu.cn/software/gcta/) |
-| **[Trait Architecture](../modules/trait-architecture.md)** | LDSC and MiXeR. Use the [optional native installer](../modules/trait-architecture.md#install-hdl-sumher-and-sbayess) for HDL, LDAK SumHer, and GCTB SBayesS. |
+| **[Trait Architecture](../modules/trait-architecture.md)** | LDSC, MiXeR, HDL, LDAK SumHer, and GCTB SBayesS are included in the default tool stack. Supply the selected methods’ analysis references when running the workflow. |
 | **Single-cell analysis** | [MAGMA](https://cncr.nl/research/magma/), [LDSC](https://github.com/CBIIT/ldsc), [scDRS](https://github.com/martinjzhang/scDRS) |
 | **Gene scoring** | [PoPS](https://github.com/FinucaneLab/pops), [K-PoPS](https://github.com/JasonTan-code/k-pops) |
 | **Effector gene prioritisation** | [CALDERA](https://github.com/kheilbron/caldera), [FLAMES](https://github.com/Marijn-Schipper/FLAMES), [Ensembl VEP](https://www.ensembl.org/info/docs/tools/vep/index.html) for local FLAMES annotation |

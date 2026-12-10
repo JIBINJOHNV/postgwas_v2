@@ -35,7 +35,7 @@ def preflight(args, *, preflight_evidence=None):
     library = str(Path(settings.r_library).expanduser().resolve()) if settings.r_library else ""
     executable = resolve_executable(config.resources.executables.rscript, "HDL Rscript")
     run_cmd([executable, "--vanilla", "-e",
-             'lib <- commandArgs(TRUE)[1]; if (nzchar(lib)) .libPaths(c(lib,.libPaths())); '
+             'lib <- commandArgs(TRUE)[1]; .libPaths(c(if (nzchar(lib)) lib, .Library, .libPaths())); '
              'stopifnot(requireNamespace("HDL", quietly=TRUE))', library])
     return evidence_for(
         "hdl", preflight_evidence, executable, files,

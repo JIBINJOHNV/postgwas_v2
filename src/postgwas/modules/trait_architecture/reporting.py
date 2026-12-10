@@ -69,6 +69,15 @@ def run_report(args, ctx):
         if "mixer" in methods:
             mixer = ctx["mixer"]
             sections.update(_mixer_sections(mixer))
+            benchmark = getattr(configuration.modules.trait_architecture, "mixer_benchmark", None)
+            if benchmark is not None and benchmark.dataset_id == dataset:
+                sections["Published MiXeR benchmark"] = {
+                    "Variants explaining 90% of SNP heritability": (
+                        f"{benchmark.variants_explaining_90_percent_h2:,}"
+                    ),
+                    "Published SD": benchmark.sd,
+                    "Citation": benchmark.citation,
+                }
             univariate = mixer["univariate"]
             for label, key in (
                 ("MiXeR summary (YAML)", "summary_yaml"),

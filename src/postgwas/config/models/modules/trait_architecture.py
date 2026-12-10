@@ -26,6 +26,13 @@ class SBayesSSettings(StrictModel):
     burn_in: int = Field(ge=0)
 
 
+class MixerBenchmark(StrictModel):
+    dataset_id: str = Field(min_length=1)
+    citation: str = Field(min_length=1)
+    variants_explaining_90_percent_h2: int = Field(gt=0)
+    sd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
 class TraitArchitectureConfig(StrictModel):
     enabled: bool
     html_report_file: str = Field(pattern=r"\.html$")
@@ -33,6 +40,7 @@ class TraitArchitectureConfig(StrictModel):
     native_log_file: str
     native_summary_file: str
     methods: list[TraitArchitectureMethod] = Field(min_length=1)
+    mixer_benchmark: MixerBenchmark | None = None
     hdl: HDLSettings
     sumher: SumHerSettings
     sbayess: SBayesSSettings
