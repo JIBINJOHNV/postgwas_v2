@@ -376,7 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
             notes=(
                 "PoPS requires MAGMA .genes.out and .genes.raw, a matching "
                 "Ensembl gene annotation, and every declared feature-matrix chunk.",
-                "PoPS does not use MAGMACOVAR .gsa.out results. "
+                "PoPS does not use MAGMA gene-property .gsa.out results. "
                 "--use-magma-covariates refers to technical covariates read from "
                 "MAGMA .genes.raw.",
             ),

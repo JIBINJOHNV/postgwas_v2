@@ -112,7 +112,7 @@ BOXES = [
                 ("LDSC-SEG", wiki("docs/wiki/modules/single-cell.md#ldsc-cell-typing"))],
          tools_label=""),
 
-    # --- Row of 4: pathway enrichment / gene prioritisation / magmacovar / fine-mapping ---
+    # --- Row of 4: pathway enrichment / gene prioritisation / gene_property / fine-mapping ---
     # pathway_enrichment carries far more content (9 tool links) than its
     # row neighbours and genuinely needs more room for it. Rather than
     # fighting that by shrinking it to match, it keeps its row's standard
@@ -141,9 +141,9 @@ BOXES = [
          tools=[("PoPS", wiki("docs/wiki/modules/pops.md#pipeline-mode")),
                 ("K-POPS", wiki("docs/wiki/modules/kpops.md#pipeline-mode"))],
          tools_label=""),
-    dict(id="magmacovar", x=82, y=32, w=36, h=16, style=BLUE,
-         title="MAGMAcovar",
-         href=wiki("docs/wiki/modules/magmacovar.md#pipeline-mode"),
+    dict(id="gene_property", x=82, y=32, w=36, h=16, style=BLUE,
+         title="Gene Property Analysis",
+         href=wiki("docs/wiki/modules/gene-property.md#pipeline-mode"),
          desc=["Gene-property analysis."]),
     dict(id="finemapping", x=120, y=32, w=38, h=16, style=GREEN,
          title="Fine-mapping",
@@ -216,14 +216,14 @@ ARROWS = [
     dict(src="geneassoc", dst="pathway_enrichment", style="elbow", dashed=True,
          src_x=67, dst_x=15, bend_frac=0.5),
     dict(src="geneassoc", dst="gene_prioritisation", style="direct", dashed=True),
-    dict(src="geneassoc", dst="magmacovar", style="direct"),
+    dict(src="geneassoc", dst="gene_property", style="direct"),
     dict(src="variantlocus", dst="finemapping", label="Standard clumping loci", style="direct", bold=True),
-    # gene_prioritisation, magmacovar and finemapping are all directly
+    # gene_prioritisation, gene_property and finemapping are all directly
     # above caldera_flames again now that it spans their columns: a plain
     # straight line down from each, same as the figure's very first
     # version of this row.
     dict(src="gene_prioritisation", dst="caldera_flames", label="PoPS scores", style="straight", bold=True),
-    dict(src="magmacovar", dst="caldera_flames", label="Gene-property results", style="straight", bold=True),
+    dict(src="gene_property", dst="caldera_flames", label="Gene-property results", style="straight", bold=True),
     dict(src="finemapping", dst="caldera_flames", label="Credible sets", style="straight", bold=True),
 ]
 

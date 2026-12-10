@@ -150,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
                 "its MAGMA log or provenance.",
                 "FUMA uses a different 30-general-tissue input with "
                 "condition-hide=Average and direction greater; reproduce that "
-                "model when generating the MAGMACOVAR .gsa.out input.",
+                "model when generating the MAGMA gene-property .gsa.out input.",
             ),
         ),
         parents=[

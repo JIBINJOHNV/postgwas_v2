@@ -2,7 +2,7 @@
 
 
 class MagmaCovarError(RuntimeError):
-    """MAGMAcovar configuration, input, execution, or output is invalid."""
+    """Gene Property Analysis configuration, input, execution, or output is invalid."""
 
 
 __all__ = ["MagmaCovarError"]

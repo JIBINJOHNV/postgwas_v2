@@ -656,6 +656,14 @@ def main():
                     parent = factory(
                         configuration=configuration, filtering_selected=filtering_selected,
                     )
+                elif reference.endswith(":get_gene_property_pipeline_parser"):
+                    parent = factory(
+                        configuration=configuration,
+                        method_option=(
+                            "--method" if plan.requested_modules == ("gene_property",)
+                            else "--gene-property-method"
+                        ),
+                    )
                 elif pathway_group and m == "gene_set_association":
                     parent = factory(configuration)
                 elif pathway_group and m in {"magma", "gcta_gene"} and reference.endswith(
@@ -723,11 +731,11 @@ def main():
         ).pipeline_example_factory
         if example_factory:
             workflow_examples.extend(resolve_reference(example_factory)())
-    if association_methods and set(plan.requested_modules) <= {"gene_association", "magmacovar"}:
+    if association_methods and set(plan.requested_modules) <= {"gene_association", "gene_property"}:
         from postgwas.modules.gene_association.cli import get_pipeline_examples
 
         workflow_examples.extend(get_pipeline_examples(
-            association_methods, gene_properties="magmacovar" in plan.requested_modules,
+            association_methods, gene_properties="gene_property" in plan.requested_modules,
         ))
     if trait_architecture_selected and len(plan.requested_modules) == 1:
         from postgwas.modules.trait_architecture.cli import get_pipeline_examples

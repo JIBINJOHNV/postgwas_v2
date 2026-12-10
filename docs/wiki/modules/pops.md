@@ -108,7 +108,7 @@ It also passes the validated annotated MAGMA gene-result artifact directly to
 PoPS for result enrichment; no path is guessed from filenames. PoPS feature
 resources are preflighted before any pipeline analysis begins.
 
-PoPS does **not** consume the output of `postgwas magmacovar`. Its
+PoPS does **not** consume the output of `postgwas pipeline --modules gene_property`. Its
 `--use-magma-covariates` option refers to technical gene covariates reconstructed
 from MAGMA `.genes.raw` metadata, including gene size, gene density, and inverse
 minor-allele-count terms. It does not refer to a tissue-expression `.gsa.out`

@@ -16,7 +16,7 @@ from postgwas.config.models.modules.ld_annotation import LDAnnotationConfig
 from postgwas.config.models.modules.locus_analysis import LDClumpingConfig
 from postgwas.config.models.modules.ldsc import LDSCConfig
 from postgwas.config.models.modules.magma import MagmaConfig
-from postgwas.config.models.modules.magmacovar import MagmaCovarConfig
+from postgwas.config.models.modules.gene_property import MagmaCovarConfig
 from postgwas.config.models.modules.visualization import VisualizationConfig
 from postgwas.config.models.modules.mixer import MixerConfig
 from postgwas.config.models.modules.pops import PopsConfig

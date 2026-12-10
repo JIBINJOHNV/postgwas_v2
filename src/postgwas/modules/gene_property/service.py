@@ -1,4 +1,4 @@
-"""Configuration, provenance, and publication boundary for MAGMAcovar."""
+"""Configuration, provenance, and publication boundary for Gene Property Analysis."""
 
 from __future__ import annotations
 
@@ -39,27 +39,28 @@ from postgwas.core.ui import (
     screen_field,
     screen_line,
 )
-from postgwas.modules.magmacovar.errors import MagmaCovarError
-from postgwas.modules.magmacovar.contract import (
-    MAGMACOVAR_EXCLUDED_PATHWAY_OPTIONS,
+from postgwas.modules.gene_property.errors import MagmaCovarError
+from postgwas.modules.gene_property.contract import (
+    GENE_PROPERTY_EXCLUDED_PATHWAY_OPTIONS,
 )
-from postgwas.modules.magmacovar.main import (
+from postgwas.modules.gene_property.main import (
     run_magma_covariates,
     validate_corrected_magma_covariate_output,
 )
-from postgwas.modules.magmacovar.stages import (
-    MAGMACOVAR_STAGES,
-    magmacovar_pipeline_stage_numbers,
+from postgwas.modules.gene_property.stages import (
+    GENE_PROPERTY_STAGES,
+    gene_property_pipeline_stage_numbers,
 )
 
 
-def resolve_magmacovar_configuration(args: argparse.Namespace):
-    """Resolve the effective MAGMAcovar settings, including explicit CLI values."""
+def resolve_gene_property_configuration(args: argparse.Namespace):
+    """Resolve the effective Gene Property Analysis settings, including explicit CLI values."""
     module_overrides = explicit_overrides(
         args,
         {
             "magma_gene_results_file": "input.gene_results_file",
             "covariates": "input.covariates_file",
+            "gene_property_method": "method",
             "covariate_model": "model",
             "covariate_direction": "direction",
             "covariate_missing_values": "input.missing_values",
@@ -82,7 +83,7 @@ def resolve_magmacovar_configuration(args: argparse.Namespace):
         },
     )
     return load_run_configuration_for_module(
-        "magmacovar",
+        "gene_property",
         getattr(args, "run_config", None),
         module_overrides=module_overrides,
         global_overrides=global_overrides,
@@ -112,12 +113,12 @@ def _configured_paths(output: Path, dataset: str, module) -> dict[str, Path]:
     expected_native_log = Path(str(values["output_prefix"]) + ".log")
     if values["results_file"] != expected_results:
         raise MagmaCovarError(
-            "modules.magmacovar.output_layout.results_file must match MAGMA's "
+            "modules.gene_property.output_layout.results_file must match MAGMA's "
             "<output_prefix>.gsa.out invariant"
         )
     if values["native_log_file"] != expected_native_log:
         raise MagmaCovarError(
-            "modules.magmacovar.output_layout.native_log_file must match MAGMA's "
+            "modules.gene_property.output_layout.native_log_file must match MAGMA's "
             "<output_prefix>.log invariant"
         )
     distinct_files = {
@@ -130,13 +131,13 @@ def _configured_paths(output: Path, dataset: str, module) -> dict[str, Path]:
     }
     if len(distinct_files) != 6:
         raise MagmaCovarError(
-            "MAGMAcovar raw result, corrected result, native log, service log, "
+            "Gene Property Analysis raw result, corrected result, native log, service log, "
             "resolved configuration, and completion manifest paths must be distinct"
         )
     staging = values["staging_directory"]
     if staging == output or staging in values["output_prefix"].parents:
         raise MagmaCovarError(
-            "modules.magmacovar.output_layout.staging_directory must be an "
+            "modules.gene_property.output_layout.staging_directory must be an "
             "isolated directory that does not contain the final output prefix"
         )
     for name in (
@@ -145,7 +146,7 @@ def _configured_paths(output: Path, dataset: str, module) -> dict[str, Path]:
     ):
         if values[name] == staging or staging in values[name].parents:
             raise MagmaCovarError(
-                "modules.magmacovar.output_layout.%s must not be inside the "
+                "modules.gene_property.output_layout.%s must not be inside the "
                 "staging directory" % name
             )
     return values
@@ -179,7 +180,7 @@ def _required_artifact_paths(paths: dict[str, Path]) -> dict[str, Path]:
     for name, path in _configured_artifact_paths(paths).items():
         if path.exists() and not path.is_file():
             raise MagmaCovarError(
-                "Configured MAGMAcovar output path is not a file: %s" % path
+                "Configured Gene Property Analysis output path is not a file: %s" % path
             )
         if path.is_file():
             artifacts[name] = path
@@ -196,29 +197,29 @@ def _recorded_artifact_paths(
         ) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise MagmaCovarError(
-            "Cannot read MAGMAcovar completion manifest %s: %s"
+            "Cannot read Gene Property Analysis completion manifest %s: %s"
             % (completion_manifest, exc)
         ) from exc
     recorded = document.get("outputs")
     if not isinstance(recorded, dict) or not recorded:
         raise MagmaCovarError(
-            "MAGMAcovar completion manifest contains no recorded outputs"
+            "Gene Property Analysis completion manifest contains no recorded outputs"
         )
     if set(recorded) != set(expected_outputs):
         raise MagmaCovarError(
-            "MAGMAcovar completion manifest does not contain the exact configured "
+            "Gene Property Analysis completion manifest does not contain the exact configured "
             "raw-result, corrected-result, and native-log outputs"
         )
     outputs = {}
     for name, fingerprint in recorded.items():
         if not isinstance(fingerprint, dict) or not fingerprint.get("path"):
             raise MagmaCovarError(
-                "MAGMAcovar completion manifest contains an invalid output fingerprint"
+                "Gene Property Analysis completion manifest contains an invalid output fingerprint"
             )
         path = Path(fingerprint["path"]).expanduser().resolve()
         if path != expected_outputs[name]:
             raise MagmaCovarError(
-                "MAGMAcovar completion manifest output does not match its configured "
+                "Gene Property Analysis completion manifest output does not match its configured "
                 "path: %s" % path
             )
         outputs[str(name)] = path
@@ -298,7 +299,7 @@ def _publish_validated_outputs(
     write_completion_manifest(
         paths["completion_manifest"],
         dataset_id=dataset_id,
-        module="magmacovar",
+        module="gene_property",
         genome_build="not_applicable",
         configuration_sha256=completion_digest,
         inputs=completion_inputs,
@@ -350,7 +351,7 @@ def _render_main_findings(
     label_width = 38
     lines = [
         "",
-        screen_line("analysis", "MAGMAcovar main findings", indent=2),
+        screen_line("analysis", "Gene Property Analysis main findings", indent=2),
         screen_field(
             "info", "Dataset", dataset, indent=6, label_width=label_width,
         ),
@@ -479,7 +480,7 @@ def _report_resumed_stages(
 ) -> None:
     """Display and log checkpoint-backed evidence for a resumed run."""
     progress = getattr(args, "_pipeline_stage_progress", None)
-    stage_numbers = magmacovar_pipeline_stage_numbers(args)
+    stage_numbers = gene_property_pipeline_stage_numbers(args)
     metrics = manifest.get("metrics") or {}
     evidence = {
         "gene_results": [
@@ -555,12 +556,12 @@ def _report_resumed_stages(
         ):
             with logger.step(
                 number,
-                len(MAGMACOVAR_STAGES),
-                MAGMACOVAR_STAGES[number - 1],
-                "resume_validated_magmacovar_stage",
+                len(GENE_PROPERTY_STAGES),
+                GENE_PROPERTY_STAGES[number - 1],
+                "resume_validated_gene_property_stage",
             ) as step:
                 step.outcome(
-                    "Reused checksum-validated MAGMAcovar evidence.",
+                    "Reused checksum-validated Gene Property Analysis evidence.",
                     fields=evidence[key],
                     resume_mode="validated_checkpoint",
                 )
@@ -589,26 +590,26 @@ def _fallback_log(args: argparse.Namespace, exc: BaseException) -> None:
         dataset = fallback.run.dataset_id
     log_path = configured_output_path(
         output,
-        fallback.modules.magmacovar.output_layout.service_log_file,
+        fallback.modules.gene_property.output_layout.service_log_file,
         error_type=MagmaCovarError,
         dataset_id=dataset,
     )
     write_log_record(
         log_path,
         "ERROR",
-        "MAGMAcovar configuration failed: %s: %s" % (type(exc).__name__, exc),
+        "Gene Property Analysis configuration failed: %s: %s" % (type(exc).__name__, exc),
         sample_id=dataset,
         file_level=fallback.logging.file_level,
         screen_level=fallback.logging.console_level,
     )
 
 
-def preflight_magmacovar_pipeline(
+def preflight_gene_property_pipeline(
     args: argparse.Namespace,
     *,
     preflight_evidence=None,
 ) -> PipelinePreflightEvidence:
-    """Validate external MAGMAcovar resources before upstream pipeline work."""
+    """Validate external Gene Property Analysis resources before upstream pipeline work."""
     require_pipeline_input_vcf(preflight_evidence)
     try:
         requested_modules = tuple(
@@ -621,19 +622,19 @@ def preflight_magmacovar_pipeline(
         )
         excluded_arguments = [
             flag
-            for destination, flag in MAGMACOVAR_EXCLUDED_PATHWAY_OPTIONS
+            for destination, flag in GENE_PROPERTY_EXCLUDED_PATHWAY_OPTIONS
             if getattr(args, destination, None) is not None
         ]
-        if requested_modules == ("magmacovar",) and excluded_arguments:
+        if requested_modules == ("gene_property",) and excluded_arguments:
             raise MagmaCovarError(
-                "Invalid pathway argument(s) for a MAGMAcovar-only pipeline: "
-                "%s. MAGMAcovar requires the upstream MAGMA "
+                "Invalid pathway argument(s) for a Gene Property Analysis-only pipeline: "
+                "%s. Gene Property Analysis requires the upstream MAGMA "
                 "gene-association result but does not run pathway analysis; "
                 "use --modules magma when pathway association is required."
                 % ", ".join(excluded_arguments)
             )
-        configuration = resolve_magmacovar_configuration(args)
-        module = configuration.modules.magmacovar
+        configuration = resolve_gene_property_configuration(args)
+        module = configuration.modules.gene_property
         covariates = validate_magma_covariate_table(
             module.input.covariates_file,
             minimum_genes=module.minimum_genes,
@@ -652,7 +653,7 @@ def preflight_magmacovar_pipeline(
             "executable": executable,
         }
         return pipeline_preflight_evidence(
-            "magmacovar",
+            "gene_property",
             preflight_evidence,
             resources=resources,
             deferred_checks=(
@@ -667,10 +668,10 @@ def preflight_magmacovar_pipeline(
 def run_magma_covar_direct(
     args: argparse.Namespace, ctx=None, *, configuration=None,
 ) -> dict:
-    """Resolve configuration once and publish only validated MAGMAcovar output."""
+    """Resolve configuration once and publish only validated Gene Property Analysis output."""
     try:
-        configuration = configuration or resolve_magmacovar_configuration(args)
-        module = configuration.modules.magmacovar
+        configuration = configuration or resolve_gene_property_configuration(args)
+        module = configuration.modules.gene_property
         output = Path(configuration.run.output_directory).expanduser().resolve()
         dataset = validate_filename_component(
             configuration.run.dataset_id,
@@ -690,7 +691,7 @@ def run_magma_covar_direct(
         screen_level=configuration.logging.console_level,
         log_path=str(paths["service_log_file"]),
         stage_progress=StageProgress(
-            "MAGMAcovar analysis progress",
+            "Gene Property Analysis analysis progress",
             enabled=getattr(args, "_pipeline_stage_progress", None) is None,
             outcome_label_width=configuration.logging.terminal_label_width,
         ),
@@ -723,7 +724,7 @@ def run_magma_covar_direct(
         }
         logger.record(
             "PARAM",
-            "magmacovar_run",
+            "gene_property_run",
             dataset_id=dataset,
             model=module.model,
             direction=module.direction,
@@ -754,7 +755,7 @@ def run_magma_covar_direct(
         write_resolved_configuration(
             configuration,
             paths["resolved_config_file"],
-            modules="magmacovar",
+            modules="gene_property",
             resource_paths=("executables.magma",),
         )
 
@@ -768,7 +769,7 @@ def run_magma_covar_direct(
             decision = resolve_completion_resume(
                 paths["completion_manifest"],
                 dataset_id=dataset,
-                module="magmacovar",
+                module="gene_property",
                 genome_build="not_applicable",
                 configuration_sha256=completion_digest,
                 inputs=completion_inputs,
@@ -783,7 +784,7 @@ def run_magma_covar_direct(
                     module=module,
                 )
                 logger.record(
-                    "SKIP", "magmacovar_run",
+                    "SKIP", "gene_property_run",
                     reason="provenance_validated_complete_outputs",
                     **summary,
                 )
@@ -792,7 +793,7 @@ def run_magma_covar_direct(
                 )
                 result = _result_payload(paths, summary)
                 if ctx is not None:
-                    ctx["magma_covar"] = result
+                    ctx["gene_property"] = result
                 print_screen_block(
                     _render_main_findings(
                         dataset,
@@ -808,7 +809,7 @@ def run_magma_covar_direct(
                 output_root=output,
                 manifest=paths["completion_manifest"],
                 logger=logger,
-                operation="magmacovar_resume",
+                operation="gene_property_resume",
                 error_type=MagmaCovarError,
             )
             existing_artifacts = _required_artifact_paths(paths)
@@ -818,7 +819,7 @@ def run_magma_covar_direct(
             and not configuration.run.overwrite
         ):
             raise MagmaCovarError(
-                "Existing or incomplete MAGMAcovar output was found for prefix %s; "
+                "Existing or incomplete Gene Property Analysis output was found for prefix %s; "
                 "use --resume for a matching complete run or --overwrite to replace it"
                 % paths["output_prefix"]
             )
@@ -828,7 +829,7 @@ def run_magma_covar_direct(
         if staging.exists():
             if not configuration.run.overwrite:
                 raise MagmaCovarError(
-                    "An isolated incomplete MAGMAcovar run exists at %s; review it "
+                    "An isolated incomplete Gene Property Analysis run exists at %s; review it "
                     "or use --overwrite" % staging
                 )
             protected_inputs = {
@@ -839,13 +840,13 @@ def run_magma_covar_direct(
                 for artifact in staged_artifacts.values()
             ):
                 raise MagmaCovarError(
-                    "The MAGMAcovar staging prefix overlaps a configured input or "
+                    "The Gene Property Analysis staging prefix overlaps a configured input or "
                     "executable; refusing destructive overwrite"
                 )
             for artifact in staged_artifacts.values():
                 if artifact.exists() and not artifact.is_file():
                     raise MagmaCovarError(
-                        "Configured MAGMAcovar staged output is not a file: %s"
+                        "Configured Gene Property Analysis staged output is not a file: %s"
                         % artifact
                     )
                 artifact.unlink(missing_ok=True)
@@ -853,7 +854,7 @@ def run_magma_covar_direct(
                 remove_empty_directories(parent, staging)
             if staging.exists():
                 raise MagmaCovarError(
-                    "The configured MAGMAcovar staging directory contains files "
+                    "The configured Gene Property Analysis staging directory contains files "
                     "not owned by this output prefix; refusing overwrite: %s"
                     % staging
                 )
@@ -885,19 +886,19 @@ def run_magma_covar_direct(
             logger=logger,
             timeout_seconds=configuration.execution.timeout_seconds,
             pipeline_progress=getattr(args, "_pipeline_stage_progress", None),
-            pipeline_stage_numbers=magmacovar_pipeline_stage_numbers(args),
+            pipeline_stage_numbers=gene_property_pipeline_stage_numbers(args),
             finalize_results=finalize_results,
         )
         published = metrics["finalized"]
         pipeline_progress = getattr(args, "_pipeline_stage_progress", None)
-        pipeline_stage_numbers = magmacovar_pipeline_stage_numbers(args)
+        pipeline_stage_numbers = gene_property_pipeline_stage_numbers(args)
         if pipeline_progress is not None and pipeline_stage_numbers is not None:
             args._pipeline_stage_completion = {
                 "outcome_fields": metrics["result_fields"],
             }
         logger.record(
             "STATUS",
-            "magmacovar_run",
+            "gene_property_run",
             status="COMPLETED",
             raw_results=paths["results_file"],
             corrected_results=paths["corrected_results_file"],
@@ -906,7 +907,7 @@ def run_magma_covar_direct(
         )
         result = _result_payload(paths, metrics["output"])
         if ctx is not None:
-            ctx["magma_covar"] = result
+            ctx["gene_property"] = result
         print_screen_block(
             _render_main_findings(
                 dataset,
@@ -919,7 +920,7 @@ def run_magma_covar_direct(
         return result
     except BaseException as exc:
         logger.error(
-            "MAGMAcovar analysis failed: %s: %s" % (type(exc).__name__, exc)
+            "Gene Property Analysis analysis failed: %s: %s" % (type(exc).__name__, exc)
         )
         raise
     finally:
@@ -927,7 +928,7 @@ def run_magma_covar_direct(
 
 
 __all__ = [
-    "preflight_magmacovar_pipeline",
-    "resolve_magmacovar_configuration",
+    "preflight_gene_property_pipeline",
+    "resolve_gene_property_configuration",
     "run_magma_covar_direct",
 ]

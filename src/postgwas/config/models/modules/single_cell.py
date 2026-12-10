@@ -31,7 +31,7 @@ SINGLE_CELL_TOOL_FORMATS = {
     "ldsc_celltype": ("ldsc",),
 }
 SINGLE_CELL_TOOL_SUPPORTING_CONFIGS = {
-    "magma_celltype": ("magma", "magmacovar"),
+    "magma_celltype": ("magma", "gene_property"),
     "scdrs": ("magma",),
     "ldsc_celltype": ("ldsc",),
 }
@@ -100,11 +100,11 @@ class MagmaCelltypeInputConfig(StrictModel):
 
 class MagmaCelltypeConfig(StrictModel):
     workflow: Literal["base"]
-    magmacovar_use_case: str
+    gene_property_use_case: str
     average_property: str
     input: MagmaCelltypeInputConfig
 
-    @field_validator("magmacovar_use_case", "average_property")
+    @field_validator("gene_property_use_case", "average_property")
     @classmethod
     def nonempty_name(cls, value: str) -> str:
         cleaned = value.strip()

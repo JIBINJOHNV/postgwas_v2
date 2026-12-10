@@ -1,4 +1,5 @@
 enabled: false
+method: magma
 model: []
 model_use_cases:
   marginal:
@@ -111,9 +112,9 @@ reporting:
 output_layout:
   output_prefix: "{dataset_id}"
   results_file: "{dataset_id}.gsa.out"
-  corrected_results_file: "{dataset_id}_magmacovar_corrected.tsv"
+  corrected_results_file: "{dataset_id}_gene_property_corrected.tsv"
   native_log_file: "{dataset_id}.log"
-  service_log_file: "logs/{dataset_id}_magmacovar.log"
-  resolved_config_file: "logs/{dataset_id}_magmacovar_resolved_config.yaml"
-  completion_manifest: "logs/{dataset_id}_magmacovar_completion.yaml"
-  staging_directory: ".magmacovar_staging/{dataset_id}"
+  service_log_file: "logs/{dataset_id}_gene_property.log"
+  resolved_config_file: "logs/{dataset_id}_gene_property_resolved_config.yaml"
+  completion_manifest: "logs/{dataset_id}_gene_property_completion.yaml"
+  staging_directory: ".gene_property_staging/{dataset_id}"

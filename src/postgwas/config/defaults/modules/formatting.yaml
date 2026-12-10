@@ -6,7 +6,7 @@ module_formats:
   heritability: [ldsc]
   ldsc: [ldsc]
   magma: [magma]
-  magmacovar: [magma]
+  gene_property: [magma]
   pops: [magma]
   flames: [magma, susie, finemap]
   finemap: [susie, finemap]

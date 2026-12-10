@@ -107,7 +107,7 @@ content validation for every resource family.
 | PLINK-based consumers | Shared companion-file availability/readability; complete BIM identifier inspection; FAM field counts and sample count, and SNP-major BED dimensions where requested by the consumer. Bundle layout does not establish genotype QC or reference ancestry. |
 | LD-block annotation | Exact configured build/population gzip BED4 files are read through EOF; required fields, labels and integer interval bounds are checked on every annotation row. The existing exact contig-name compatibility check is preserved. |
 | MAGMA and GCTA-gene resources | Configured gene-coordinate schemas, GMT/native gene-set structure, and fastBAT SNP-set structure/counts. Study/reference overlap and generated gene/set compatibility remain consuming-stage checks. |
-| MAGMAcovar and MAGMA cell-type covariates | Existing table checks for fields, unique genes, finite numeric or supported missing values, configured missingness/minimum genes, and nonconstant properties. Compatibility with generated MAGMA results is checked later. |
+| Gene Property Analysis and MAGMA cell-type covariates | Existing table checks for fields, unique genes, finite numeric or supported missing values, configured missingness/minimum genes, and nonconstant properties. Compatibility with generated MAGMA results is checked later. |
 | PoPS | Feature-matrix dimensions and finite numeric values, gene/feature companion names, configured gene-annotation requirements, and configured control/subset membership. Unchanged exact-contract feature/annotation checks can be reused. |
 | K-POPS | Kernel dimensions, finite values and configured symmetry tolerance, with gene-order and annotation requirements. Positive semidefiniteness is not established by the symmetry check. |
 | scDRS | Existing H5AD matrix, identifier, annotation and configured expression-filter feasibility checks; native gene-set structure, one-to-one crosswalk parsing and configured cell-covariate requirements. |
@@ -217,7 +217,7 @@ VCF evidence cannot bypass the active session's identity checks.
 | `gene_coordinates` | MAGMA and GCTA-gene coordinate-reference readers, retaining their distinct input schemas. |
 | `snp_sets` | GCTA fastBAT set-list structure and counts; bounded, disk-backed duplicate/membership accounting. |
 | `gene_sets` | MAGMA GMT/native/column-based membership files and GCTA pathway GMT files: shared structure checks with each consumer's duplicate/empty-set policy. The first MAGMA read also constructs its required records; later membership reads do not repeat static validation. |
-| `gene_property_validation` | MAGMAcovar and MAGMA cell-type analysis: native gene-result IDs and covariate tables. |
+| `gene_property_validation` | Gene Property Analysis and MAGMA cell-type analysis: native gene-result IDs and covariate tables. |
 | `matrix_validation` | PoPS feature chunks/name companions and K-POPS binary kernels. Full matrices are not retained in the cache. |
 | `gene_annotation_validation` | PoPS and K-POPS gene/TSS annotation structure. Selected chromosomes, anchor genes and generated-score compatibility remain consumer decisions. |
 | `reference_resources` | Reference inventories, contained bundle paths, typed YAML manifests, header/first-record checks and whole-line feature-name lists used by PRED-LD, LDSC, Locus Analysis, MiXeR, FLAMES and CALDERA. |
@@ -241,7 +241,7 @@ purposes:
 - Newly generated scientific outputs still need validation before downstream
   use. Input evidence cannot certify the output of a transformation.
 
-For example, MAGMAcovar and MAGMA cell-type consumers share the same unchanged
+For example, Gene Property Analysis and MAGMA cell-type consumers share the same unchanged
 covariate-table check when their policies agree. Once MAGMA generates its gene
 results, the covariates must also be checked against that actual gene universe:
 missingness and nonconstant-property requirements can differ on that subset.

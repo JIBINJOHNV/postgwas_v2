@@ -232,8 +232,8 @@ def _inspect_magma_covariate_table(
             )
             policy_advice = (
                 " If absent genes should be excluded instead, set "
-                "modules.magmacovar.input.missing_genes to drop; for a "
-                "magmacovar direct or pipeline command, use "
+                "modules.gene_property.input.missing_genes to drop; for a "
+                "gene_property direct or pipeline command, use "
                 "--covariate-missing-genes drop."
                 if missing_genes == "fill"
                 else ""
@@ -243,8 +243,8 @@ def _inspect_magma_covariate_table(
                 "missing-genes=%s with %s as the denominator, above the "
                 "configured MAGMA maximum max-miss=%.3f. Correct or remove "
                 "this property, or deliberately set "
-                "modules.magmacovar.input.maximum_missing_fraction within 0 "
-                "to 0.2; for a magmacovar direct or pipeline command, use "
+                "modules.gene_property.input.maximum_missing_fraction within 0 "
+                "to 0.2; for a gene_property direct or pipeline command, use "
                 "--covariate-max-miss FRACTION. Changing the missing-values "
                 "policy does not bypass max-miss.%s"
                 % (

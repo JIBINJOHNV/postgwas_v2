@@ -17,10 +17,10 @@ from postgwas.core.ui import (
     help_with_default,
     mark_cli_required_help,
 )
-from postgwas.modules.magmacovar.cli import (
+from postgwas.modules.gene_property.cli import (
     get_magma_covar_gene_results_parser,
 )
-from postgwas.modules.magmacovar.errors import MagmaCovarError
+from postgwas.modules.gene_property.errors import MagmaCovarError
 from postgwas.modules.single_cell.errors import SingleCellError
 from postgwas.modules.single_cell.methods.magma_celltype.cli import (
     add_magma_celltype_arguments,

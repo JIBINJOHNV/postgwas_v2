@@ -19,8 +19,8 @@ A pipeline run creates one numbered directory per executed step directly below
 in the plan, so it is not a fixed module identifier: a module that runs twice
 receives two numbers, and a different target set renumbers every step. The
 directory listing is therefore a record of the plan that actually ran. Some step
-names differ from the module name — for example `magmacovar` writes
-`NN_magma_covar`, and filtering writes `NN_filter_pre_imp` or
+names differ from the module name — for example `gene_property` writes
+`NN_gene_property`, and filtering writes `NN_filter_pre_imp` or
 `NN_filter_post_imp` depending on where it sits relative to imputation.
 
 Within a step, module-owned canonical YAML separates normalised results,
@@ -68,7 +68,7 @@ The module guide names the required outputs for the selected analysis:
 | MAGMA | Gene/mapping results, native outputs, exclusions, and generated report | [MAGMA outputs](../modules/magma.md#outputs) |
 | GCTA gene | Method-specific association tables, native logs and the tested gene/segment/set universe | [GCTA gene outputs](../modules/gcta-gene.md#outputs) |
 | GCTA-COJO | Selected/model/conditioned SNPs and their conditional or joint statistics, labelled by mode | [COJO outputs](../modules/gcta-cojo.md#outputs) |
-| MAGMAcovar | Property coefficients/tests, model conditions, tested family and gene overlap | [Gene-property outputs](../modules/magmacovar.md#outputs) |
+| Gene Property Analysis | Property coefficients/tests, model conditions, tested family and gene overlap | [Gene-property outputs](../modules/gene-property.md#outputs) |
 | Single-cell | Tool-labelled cell-type/cell-level results, gene matching and model-specific QC | [Single-cell outputs](../modules/single-cell.md#outputs) |
 | PoPS | Gene scores, model and gene-universe diagnostics; scores rank genes, not calibrated association p-values | [PoPS outputs](../modules/pops.md#outputs) |
 | K-POPS | Gene scores, kernel/training design and gene-universe compatibility | [K-POPS outputs](../modules/kpops.md#outputs) |

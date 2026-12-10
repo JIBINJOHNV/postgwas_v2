@@ -7,27 +7,27 @@ from pathlib import Path
 from postgwas.core.gene_property_validation import validate_magma_covariate_table
 from postgwas.core.io.reports import write_delimited_report
 from postgwas.core.statistics import adjust_p_values
-from postgwas.modules.magmacovar.main import (
+from postgwas.modules.gene_property.main import (
     read_magma_covariate_results,
 )
-from postgwas.modules.magmacovar.errors import MagmaCovarError
+from postgwas.modules.gene_property.errors import MagmaCovarError
 from postgwas.modules.single_cell.errors import SingleCellError
 
 
-def validate_magma_celltype_use_case(single_cell_config, magmacovar_config):
+def validate_magma_celltype_use_case(single_cell_config, gene_property_config):
     """Resolve and enforce the published FUMA base-model MAGMA contract."""
     method = single_cell_config.magma_celltype
-    use_case = magmacovar_config.model_use_cases.get(method.magmacovar_use_case)
+    use_case = gene_property_config.model_use_cases.get(method.gene_property_use_case)
     if use_case is None:
         raise SingleCellError(
-            "modules.single_cell.magma_celltype.magmacovar_use_case %r is not "
-            "defined in modules.magmacovar.model_use_cases"
-            % method.magmacovar_use_case
+            "modules.single_cell.magma_celltype.gene_property_use_case %r is not "
+            "defined in modules.gene_property.model_use_cases"
+            % method.gene_property_use_case
         )
     expected_model = ["condition-hide=%s" % method.average_property]
     if use_case.model != expected_model or use_case.direction != "greater":
         raise SingleCellError(
-            "MAGMA cell typing base analysis requires the selected MAGMAcovar "
+            "MAGMA cell typing base analysis requires the selected Gene Property Analysis "
             "use case to specify model %r and direction 'greater'; observed model "
             "%r and direction %r"
             % (expected_model, use_case.model, use_case.direction)
@@ -39,16 +39,16 @@ def validate_magma_celltype_covariates(
     covariates_file: str | Path,
     *,
     average_property: str,
-    magmacovar_config,
+    gene_property_config,
 ) -> dict:
     """Validate the expression-property matrix and its hypothesis family."""
     summary = validate_magma_covariate_table(
         covariates_file,
-        minimum_genes=magmacovar_config.minimum_genes,
+        minimum_genes=gene_property_config.minimum_genes,
         maximum_missing_fraction=(
-            magmacovar_config.input.maximum_missing_fraction
+            gene_property_config.input.maximum_missing_fraction
         ),
-        missing_genes=magmacovar_config.input.missing_genes,
+        missing_genes=gene_property_config.input.missing_genes,
         error_type=MagmaCovarError,
     )
     properties = list(summary["property_names"])
@@ -73,18 +73,18 @@ def normalize_magma_celltype_results(
     *,
     dataset_id: str,
     single_cell_config,
-    magmacovar_config,
+    gene_property_config,
 ) -> dict:
     """Validate one FUMA-compatible base analysis and write corrected results."""
     method = single_cell_config.magma_celltype
     covariates = validate_magma_celltype_covariates(
         covariates_file,
         average_property=method.average_property,
-        magmacovar_config=magmacovar_config,
+        gene_property_config=gene_property_config,
     )
     rows = read_magma_covariate_results(
         gene_property_results,
-        minimum_genes=magmacovar_config.minimum_genes,
+        minimum_genes=gene_property_config.minimum_genes,
     )
     expected = set(covariates["cell_type_properties"])
     observed = {str(row["variable"]) for row in rows}

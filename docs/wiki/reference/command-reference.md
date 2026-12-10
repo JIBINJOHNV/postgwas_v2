@@ -15,7 +15,7 @@ inventory. The current public commands map to Wiki pages as follows.
 | `magma` | MAGMA gene/gene-set analysis | [MAGMA](../modules/magma.md) |
 | `gcta_gene` | GCTA fastBAT/mBAT-combo | [GCTA Gene Analysis](../modules/gcta-gene.md) |
 | `gcta_cojo` | GCTA-COJO conditional and joint analysis | [GCTA-COJO](../modules/gcta-cojo.md) |
-| `magmacovar` | MAGMA gene-property analysis | [MAGMAcovar](../modules/magmacovar.md) |
+| `gene_property` (pipeline) | MAGMA gene-property analysis | [Gene Property Analysis](../modules/gene-property.md) |
 | `single_cell` | MAGMA cell typing, scDRS, LDSC cell-type analysis | [Single-Cell Integration](../modules/single-cell.md) |
 | `pops` | PoPS gene scoring | [PoPS](../modules/pops.md) |
 | `kpops` | Kernel-based K-PoPS gene scoring | [K-POPS](../modules/kpops.md) |

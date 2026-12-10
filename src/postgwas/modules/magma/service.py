@@ -357,7 +357,7 @@ def _pipeline_includes_magma_gene_sets(args, module) -> bool:
         == "positional"
     )
     return not (
-        requested in {("magmacovar",), ("pops",)}
+        requested in {("gene_property",), ("pops",)}
         and gene_only_progress_available
     )
 
@@ -606,7 +606,7 @@ def run_magma_direct(
             analysis_contract=(
                 "gene_and_pathway_association"
                 if include_gene_sets else
-                "gene_association_only_for_magmacovar"
+                "gene_association_only_for_gene_property"
             ),
             mapping_analyses=module.mapping.selected,
             primary_mapping=module.mapping.primary,

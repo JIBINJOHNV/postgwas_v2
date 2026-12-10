@@ -212,11 +212,11 @@ GCTA_GENE_REQUIRED_OPTIONS = PIPELINE_REQUIRED_OPTIONS + (
         "modules.gcta_gene.reference.population",
     ),
 )
-MAGMACOVAR_REQUIRED_OPTIONS = PIPELINE_REQUIRED_OPTIONS + (
+GENE_PROPERTY_REQUIRED_OPTIONS = PIPELINE_REQUIRED_OPTIONS + (
     RequiredOption(
         "covariates",
         "--covariates",
-        "modules.magmacovar.input.covariates_file",
+        "modules.gene_property.input.covariates_file",
     ),
 )
 FLAMES_REQUIRED_OPTIONS = PIPELINE_REQUIRED_OPTIONS + (
@@ -459,33 +459,30 @@ MODULES = (
         runner="postgwas.pipeline.runners:run_gcta_gene_runner",
     ),
     ModuleSpec(
-        "magmacovar",
+        "gene_property",
         "Run MAGMA gene-property analysis.",
-        cli_entrypoint="postgwas.modules.magmacovar.cli:main",
         dependencies=("magma",),
         parser_factories=COMMON + (
-            "postgwas.modules.magmacovar.cli:get_magmacovar_pipeline_parser",
+            "postgwas.modules.gene_property.cli:get_gene_property_pipeline_parser",
         ),
         pipeline_example_factory=(
-            "postgwas.modules.magmacovar.cli:"
-            "get_magmacovar_pipeline_examples"
+            "postgwas.modules.gene_property.cli:"
+            "get_gene_property_pipeline_examples"
         ),
         pipeline_progress_factory=(
-            "postgwas.modules.magmacovar.stages:"
-            "magmacovar_pipeline_progress_plan"
+            "postgwas.modules.gene_property.stages:"
+            "gene_property_pipeline_progress_plan"
         ),
         single_target_help_customizer=(
-            "postgwas.modules.magmacovar.cli:"
-            "customize_magmacovar_only_pipeline_help"
+            "postgwas.modules.gene_property.cli:"
+            "customize_gene_property_only_pipeline_help"
         ),
         pipeline_supplied_options=("magma_gene_results_file",),
-        required_options=MAGMACOVAR_REQUIRED_OPTIONS,
+        required_options=GENE_PROPERTY_REQUIRED_OPTIONS,
         preflight=(
-            "postgwas.modules.magmacovar.service:preflight_magmacovar_pipeline"
+            "postgwas.modules.gene_property.service:preflight_gene_property_pipeline"
         ),
-        runner="postgwas.pipeline.runners:run_magmacovar_runner",
-        pipeline_output_name="magma_covar",
-        direct_checkpoint="native",
+        runner="postgwas.pipeline.runners:run_gene_property_runner",
     ),
     ModuleSpec(
         "single_cell",
@@ -493,7 +490,7 @@ MODULES = (
         cli_entrypoint="postgwas.modules.single_cell.cli:main",
         dependencies=("magma",),
         parser_factories=COMMON + (
-            "postgwas.modules.magmacovar.cli:get_magma_covar_gene_results_parser",
+            "postgwas.modules.gene_property.cli:get_magma_covar_gene_results_parser",
             "postgwas.modules.single_cell.cli:get_single_cell_parser",
         ),
         pipeline_example_factory=(
@@ -581,7 +578,7 @@ MODULES = (
         "flames",
         "Integrate fine-mapping, MAGMA, gene-property, and PoPS evidence.",
         cli_entrypoint="postgwas.modules.flames.cli:main",
-        dependencies=("finemap", "magmacovar", "pops"),
+        dependencies=("finemap", "gene_property", "pops"),
         parser_factories=COMMON + (
             "postgwas.cli.common:get_flames_common_parser",
             "postgwas.cli.common:get_tabix_binary_parser",

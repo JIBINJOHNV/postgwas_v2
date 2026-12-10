@@ -15,8 +15,8 @@ from postgwas.core.io.reports import write_delimited_report
 from postgwas.core.paths import require_nonempty_file
 from postgwas.core.processes import run_checked_command
 from postgwas.core.statistics import adjust_p_values
-from postgwas.modules.magmacovar.errors import MagmaCovarError
-from postgwas.modules.magmacovar.stages import MAGMACOVAR_STAGES
+from postgwas.modules.gene_property.errors import MagmaCovarError
+from postgwas.modules.gene_property.stages import GENE_PROPERTY_STAGES
 
 
 def validate_magma_covariate_inputs(
@@ -64,7 +64,7 @@ def build_magma_covariate_command(
         option = str(raw_option).strip()
         if not option or option.startswith("-"):
             raise MagmaCovarError(
-                "Each modules.magmacovar.model entry must be a MAGMA --model "
+                "Each modules.gene_property.model entry must be a MAGMA --model "
                 "modifier without a leading dash"
             )
         model_options.append(option)
@@ -308,7 +308,7 @@ def write_corrected_magma_covariate_results(
     )
     logger.record(
         "RESULT",
-        "magmacovar_multiple_testing",
+        "gene_property_multiple_testing",
         raw_results_file=str(Path(results_file)),
         corrected_results_file=str(destination),
         **summary,
@@ -401,7 +401,7 @@ def run_magma_covariates(
     """Validate inputs, run MAGMA once, and finalize its scientific output."""
     if (pipeline_progress is None) != (pipeline_stage_numbers is None):
         raise MagmaCovarError(
-            "MAGMAcovar pipeline progress requires its configured stage mapping"
+            "Gene Property Analysis pipeline progress requires its configured stage mapping"
         )
 
     def start_pipeline_stage(key: str) -> int | None:
@@ -415,12 +415,12 @@ def run_magma_covariates(
         if number is not None:
             pipeline_progress.complete(number, outcome_fields=fields)
 
-    total_steps = len(MAGMACOVAR_STAGES)
+    total_steps = len(GENE_PROPERTY_STAGES)
     pipeline_stage = start_pipeline_stage("gene_results")
     with logger.step(
         1,
         total_steps,
-        MAGMACOVAR_STAGES[0],
+        GENE_PROPERTY_STAGES[0],
         "validate_magma_gene_results",
     ) as step:
         gene_results, genes = validate_magma_gene_results(
@@ -449,7 +449,7 @@ def run_magma_covariates(
     with logger.step(
         2,
         total_steps,
-        MAGMACOVAR_STAGES[1],
+        GENE_PROPERTY_STAGES[1],
         "validate_magma_covariate_table",
     ) as step:
         covariate_summary = validate_magma_covariate_table(
@@ -521,7 +521,7 @@ def run_magma_covariates(
                 if key not in {"property_names", "property_missingness"}
             },
         )
-        logger.record("OBSERVED", "magmacovar_inputs", **{
+        logger.record("OBSERVED", "gene_property_inputs", **{
             "gene_results_file": str(gene_results),
             "gene_results_genes": len(genes),
             **{
@@ -532,7 +532,7 @@ def run_magma_covariates(
         })
         for missingness in covariate_summary["property_missingness"]:
             logger.record(
-                "OBSERVED", "magmacovar_property_missingness", **missingness,
+                "OBSERVED", "gene_property_property_missingness", **missingness,
             )
     complete_pipeline_stage(pipeline_stage, covariate_fields)
 
@@ -557,7 +557,7 @@ def run_magma_covariates(
     with logger.step(
         3,
         total_steps,
-        MAGMACOVAR_STAGES[2],
+        GENE_PROPERTY_STAGES[2],
         "run_magma_gene_property_analysis",
     ) as step:
         run_checked_command(
@@ -593,7 +593,7 @@ def run_magma_covariates(
     with logger.step(
         4,
         total_steps,
-        MAGMACOVAR_STAGES[3],
+        GENE_PROPERTY_STAGES[3],
         "validate_and_correct_magma_covariate_results",
     ) as step:
         output = write_corrected_magma_covariate_results(

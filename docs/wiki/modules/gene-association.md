@@ -15,7 +15,7 @@ indexed harmonised GWAS-VCF.
 The canonical default is `modules.gene_association.methods: [magma]`. Supply
 `--method` once to override that list. Further combinations can be selected
 by listing their methods after the flag. The individual [MAGMA](magma.md),
-[GCTA gene](gcta-gene.md), and [MAGMA covariate](magmacovar.md) commands remain
+[GCTA gene](gcta-gene.md), and [MAGMA covariate](gene-property.md) commands remain
 available for their own analysis modes.
 
 ## On this page
@@ -64,7 +64,7 @@ to choose the MAGMA statistical model. `--method all` uses the selected
 mapping list. Each mapping retains its own result family. chromMAGMA reports
 a regulatory-element ranking. See [mapping resource setup](../getting-started/resource-setup.md#prepare-magma-functional-mapping-resources).
 
-To add gene-property analysis, select `--modules gene_association magmacovar`
+To add gene-property analysis, select `--modules gene_association gene_property`
 and supply `--covariates` and the relevant model options. The primary MAGMA
 mapping must produce ordinary gene-level results with identifiers that match
 the gene-property table.
@@ -119,4 +119,4 @@ the counts removed for missing or duplicate identifiers.
 
 ## Next steps
 
-See [reference setup](../getting-started/resource-setup.md) for panel preparation and [MAGMAcovar](magmacovar.md) for downstream gene-property analysis.
+See [reference setup](../getting-started/resource-setup.md) for panel preparation and [Gene Property Analysis](gene-property.md) for downstream gene-property analysis.

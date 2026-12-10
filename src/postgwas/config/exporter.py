@@ -612,8 +612,9 @@ def _render_magma(module_config, style: str) -> str:
     return _render_commented(module_config, style, _MAGMA_COMMENTS)
 
 
-_MAGMACOVAR_COMMENTS = {
-    "enabled": ("Enable MAGMAcovar when this module is selected in a pipeline.",),
+_GENE_PROPERTY_COMMENTS = {
+    "method": ("Gene-property backend. MAGMA is currently supported.",),
+    "enabled": ("Enable Gene Property Analysis when this module is selected in a pipeline.",),
     "model": (
         "MAGMA --model modifiers applied to the configured gene properties.",
     ),
@@ -674,8 +675,8 @@ _MAGMACOVAR_COMMENTS = {
 }
 
 
-def _render_magmacovar(module_config, style: str) -> str:
-    return _render_commented(module_config, style, _MAGMACOVAR_COMMENTS)
+def _render_gene_property(module_config, style: str) -> str:
+    return _render_commented(module_config, style, _GENE_PROPERTY_COMMENTS)
 
 
 def render_module_configuration(
@@ -714,8 +715,8 @@ def render_module_configuration(
         return _render_mixer(config, style)
     if name == "magma":
         return _render_magma(config, style)
-    if name == "magmacovar":
-        return _render_magmacovar(config, style)
+    if name == "gene_property":
+        return _render_gene_property(config, style)
     return _dump_values(config.model_dump(mode="json"))
 
 
@@ -780,8 +781,8 @@ def render_pipeline_configuration(
             rendered = _render_mixer(all_modules[name], style)
         elif name == "magma":
             rendered = _render_magma(all_modules[name], style)
-        elif name == "magmacovar":
-            rendered = _render_magmacovar(all_modules[name], style)
+        elif name == "gene_property":
+            rendered = _render_gene_property(all_modules[name], style)
         else:
             rendered = _dump_values(all_modules[name])
         output += _indent(rendered.rstrip(), 4) + "\n"

@@ -50,7 +50,7 @@ def _covariates(metrics) -> None:
     )
 
 
-def _magmacovar(resources) -> None:
+def _gene_property(resources) -> None:
     _covariates(resources["covariates"])
 
 
@@ -238,7 +238,7 @@ RESOURCE_REPORTERS = {
     "imputation": _imputation,
     "heritability": _heritability,
     "locus_analysis": _ld_clump,
-    "magmacovar": _magmacovar,
+    "gene_property": _gene_property,
     "pops": _pops,
     "kpops": _kpops,
     "caldera": _caldera,

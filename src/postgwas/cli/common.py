@@ -683,13 +683,13 @@ def get_common_out_parser():
 
 
 def get_common_magma_covar_parser(add_help=False, *, compact_help=False):
-    """Return MAGMAcovar options with optional concise pipeline guidance."""
+    """Return Gene Property Analysis options with optional concise pipeline guidance."""
     from typing import get_args
 
     from rich.markup import escape
 
     from postgwas.config import load_configuration
-    from postgwas.config.models.modules.magmacovar import (
+    from postgwas.config.models.modules.gene_property import (
         MagmaCovarDirection,
         MagmaCovarMissingGenes,
         MagmaCovarMissingValues,
@@ -700,7 +700,7 @@ def get_common_magma_covar_parser(add_help=False, *, compact_help=False):
         help_with_default,
     )
 
-    defaults = load_configuration().modules.magmacovar
+    defaults = load_configuration().modules.gene_property
     accepted_modifiers = ", ".join(defaults.model_modifiers)
     parser = argparse.ArgumentParser(add_help=add_help)
     group = parser.add_argument_group("MAGMA gene-property settings")
@@ -1115,7 +1115,7 @@ def get_common_pops_parser(add_help=False, *, method_option="--method"):
         help=help_with_default(
             "Project out technical covariates read from MAGMA .genes.raw, such as "
             "gene size and density, before fitting. This does not consume a "
-            "MAGMACOVAR .gsa.out file or use --covariate-model",
+            "MAGMA gene-property .gsa.out file or use --covariate-model",
             module.use_magma_covariates,
         ),
     )

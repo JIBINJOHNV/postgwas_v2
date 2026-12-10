@@ -244,11 +244,11 @@ def _files_used(context, indexed, provenance, formatter):
     ):
         for field, role in fields:
             _record_file(files, formatter.get(target, {}).get(field), role)
-    if context.get("magma_covar"):
-        _record_file(files, context.get("magma", {}).get("magma_genes_raw"), "MAGMA gene results for MAGMAcovar")
-        evidence = context.validation("magmacovar")
+    if context.get("gene_property"):
+        _record_file(files, context.get("magma", {}).get("magma_genes_raw"), "MAGMA gene results for Gene Property Analysis")
+        evidence = context.validation("gene_property")
         if evidence is not None:
-            _record_file(files, evidence.resources["configuration"].modules.magmacovar.input.covariates_file,
+            _record_file(files, evidence.resources["configuration"].modules.gene_property.input.covariates_file,
                          "Gene-property covariates")
     return _render_files(files)
 

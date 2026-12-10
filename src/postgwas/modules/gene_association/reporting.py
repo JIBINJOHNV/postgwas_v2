@@ -88,7 +88,7 @@ def write_gene_association_report(directory, dataset, settings, context, *, dry_
                 + _embed_gene_results(artifact.path, label),
             ))
 
-    if properties := context.get("magma_covar"):
+    if properties := context.get("gene_property"):
         sections.append((
             "MAGMA gene properties",
             "<p>Corrected property results " + render_html_path(properties["corrected_results"], filename_only=True)

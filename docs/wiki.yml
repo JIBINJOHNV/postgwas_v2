@@ -129,9 +129,9 @@ wiki:
       slug: GCTA-COJO
       source: docs/wiki/modules/gcta-cojo.md
       section: Analysis Modules
-    - title: MAGMAcovar
-      slug: MAGMAcovar
-      source: docs/wiki/modules/magmacovar.md
+    - title: Gene Property Analysis
+      slug: Gene-Property-Analysis
+      source: docs/wiki/modules/gene-property.md
       section: Analysis Modules
     - title: Single-Cell Integration
       slug: Single-Cell-Integration

@@ -140,7 +140,7 @@ def build_pipeline_plan(
         steps.append("annot_ldblock")
 
     downstream = (
-        "locus_analysis", "magma", "magmacovar", "single_cell", "pops", "kpops", "finemap",
+        "locus_analysis", "magma", "gene_property", "single_cell", "pops", "kpops", "finemap",
         "caldera", "flames",
         "heritability", "mixer", "hdl", "sumher", "sbayess", "gcta_cojo", "gcta_gene",
     )

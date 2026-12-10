@@ -64,7 +64,7 @@ for a downstream analysis, use the
 - [MAGMA](modules/magma.md)
 - [GCTA Gene Analysis](modules/gcta-gene.md)
 - [GCTA-COJO](modules/gcta-cojo.md)
-- [MAGMAcovar](modules/magmacovar.md)
+- [Gene Property Analysis](modules/gene-property.md)
 - [Single-Cell Integration](modules/single-cell.md)
 - Gene scoring · [PoPS](modules/pops.md) and [K-PoPS](modules/kpops.md)
 - Effector gene prioritisation · [CALDERA](modules/caldera.md) and [FLAMES](modules/flames.md)

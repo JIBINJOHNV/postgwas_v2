@@ -8,6 +8,7 @@
 # Local regression suite and generated fixtures
 /tests/*
 !/tests/test_locus_analysis.py
+!/tests/test_gene_property.py
 
 # PostGWAS runtime output and local scientific data
 /cache/

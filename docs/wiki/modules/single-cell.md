@@ -334,11 +334,11 @@ declared build/population, and version probe are under
 thresholds remain under `modules.ldsc`; resolved metadata and exported pipeline
 configuration retain both configuration sections.
 
-`magma_celltype.magmacovar_use_case` selects a named definition from
-`modules.magmacovar.model_use_cases`. PostGWAS verifies that the selected use
+`magma_celltype.gene_property_use_case` selects a named definition from
+`modules.gene_property.model_use_cases`. PostGWAS verifies that the selected use
 case resolves to the FUMA base model and positive one-sided direction. The
-remaining MAGMAcovar missingness, overlap, executable, staging, and validation
-settings continue to be owned and logged by the reused MAGMAcovar service.
+remaining Gene Property Analysis missingness, overlap, executable, staging, and validation
+settings continue to be owned and logged by the reused Gene Property Analysis service.
 
 ## Outputs
 
@@ -346,7 +346,7 @@ For `magma_celltype`, the primary output is the configured
 `results/<dataset>_magma_celltype.tsv` table. It contains the dataset identifier,
 cell type, MAGMA gene count, coefficient, standardized coefficient, standard
 error, raw p-value, adjusted
-p-values, and significance flags. The native MAGMAcovar result and log are
+p-values, and significance flags. The native Gene Property Analysis result and log are
 retained below the configured engine directory. The module also writes its
 canonical log, resolved configuration, and completion manifest.
 
@@ -387,9 +387,9 @@ LDSC cell typing writes:
 ### QC and logs
 
 Review the selected primary MAGMA mapping, gene identifier system, gene overlap,
-missingness per property, exact MAGMAcovar command, number of tested cell types,
+missingness per property, exact Gene Property Analysis command, number of tested cell types,
 correction family size, adjusted significant counts, executable identity, and
-all input/output fingerprints. A completed MAGMAcovar engine subdirectory alone
+all input/output fingerprints. A completed Gene Property Analysis engine subdirectory alone
 does not mean the enclosing single-cell result completed; verify the
 single-cell completion manifest.
 
@@ -533,7 +533,7 @@ single_cell/
 The shared service resolves configuration once, executes registered methods in
 the order given by `modules.single_cell.tools`, and combines non-colliding
 artifacts. MAGMA cell typing delegates native execution to the existing
-`magmacovar` module. LDSC cell typing reuses the existing formatter's LDSC
+`gene_property` module. LDSC cell typing reuses the existing formatter's LDSC
 contract and the existing LDSC command builders and munging policy. New methods
 must implement the common method contract and be added to the registry and
 schema; all method defaults remain in the canonical `single_cell.yaml`.
@@ -542,7 +542,7 @@ schema; all method defaults remain in the canonical `single_cell.yaml`.
 
 For `magma_celltype`, the pipeline reuses PostGWAS MAGMA to convert
 variant-level GWAS evidence into calibrated gene-association results. It then
-reuses the MAGMAcovar service to
+reuses the Gene Property Analysis service to
 regress the MAGMA gene statistic on each cell-type average-expression property
 while conditioning on the configured across-cell-type average-expression
 property. The alternative hypothesis is prespecified as a positive association.
@@ -554,7 +554,7 @@ is the MAGMA gene statistic, \(E_c\) is average expression in cell type \(c\),
 technical gene covariates. The implemented engine call is equivalent to
 `--model condition-hide=Average direction-covar=greater` with the property name
 resolved from configuration. FUMA writes the general modifier as
-`direction=greater`; the reused MAGMAcovar service uses MAGMA's documented
+`direction=greater`; the reused Gene Property Analysis service uses MAGMA's documented
 covariate-specific spelling, `direction-covar=greater`, for the same positive
 one-sided covariate hypothesis.
 
@@ -578,12 +578,12 @@ multiple-testing methods across the complete `.ldcts` hypothesis family.
 
 The `magma_celltype` path performs these steps:
 
-1. Resolve and schema-validate single-cell, MAGMA, and MAGMAcovar settings.
+1. Resolve and schema-validate single-cell, MAGMA, and Gene Property Analysis settings.
 2. Validate the covariate matrix, exact `Average` property, cell-type columns,
    numeric values, missingness, property variation, and minimum gene count.
 3. In pipeline mode, reuse the calibrated primary `.genes.raw` published by the
    preceding MAGMA stage; chromMAGMA ranking output is rejected.
-4. Invoke the existing MAGMAcovar service with the configured tissue-
+4. Invoke the existing Gene Property Analysis service with the configured tissue-
    specificity use case in an isolated engine directory.
 5. Require the MAGMA COVAR results to match the complete set of input cell-type
    properties exactly. The conditioning average is not part of the tested

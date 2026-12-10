@@ -57,7 +57,7 @@ postgwas/
     locus_analysis/
     fine_mapping/engines/{finemap,susie}/
     magma/
-    magmacovar/
+    gene_property/
     single_cell/
     pops/
     kpops/
@@ -72,7 +72,7 @@ postgwas/
     qc_summary/
 ```
 
-MAGMA, MAGMAcovar, single-cell integration, PoPS, and FLAMES are independent
+MAGMA, Gene Property Analysis, single-cell integration, PoPS, and FLAMES are independent
 modules rather than being forced into an inaccurate umbrella package. FINEMAP
 and SuSiE are engines of the shared fine-mapping service. Alternative
 imputation implementations are likewise engines of the imputation service.

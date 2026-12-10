@@ -21,7 +21,7 @@ do not meet the [study-VCF provenance boundary](input-output-contracts.md#postgw
 ## Downstream standalone commands
 
 Downstream modules with standalone commands include `formatter`,
-`finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `magmacovar`, `single_cell`,
+`finemap`, `magma`, `gcta_cojo`, `gcta_gene`, `single_cell`,
 `pops`, `kpops`, `caldera`, `flames`, `mixer`, and `pathway_enrichment`. Their
 exact installed names are shown by `postgwas --help`.
 
@@ -97,7 +97,7 @@ and optional competitive gene-set analysis.
 - Direct fine-mapping requires a locus file plus the selected engine's
   formatted table and LD reference. The pipeline instead obtains its locus
   artifact from standard clumping.
-- MAGMAcovar, PoPS, and K-POPS consume MAGMA results. The single-cell
+- Gene Property Analysis, PoPS, and K-POPS consume MAGMA results. The single-cell
   MAGMA/scDRS routes also use MAGMA in the pipeline, whereas `ldsc_celltype`
   depends on the LDSC formatter route instead.
 - CALDERA and FLAMES consume several compatible upstream results; follow their

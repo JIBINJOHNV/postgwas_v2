@@ -1,4 +1,4 @@
-"""Ordered progress contract for MAGMA followed by MAGMAcovar."""
+"""Ordered progress contract for MAGMA followed by Gene Property Analysis."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ from postgwas.modules.magma.reporting import (
 )
 
 
-MAGMACOVAR_STAGES = (
+GENE_PROPERTY_STAGES = (
     "Validate the MAGMA gene-association results",
     "Validate the gene-property covariates against the MAGMA genes",
     "Run MAGMA gene-property analysis",
     "Validate and adjust the MAGMA gene-property results",
 )
 
-MAGMACOVAR_STAGE_KEYS = (
+GENE_PROPERTY_STAGE_KEYS = (
     "gene_results",
     "covariates",
     "analysis",
@@ -26,8 +26,8 @@ MAGMACOVAR_STAGE_KEYS = (
 )
 
 
-def magmacovar_pipeline_progress_plan(args) -> dict[str, Any] | None:
-    """Build the gene-only MAGMA dependency and MAGMAcovar stage account."""
+def gene_property_pipeline_progress_plan(args) -> dict[str, Any] | None:
+    """Build the gene-only MAGMA dependency and Gene Property Analysis stage account."""
     magma_plan = magma_pipeline_progress_plan(args)
     if magma_plan is None:
         return None
@@ -40,13 +40,13 @@ def magmacovar_pipeline_progress_plan(args) -> dict[str, Any] | None:
     first = len(magma_stages) + 1
     stage_numbers = {
         key: first + index
-        for index, key in enumerate(MAGMACOVAR_STAGE_KEYS)
+        for index, key in enumerate(GENE_PROPERTY_STAGE_KEYS)
     }
     return {
         **magma_plan,
-        "kind": "magmacovar",
-        "label": "MAGMAcovar pipeline execution progress",
-        "stages": (*magma_stages, *MAGMACOVAR_STAGES),
+        "kind": "gene_property",
+        "label": "Gene Property Analysis pipeline execution progress",
+        "stages": (*magma_stages, *GENE_PROPERTY_STAGES),
         "magma_stage_numbers": magma_stage_numbers,
         "stage_numbers": stage_numbers,
         "modules": {
@@ -58,7 +58,7 @@ def magmacovar_pipeline_progress_plan(args) -> dict[str, Any] | None:
                 magma_stage_numbers["variant_inputs"],
                 magma_stage_numbers["publish"],
             ),
-            "magmacovar": (first, first + len(MAGMACOVAR_STAGES) - 1),
+            "gene_property": (first, first + len(GENE_PROPERTY_STAGES) - 1),
         },
         "deferred_completion_modules": {
             "formatter": magma_stage_numbers["variant_inputs"],
@@ -66,16 +66,16 @@ def magmacovar_pipeline_progress_plan(args) -> dict[str, Any] | None:
     }
 
 
-def magmacovar_pipeline_stage_numbers(args) -> Mapping[str, int] | None:
-    """Return the active MAGMAcovar stage mapping, or ``None`` in direct mode."""
+def gene_property_pipeline_stage_numbers(args) -> Mapping[str, int] | None:
+    """Return the active Gene Property Analysis stage mapping, or ``None`` in direct mode."""
     plan = getattr(args, "_pipeline_progress_plan", None)
-    if not isinstance(plan, Mapping) or plan.get("kind") != "magmacovar":
+    if not isinstance(plan, Mapping) or plan.get("kind") != "gene_property":
         return None
     return plan["stage_numbers"]
 
 
 __all__ = [
-    "MAGMACOVAR_STAGES",
-    "magmacovar_pipeline_progress_plan",
-    "magmacovar_pipeline_stage_numbers",
+    "GENE_PROPERTY_STAGES",
+    "gene_property_pipeline_progress_plan",
+    "gene_property_pipeline_stage_numbers",
 ]

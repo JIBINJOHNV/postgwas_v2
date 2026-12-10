@@ -1,17 +1,17 @@
-# Run MAGMAcovar
+# Run Gene Property Analysis
 
-Add `magmacovar` to a [Gene Association](gene-association.md) run to test gene properties using its MAGMA results.
+Add `gene_property` to a [Gene Association](gene-association.md) run to test gene properties using its MAGMA results.
 
-<a id="magmacovar"></a>
+<a id="gene_property"></a>
 
 <a id="purpose"></a>
 
-MAGMAcovar runs MAGMA gene-property analysis using a completed MAGMA
+Gene Property Analysis runs MAGMA gene-property analysis using a completed MAGMA
 `.genes.raw` file and a continuous gene-level covariate table.
 
 <a id="when-to-use-it"></a>
 
-Use MAGMAcovar after MAGMA gene association when testing whether a continuous
+Use Gene Property Analysis after MAGMA gene association when testing whether a continuous
 gene property, such as expression in a tissue, is associated with gene-level
 GWAS signal. A FLAMES pipeline uses this module to create tissue-relevance
 weights. The original FLAMES README uses marginal two-sided tests; the separate
@@ -23,21 +23,13 @@ FUMA integration uses the conditional one-sided model described below.
   - [Pre-MAGMA missingness guard](#pre-magma-missingness-guard)
 - [Command examples](#command-examples)
   - [Command syntax](#command-syntax)
-  - [Direct mode](#direct-mode)
+  - [Pipeline mode](#pipeline-mode)
     - [Marginal gene-property tests](#marginal-gene-property-tests)
-    - [Original FLAMES](#original-flames)
-    - [FUMA-compatible tissue specificity](#fuma-compatible-tissue-specificity)
+    - [Tissue specificity](#tissue-specificity)
     - [Conditional properties](#conditional-properties)
     - [Residualized outcome](#residualized-outcome)
     - [Joint models from a file](#joint-models-from-a-file)
     - [Pairwise joint models](#pairwise-joint-models)
-  - [Pipeline mode](#pipeline-mode)
-    - [Marginal gene-property tests](#marginal-gene-property-tests-1)
-    - [Tissue specificity](#tissue-specificity)
-    - [Conditional properties](#conditional-properties-1)
-    - [Residualized outcome](#residualized-outcome-1)
-    - [Joint models from a file](#joint-models-from-a-file-1)
-    - [Pairwise joint models](#pairwise-joint-models-1)
 - [CLI options](#cli-options)
   - [Reading the advanced model help](#reading-the-advanced-model-help)
 - [Outputs](#outputs)
@@ -52,8 +44,9 @@ FUMA integration uses the conditional one-sided model described below.
 
 ## Input requirements
 
-- A MAGMA `.genes.raw` file containing `# VERSION` metadata and readable gene
-  rows.
+- An indexed harmonised GWAS-VCF, a MAGMA-compatible PLINK LD reference,
+  and a gene-location file. PostGWAS prepares and validates the MAGMA
+  `.genes.raw` intermediate.
 - A covariate table with a header, gene IDs in column one, at least one numeric
   property, unique rows and columns, and `NA` for missing values.
 - Matching gene identifiers across both inputs and at least the configured
@@ -88,13 +81,13 @@ gene-set-specific `direction-sets=` modifier. The accepted values use MAGMA's
 vocabulary: `two-sided`, `greater`, and `smaller` (`less` is not accepted).
 
 The three missing-data settings can be supplied through YAML or overridden on
-either the direct or pipeline command line:
+the pipeline command line:
 
 | Purpose | CLI option | YAML key | Accepted values | Default |
 | --- | --- | --- | --- | --- |
-| Handle `NA` values after the property passes `max-miss` | `--covariate-missing-values ACTION` | `modules.magmacovar.input.missing_values` | `drop`, `median`, `mean` | `median` |
-| Set the per-property missingness threshold | `--covariate-max-miss FRACTION` | `modules.magmacovar.input.maximum_missing_fraction` | `0` through `0.2` | `0.05` |
-| Handle eligible genes absent from the covariate table | `--covariate-missing-genes ACTION` | `modules.magmacovar.input.missing_genes` | `drop`, `fill` | `drop` |
+| Handle `NA` values after the property passes `max-miss` | `--covariate-missing-values ACTION` | `modules.gene_property.input.missing_values` | `drop`, `median`, `mean` | `median` |
+| Set the per-property missingness threshold | `--covariate-max-miss FRACTION` | `modules.gene_property.input.maximum_missing_fraction` | `0` through `0.2` | `0.05` |
+| Handle eligible genes absent from the covariate table | `--covariate-missing-genes ACTION` | `modules.gene_property.input.missing_genes` | `drop`, `fill` | `drop` |
 
 Correcting or removing a sparse property is preferred. Increase
 `--covariate-max-miss` only with a documented data-quality justification, and
@@ -108,45 +101,79 @@ method does not bypass the missingness threshold.
 ### Command syntax
 
 ```text
-postgwas magmacovar --magma-gene-results-file PATH --covariates PATH [options]
+postgwas pipeline --modules gene_property --method magma --vcf PATH --magma-ld-reference PREFIX --gene-location-file PATH --covariates PATH --dataset-id NAME --output-directory PATH
 ```
 
-### Direct mode
+### Pipeline mode
 
 #### Marginal gene-property tests
 
-Run the default two-sided marginal tests:
+When `gene_property` is the requested pipeline target, PostGWAS starts from the
+summary-statistics GWAS-VCF and runs its MAGMA dependency before gene-property
+analysis. The pipeline command therefore accepts the GWAS-VCF, PLINK LD
+reference prefix, gene-location reference, and gene-property covariate table:
 
 ```console
-postgwas magmacovar \
-  --magma-gene-results-file STUDY.genes.raw \
+postgwas pipeline \
+  --modules gene_property \
+  --method magma \
+  --vcf study.vcf.gz \
+  --magma-ld-reference reference/1000G_EUR \
+  --gene-location-file reference/NCBI37.3.gene.loc \
   --covariates gene_covariates.tsv \
   --dataset-id STUDY \
   --output-directory results
 ```
 
-#### Original FLAMES
+The LD, gene-location, build, population, and mapping settings remain owned by
+the schema-validated `modules.magma` configuration. Gene Property Analysis reuses that
+resolved configuration and the validated `.genes.raw` handoff; it does not
+define a second copy of those reference settings. The MAGMA dependency is
+gene-only for this target: it does not validate a pathway file, align pathway
+identifiers, run competitive pathway association, or publish pathway results.
+Use the `magma` pipeline target when pathway association is wanted.
+Explicit pathway controls, including `--gene-set-file` and its identifier-
+compatibility settings, are rejected on a Gene Property Analysis-only command so a
+requested pathway analysis is never silently discarded. The [advanced model reference](#reading-the-advanced-model-help) describes
+the available MAGMA modifiers.
 
-Create the input documented by original FLAMES from its 54-specific-tissue
-table. Omitting the two model options retains the configured MAGMA-equivalent
-marginal two-sided behavior:
+For the canonical single positional-MAGMA mapping (the packaged default), the
+shared screen progress and durable screen log show one ordered 12-stage account:
+
+1. Stages 1–3 validate the GWAS-VCF, PLINK BED/BIM/FAM reference, BIM identifier
+   convention, and gene-location file.
+2. Stages 4–8 prepare the variant inputs, create the SNP-to-gene annotation,
+   run and validate gene association, and publish the validated MAGMA outputs.
+3. Stages 9–12 validate the native `.genes.raw` handoff, validate the covariate
+   table and its gene overlap and missingness against the MAGMA genes, run the
+   configured gene-property model, and validate and correct the `COVAR` results.
+   Output publication and checkpoint creation remain internal completion checks,
+   so they do not add a user-facing progress stage or outcome block.
+
+Each completed stage displays its observed counts, decisions, filenames, and
+validation status. The same evidence is retained in the screen transcript; the
+MAGMA canonical log records the upstream reference and association stages, and
+the Gene Property Analysis canonical log records each of its four stages and outcomes. If a
+pathway file is configured elsewhere in reusable MAGMA settings, it is outside
+the Gene Property Analysis gene-only execution contract and is not validated or used in a
+MAGMA command.
+
+These examples use the packaged GRCh37/EUR positional MAGMA reference
+contract and an Entrez-compatible covariate table. For a different primary gene
+identifier system, supply a matching MAGMA reference and its
+[source declarations](magma.md#gene-identifiers-and-source-declarations).
+
+
+#### Tissue specificity
 
 ```console
-postgwas magmacovar \
-  --magma-gene-results-file STUDY.genes.raw \
-  --covariates reference/GTEx/gtex_v8_ts_avg_log2TPM.txt \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### FUMA-compatible tissue specificity
-
-Run the distinct tissue-specific model used by FUMA's FLAMES wrapper:
-
-```console
-postgwas magmacovar \
-  --magma-gene-results-file STUDY.genes.raw \
-  --covariates reference/GTEx/gtex_v8_ts_general_avg_log2TPM.txt \
+postgwas pipeline \
+  --modules gene_property \
+  --method magma \
+  --vcf study_GRCh37.vcf.gz \
+  --magma-ld-reference reference/1000G_EUR \
+  --gene-location-file reference/NCBI37.3.gene.loc \
+  --covariates gene_covariates.tsv \
   --covariate-model condition-hide=Average \
   --covariate-direction greater \
   --dataset-id STUDY \
@@ -177,127 +204,9 @@ changed with `correct`.
 #### Conditional properties
 
 ```console
-postgwas magmacovar \
-  --magma-gene-results-file STUDY.genes.raw \
-  --covariates gene_covariates.tsv \
-  --covariate-model analyse=list,CellType_A condition=CellType_B \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### Residualized outcome
-
-```console
-postgwas magmacovar \
-  --magma-gene-results-file STUDY.genes.raw \
-  --covariates gene_covariates.tsv \
-  --covariate-model analyse=list,BiologicalScore condition-residualize=TechnicalScore \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### Joint models from a file
-
-```console
-postgwas magmacovar \
-  --magma-gene-results-file STUDY.genes.raw \
-  --covariates gene_covariates.tsv \
-  --covariate-model joint=property_models.txt \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### Pairwise joint models
-
-```console
-postgwas magmacovar \
-  --magma-gene-results-file STUDY.genes.raw \
-  --covariates gene_covariates.tsv \
-  --covariate-model analyse=list,CellType_A,CellType_B joint-pairs \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-### Pipeline mode
-
-#### Marginal gene-property tests
-
-When `magmacovar` is the requested pipeline target, PostGWAS starts from the
-summary-statistics GWAS-VCF and runs its MAGMA dependency before gene-property
-analysis. The pipeline command therefore accepts the GWAS-VCF, PLINK LD
-reference prefix, gene-location reference, and gene-property covariate table:
-
-```console
 postgwas pipeline \
-  --modules magmacovar \
-  --vcf study.vcf.gz \
-  --magma-ld-reference reference/1000G_EUR \
-  --gene-location-file reference/NCBI37.3.gene.loc \
-  --covariates gene_covariates.tsv \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-The LD, gene-location, build, population, and mapping settings remain owned by
-the schema-validated `modules.magma` configuration. MAGMAcovar reuses that
-resolved configuration and the validated `.genes.raw` handoff; it does not
-define a second copy of those reference settings. The MAGMA dependency is
-gene-only for this target: it does not validate a pathway file, align pathway
-identifiers, run competitive pathway association, or publish pathway results.
-Use the standalone `magma` pipeline target when pathway association is wanted.
-Explicit pathway controls, including `--gene-set-file` and its identifier-
-compatibility settings, are rejected on a MAGMAcovar-only command so a
-requested pathway analysis is never silently discarded. The pipeline help is
-kept concise; the complete advanced gene-property model reference remains in
-`postgwas magmacovar --help`.
-
-For the canonical single positional-MAGMA mapping (the packaged default), the
-shared screen progress and durable screen log show one ordered 12-stage account:
-
-1. Stages 1–3 validate the GWAS-VCF, PLINK BED/BIM/FAM reference, BIM identifier
-   convention, and gene-location file.
-2. Stages 4–8 prepare the variant inputs, create the SNP-to-gene annotation,
-   run and validate gene association, and publish the validated MAGMA outputs.
-3. Stages 9–12 validate the native `.genes.raw` handoff, validate the covariate
-   table and its gene overlap and missingness against the MAGMA genes, run the
-   configured gene-property model, and validate and correct the `COVAR` results.
-   Output publication and checkpoint creation remain internal completion checks,
-   so they do not add a user-facing progress stage or outcome block.
-
-Each completed stage displays its observed counts, decisions, filenames, and
-validation status. The same evidence is retained in the screen transcript; the
-MAGMA canonical log records the upstream reference and association stages, and
-the MAGMAcovar canonical log records each of its four stages and outcomes. If a
-pathway file is configured elsewhere in reusable MAGMA settings, it is outside
-the MAGMAcovar gene-only execution contract and is not validated or used in a
-MAGMA command.
-
-These examples use the packaged GRCh37/EUR positional MAGMA reference
-contract and an Entrez-compatible covariate table. For a different primary gene
-identifier system, supply a matching MAGMA reference and its
-[source declarations](magma.md#gene-identifiers-and-source-declarations).
-The model meanings and property-file requirements are the same as in direct mode.
-
-#### Tissue specificity
-
-```console
-postgwas pipeline \
-  --modules magmacovar \
-  --vcf study_GRCh37.vcf.gz \
-  --magma-ld-reference reference/1000G_EUR \
-  --gene-location-file reference/NCBI37.3.gene.loc \
-  --covariates gene_covariates.tsv \
-  --covariate-model condition-hide=Average \
-  --covariate-direction greater \
-  --dataset-id STUDY \
-  --output-directory results
-```
-
-#### Conditional properties
-
-```console
-postgwas pipeline \
-  --modules magmacovar \
+  --modules gene_property \
+  --method magma \
   --vcf study_GRCh37.vcf.gz \
   --magma-ld-reference reference/1000G_EUR \
   --gene-location-file reference/NCBI37.3.gene.loc \
@@ -312,7 +221,8 @@ postgwas pipeline \
 
 ```console
 postgwas pipeline \
-  --modules magmacovar \
+  --modules gene_property \
+  --method magma \
   --vcf study_GRCh37.vcf.gz \
   --magma-ld-reference reference/1000G_EUR \
   --gene-location-file reference/NCBI37.3.gene.loc \
@@ -327,7 +237,8 @@ postgwas pipeline \
 
 ```console
 postgwas pipeline \
-  --modules magmacovar \
+  --modules gene_property \
+  --method magma \
   --vcf study_GRCh37.vcf.gz \
   --magma-ld-reference reference/1000G_EUR \
   --gene-location-file reference/NCBI37.3.gene.loc \
@@ -342,7 +253,8 @@ postgwas pipeline \
 
 ```console
 postgwas pipeline \
-  --modules magmacovar \
+  --modules gene_property \
+  --method magma \
   --vcf study_GRCh37.vcf.gz \
   --magma-ld-reference reference/1000G_EUR \
   --gene-location-file reference/NCBI37.3.gene.loc \
@@ -355,13 +267,20 @@ postgwas pipeline \
 
 ## CLI options
 
-Run `postgwas pipeline --modules magmacovar --help` for workflow-specific
-options and required inputs. Use the standalone command's `--help` when
-running a direct example.
+Run `postgwas pipeline --modules gene_property --help` for workflow-specific
+options and required inputs.
+
+| Option | What it does | Default |
+| --- | --- | --- |
+| `--method magma` | Selects the MAGMA backend for a pipeline targeting only `gene_property`. | `magma` |
+| `--gene-property-method magma` | Selects the same backend in a combined pipeline, where other modules can use their own method selector. | `magma` |
+
+The configuration key is `modules.gene_property.method`. For an existing
+recipe, use `gene_property` as the command, pipeline target, and YAML module key.
 
 <a id="parameters"></a>
 
-`modules.magmacovar` controls:
+`modules.gene_property` controls:
 
 - `model`: zero or more MAGMA `--model` modifiers; an empty list requests
   separate marginal tests for every property;
@@ -435,10 +354,10 @@ The current gene-property-only interface accepts every documented MAGMA v1.10
 modifier that does not require a gene-set annotation: `analyse`, `correct`,
 `condition`, `condition-hide`, `condition-residualize`, `joint`, and
 `joint-pairs`. Their complete accepted forms and explanations are stored under
-`model_modifiers` in the canonical YAML and displayed in
-`postgwas magmacovar --help`. Use `--covariate-direction` for MAGMA's
+`model_modifiers` in the canonical YAML and summarized by
+`postgwas pipeline --modules gene_property --help`. Use `--covariate-direction` for MAGMA's
 `direction-covar` modifier. Interaction modifiers and gene-set-only modifiers
-are deliberately excluded because PostGWAS MAGMAcovar supplies `--gene-covar`
+are deliberately excluded because PostGWAS Gene Property Analysis supplies `--gene-covar`
 but not `--set-annot`; MAGMA does not support interactions between two
 continuous gene properties.
 
@@ -447,12 +366,12 @@ continuous gene properties.
 Two scientific result files are published:
 
 - `<output>/<dataset>.gsa.out` is MAGMA's unmodified native result. Its `P`
-  column remains raw. This is a MAGMAcovar result, not an extra FLAMES-only
+  column remains raw. This is a Gene Property Analysis result, not an extra FLAMES-only
   artifact: PostGWAS retains it as the source for correction validation,
   scientific provenance, and checkpoint reuse. If FLAMES is also requested,
   this native file—not the corrected report—is its downstream handoff because
   FLAMES expects MAGMA's native `VARIABLE` and `P` contract.
-- `<output>/<dataset>_magmacovar_corrected.tsv` is the PostGWAS interpretation
+- `<output>/<dataset>_gene_property_corrected.tsv` is the PostGWAS interpretation
   report. It retains `VARIABLE`, `TYPE`, `NGENES`, `BETA`, `BETA_STD`, `SE`, and
   raw `P`, then adds `P_bonferroni_corr`, `P_sidak_corr`, `P_holm_corr`,
   `P_fdr_bh_corr`, `primary_correction_method`, `primary_adjusted_p`, and
@@ -474,7 +393,7 @@ and BH-FDR-adjusted p-value. When MAGMA supplies `FULL_NAME`, PostGWAS uses it
 instead of the shortened display form in `VARIABLE`, so long tissue or cell-type
 names remain complete in both the corrected TSV and the findings. The
 `FLAMES handoff` row is displayed only when FLAMES is actually part of the
-requested pipeline; it is absent from standalone and MAGMAcovar-only runs.
+requested pipeline; it is absent from Gene Property Analysis-only runs.
 
 ### QC and logs
 
@@ -521,7 +440,7 @@ internal corrections. PostGWAS validates the inputs, runs MAGMA in an isolated
 staging directory, validates every published `COVAR` row, and records the exact
 command and resolved configuration.
 
-The packaged standalone default is MAGMA's two-sided marginal gene-property
+The packaged default is MAGMA's two-sided marginal gene-property
 test. Choose a one-sided direction only for a prespecified directional
 hypothesis. FUMA-style tissue specificity uses a one-sided `greater` test for
 each tissue while conditioning on the cross-tissue `Average` property.

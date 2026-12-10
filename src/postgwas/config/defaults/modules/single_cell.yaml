@@ -2,7 +2,7 @@ enabled: false
 tools: [magma_celltype]
 magma_celltype:
   workflow: base
-  magmacovar_use_case: tissue_specificity
+  gene_property_use_case: tissue_specificity
   average_property: Average
   input:
     gene_results_file: null

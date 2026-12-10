@@ -87,21 +87,21 @@ the formatter contracts, executables and reference requirements are not.
 | `magma` | `formatter → magma` |
 | `gcta_gene` | `formatter → gcta_gene` |
 | `gcta_cojo` | `formatter → gcta_cojo` |
-| `magmacovar` | `formatter → magma → magmacovar` |
+| `gene_property` | `formatter → magma → gene_property` |
 | `single_cell`, `magma_celltype` or `scdrs` | `formatter → magma → single_cell` |
 | `single_cell`, `ldsc_celltype` only | `formatter → single_cell` |
 | `pops` | `formatter → magma → pops` |
 | `kpops` | `formatter → magma → kpops` |
 | `caldera`, standard clumping | `formatter → locus_analysis → magma → pops → finemap → caldera` |
-| `flames`, standard clumping | `locus_analysis → formatter → magma → magmacovar → pops → finemap → flames` |
+| `flames`, standard clumping | `locus_analysis → formatter → magma → gene_property → pops → finemap → flames` |
 | `gene_association` | Shared input preparation, the selected MAGMA and GCTA gene tests, and one HTML report. |
 | `trait_architecture` | One formatter stage, the selected trait methods, and one HTML report. |
 | `heritability` | Legacy LDSC-only target. |
 | `mixer` | `formatter → mixer` |
 | `visualization` | Pipeline only |
 
-FLAMES receives evidence from fine-mapping, MAGMA, MAGMAcovar and PoPS.
-CALDERA consumes PoPS and credible sets, not K-POPS or MAGMAcovar outputs.
+FLAMES receives evidence from fine-mapping, MAGMA, Gene Property Analysis and PoPS.
+CALDERA consumes PoPS and credible sets, not K-POPS or Gene Property Analysis outputs.
 Its pipeline currently requires GRCh37; GRCh38 direct-mode support does not
 imply GRCh38 pipeline support.
 The planner currently schedules formatter before clumping for CALDERA and

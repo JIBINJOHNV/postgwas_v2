@@ -66,7 +66,7 @@ def get_pipeline_examples(methods, *, gene_properties=False):
     from postgwas.modules.gcta_gene.cli import get_gcta_gene_pipeline_examples
     from postgwas.modules.magma.cli import get_magma_pipeline_examples
 
-    targets = "gene_association magmacovar" if gene_properties else "gene_association"
+    targets = "gene_association gene_property" if gene_properties else "gene_association"
     selector = "all" if methods == METHODS else " ".join(methods)
     common = (
         f"--modules {targets}",
@@ -80,11 +80,11 @@ def get_pipeline_examples(methods, *, gene_properties=False):
         get_gcta_gene_pipeline_examples(gcta_methods[0])[0][2][5:] if gcta_methods else ()
     )
     if gene_properties:
-        from postgwas.modules.magmacovar.cli import get_magmacovar_pipeline_examples
+        from postgwas.modules.gene_property.cli import get_gene_property_pipeline_examples
 
         return tuple(
             (title, command, (*common, *options[2:-2], *gcta_resources))
-            for title, command, options in get_magmacovar_pipeline_examples()
+            for title, command, options in get_gene_property_pipeline_examples()
         )
     if "magma" in methods:
         return tuple(

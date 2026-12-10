@@ -1,4 +1,4 @@
-"""MAGMA cell-typing adapter built on the existing MAGMAcovar service."""
+"""MAGMA cell-typing adapter built on the existing Gene Property Analysis service."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from postgwas.core.paths import (
     require_nonempty_file,
     resolve_executable,
 )
-from postgwas.modules.magmacovar.service import run_magma_covar_direct
+from postgwas.modules.gene_property.service import run_magma_covar_direct
 from postgwas.modules.single_cell.errors import SingleCellError
 from postgwas.modules.single_cell.methods.base import MethodRunContext
 from postgwas.modules.single_cell.methods.magma_celltype.analysis import (
@@ -59,10 +59,10 @@ def _engine_configuration(
     engine_directory: Path,
     use_case,
 ):
-    """Create the exact resolved MAGMAcovar run without reparsing configuration."""
+    """Create the exact resolved Gene Property Analysis run without reparsing configuration."""
     engine_configuration = configuration.model_copy(deep=True)
     engine_configuration.run.output_directory = engine_directory
-    engine = engine_configuration.modules.magmacovar
+    engine = engine_configuration.modules.gene_property
     engine.model = list(use_case.model)
     engine.direction = use_case.direction
     engine.input.gene_results_file = gene_results
@@ -87,8 +87,8 @@ def _completion_configuration(configuration, engine_configuration) -> dict:
             )
         },
         "magma_provenance": configuration.modules.magma.model_dump(mode="json"),
-        "effective_magmacovar": (
-            engine_configuration.modules.magmacovar.model_dump(mode="json")
+        "effective_gene_property": (
+            engine_configuration.modules.gene_property.model_dump(mode="json")
         ),
     }
 
@@ -152,12 +152,12 @@ class MagmaCelltypeMethod:
         )
         validate_magma_celltype_use_case(
             module,
-            configuration.modules.magmacovar,
+            configuration.modules.gene_property,
         )
         validated = validate_magma_celltype_covariates(
             covariates,
             average_property=method.average_property,
-            magmacovar_config=configuration.modules.magmacovar,
+            gene_property_config=configuration.modules.gene_property,
         )
         resolve_executable(
             configuration.resources.executables.magma,
@@ -186,12 +186,12 @@ class MagmaCelltypeMethod:
         )
         use_case = validate_magma_celltype_use_case(
             module,
-            configuration.modules.magmacovar,
+            configuration.modules.gene_property,
         )
         validate_magma_celltype_covariates(
             covariates,
             average_property=method.average_property,
-            magmacovar_config=configuration.modules.magmacovar,
+            gene_property_config=configuration.modules.gene_property,
         )
         resolve_executable(
             configuration.resources.executables.magma,
@@ -211,7 +211,7 @@ class MagmaCelltypeMethod:
         context: MethodRunContext,
         preflight: MagmaCelltypePreflight,
     ) -> ModuleResult:
-        """Delegate the published base model to the existing MAGMAcovar module."""
+        """Delegate the published base model to the existing Gene Property Analysis module."""
         configuration = context.configuration
         module = configuration.modules.single_cell
         paths = context.paths
@@ -228,12 +228,12 @@ class MagmaCelltypeMethod:
             engine_directory=paths["engine_directory"],
             use_case=preflight.use_case,
         )
-        magmacovar_result = run_magma_covar_direct(
+        gene_property_result = run_magma_covar_direct(
             engine_args,
             configuration=engine_configuration,
         )
         gene_property_results = Path(
-            magmacovar_result["raw_results"]
+            gene_property_result["raw_results"]
         ).expanduser().resolve()
         digest = configuration_digest(
             _completion_configuration(configuration, engine_configuration)
@@ -322,7 +322,7 @@ class MagmaCelltypeMethod:
             staged_result,
             dataset_id=context.dataset,
             single_cell_config=module,
-            magmacovar_config=configuration.modules.magmacovar,
+            gene_property_config=configuration.modules.gene_property,
         )
         paths["results_file"].parent.mkdir(parents=True, exist_ok=True)
         if configuration.run.overwrite:

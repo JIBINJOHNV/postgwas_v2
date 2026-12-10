@@ -175,7 +175,7 @@ postgwas pipeline \
 ```
 
 The FLAMES pipeline defaults to the original README's marginal, two-sided
-MAGMACOVAR configuration. `postgwas config export --pipeline flames` records
+Gene Property Analysis configuration. `postgwas config export --pipeline flames` records
 those values in the generated YAML. No model flags are needed in an all-CLI run
 because those values are canonical defaults.
 
@@ -292,7 +292,7 @@ Files without a valid completion manifest are incomplete and are not resumed.
 The unified report is presentation-only: it reproduces the validated `.raw`
 and `.pred` rows without recalculating scores or applying an additional filter.
 In pipeline mode it links the recorded LD-clumping, formatter, MAGMA, PoPS and
-fine-mapping HTML reports when those modules published one. MAGMAcovar currently
+fine-mapping HTML reports when those modules published one. Gene Property Analysis currently
 publishes validated tabular results and its canonical log rather than a separate
 HTML report; the FLAMES report records its consumed result file in provenance.
 
@@ -309,7 +309,7 @@ or an incompatible annotation resource, but is not automatically scientifically
 invalid.
 
 The terminal shows the same shared staged validation account used by MAGMA and
-MAGMAcovar. Before either upstream FLAMES command runs, it displays every input
+Gene Property Analysis. Before either upstream FLAMES command runs, it displays every input
 class and its observed counts, then the configured model, feature manifest,
 annotation-bundle directory/file inventory, Python imports, and local VEP/CADD
 resources. API mode is reported as unpinned rather than falsely described as a
@@ -379,7 +379,7 @@ FLAMES does not consume raw GWAS summary statistics directly. In pipeline mode,
 the GWAS-VCF and the summary-statistic fields extracted from it are validated by
 the formatter and the relevant upstream fine-mapping/MAGMA stages. Standalone
 FLAMES instead validates the four scientific products it actually consumes:
-fine-mapping credible sets, MAGMA gene statistics, raw MAGMAcovar property
+fine-mapping credible sets, MAGMA gene statistics, raw Gene Property Analysis property
 P-values, and PoPS gene scores. Adding a second raw-summary-statistics input to
 FLAMES would not match the published program's interface and would duplicate
 the pipeline's upstream summary-statistics validation.

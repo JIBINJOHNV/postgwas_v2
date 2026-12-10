@@ -389,7 +389,7 @@ def run_formatter_runner(args, ctx):
         detailed_kind = "magma"
     magma_only_progress = (
         not pre_imputation_formatter
-        and detailed_kind in {"magma", "magmacovar", "pops"}
+        and detailed_kind in {"magma", "gene_property", "pops"}
     )
     magma_stages = magma_pipeline_stage_numbers(args) if magma_only_progress else None
     gcta_only_progress = (
@@ -1308,17 +1308,17 @@ def run_magma_runner(args, ctx):
         args.output_directory = root
 
 
-def run_magmacovar_runner(args, ctx):
-    from postgwas.modules.magmacovar.service import run_magma_covar_direct
+def run_gene_property_runner(args, ctx):
+    from postgwas.modules.gene_property.service import run_magma_covar_direct
 
-    root = setup_subdir(args, "magma_covar")
+    root = setup_subdir(args, "gene_property")
 
     magma = _validated_magma_gene_result(ctx, "MAGMA gene-property analysis")
     args.magma_gene_results_file = magma["magma_genes_raw"]
 
     try:
         outputs = run_magma_covar_direct(args, ctx)
-        ctx["magma_covar"] = outputs
+        ctx["gene_property"] = outputs
         return outputs
     finally:
         args.output_directory = root
@@ -1463,13 +1463,13 @@ def run_flames_runner(args, ctx):
     args.credible_sets_directory = credible_sets_directory
     magma = _validated_magma_gene_result(ctx, "FLAMES")
     args.magma_gene_results_file = magma["magma_genes_out"]
-    magmacovar = ctx.get("magma_covar")
-    if not isinstance(magmacovar, dict) or not magmacovar.get("raw_results"):
+    gene_property = ctx.get("gene_property")
+    if not isinstance(gene_property, dict) or not gene_property.get("raw_results"):
         raise ValueError(
-            "FLAMES requires validated raw MAGMAcovar results from the "
-            "magmacovar pipeline step"
+            "FLAMES requires validated raw Gene Property Analysis results from the "
+            "gene_property pipeline step"
         )
-    args.magma_covariate_results_file = magmacovar["raw_results"]
+    args.magma_covariate_results_file = gene_property["raw_results"]
     args.pops_scores_file = ctx["pops_output"]
 
     try:

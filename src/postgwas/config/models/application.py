@@ -55,7 +55,7 @@ class ModulesConfig(StrictModel):
     trait_architecture: TraitArchitectureConfig
     ldsc: LDSCConfig
     magma: MagmaConfig
-    magmacovar: MagmaCovarConfig
+    gene_property: MagmaCovarConfig
     visualization: VisualizationConfig
     mixer: MixerConfig
     pops: PopsConfig

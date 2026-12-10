@@ -652,9 +652,9 @@ def _input_validation_fields(resources: dict, module) -> list[tuple]:
         ("info", "MAGMA gene-result file", resources["magma"].name),
         ("count", "MAGMA genes with finite Z", metrics["magma_genes"]),
         ("success", "MAGMA input validation", "passed"),
-        ("analysis", "MAGMAcovar tissue evidence"),
+        ("analysis", "Gene Property Analysis tissue evidence"),
         (
-            "info", "MAGMAcovar result file",
+            "info", "Gene Property Analysis result file",
             resources["magma_covariate"].name,
         ),
         ("count", "Gene-property variables", metrics["magma_covariates"]),
@@ -1109,7 +1109,7 @@ def preflight_flames_pipeline(
         preflight_evidence,
         resources=(configuration, resources),
         deferred_checks=(
-            "Validate pipeline-generated fine-mapping, MAGMA, MAGMAcovar, and PoPS inputs.",
+            "Validate pipeline-generated fine-mapping, MAGMA, Gene Property Analysis, and PoPS inputs.",
         ),
     )
 

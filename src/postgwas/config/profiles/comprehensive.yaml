@@ -7,7 +7,7 @@ pipeline:
     - locus_analysis
     - fine_mapping
     - magma
-    - magmacovar
+    - gene_property
     - pops
     - flames
     - ldsc
@@ -21,7 +21,7 @@ modules:
   locus_analysis: {enabled: true}
   fine_mapping: {enabled: true}
   magma: {enabled: true}
-  magmacovar: {enabled: true}
+  gene_property: {enabled: true}
   pops: {enabled: true}
   flames: {enabled: true}
   ldsc: {enabled: true}

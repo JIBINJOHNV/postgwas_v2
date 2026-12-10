@@ -161,6 +161,7 @@ def _clean_model_entries(value: list[str]) -> list[str]:
 
 
 class MagmaCovarConfig(ModuleConfig):
+    method: Literal["magma"]
     model: list[str]
     model_use_cases: dict[str, MagmaCovarModelUseCaseConfig]
     model_placeholders: dict[str, str]
@@ -277,7 +278,7 @@ class MagmaCovarConfig(ModuleConfig):
         columns = fixed + generated
         if len(columns) != len(set(columns)):
             raise ValueError(
-                "configured MAGMAcovar source, correction, and primary result "
+                "configured Gene Property Analysis source, correction, and primary result "
                 "columns must be unique"
             )
         if self.reporting.highlight_method not in self.multiple_testing.methods:
