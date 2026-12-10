@@ -120,6 +120,11 @@ def test_missing_selector_value_is_not_silently_discarded(validator, option):
         "  --analysis ANALYSIS  Select analysis. Available options: univariate, gsa, all.\n",
         "  --analysis ANALYSIS  Select analysis. Available options:\n"
         "                       univariate, gsa, all.\n",
+        "  --analysis ANALYSIS  Select analysis.\n"
+        "                       Available options:\n"
+        "                       • univariate — Fit one trait.\n"
+        "                       • gsa\n"
+        "                       • all\n",
     ],
 )
 def test_choice_reader_accepts_argparse_and_shared_help_styles(validator, help_text):
@@ -695,7 +700,7 @@ def test_visualization_help_shows_case_insensitive_plot_options(validator, monke
     description_column = lines[0].index("Choose")
     assert all(line.index(line.lstrip()) == description_column for line in lines[1:] if line.strip())
     assert "(Default: both)" in " ".join(options.split())
-    assert "Available options: both, qq, manhattan." in " ".join(options.split())
+    assert "Available options: • both • qq • manhattan" in " ".join(options.split())
     examples = help_text.split("Workflow examples", 1)[1]
     assert "Create separate Manhattan and QQ plots" in examples
     assert "--plot-type qq" in examples and "--plot-type manhattan" in examples

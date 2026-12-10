@@ -724,26 +724,24 @@ def _add_harmonisation_options(
     frequency = parser.add_argument_group("Allele-frequency reference panels")
     for role, reference, file_type, description in (
         ("orientation", harmonisation.default_eaf, "TSV table",
-         "Reference frequency table used for allele orientation and study EAF/MAF validation. "
-         "It does not fill missing study frequencies."),
+         "Align alleles and check the study's EAF/MAF. This panel does not fill missing study frequencies."),
         ("comparison", harmonisation.comparison_af, "VCF",
-         "Reference VCF used for population-frequency annotation and comparison. "
-         "Selected independently of the orientation reference; it does not fill missing study frequencies."),
+         "Annotate and compare population frequencies. Select this panel independently of the "
+         "orientation panel. It does not fill missing study frequencies."),
     ):
+        sources = tuple(reference.available_sources)
         add(
             frequency, "--%s-af-source" % role,
             default=argparse.SUPPRESS,
             metavar="SOURCE",
-            choices=tuple(reference.available_sources),
-            help=(
-                "%s\nOptions: %s.\n"
-                "The resource directory must contain one %s per chromosome:\n%s\n%s."
-                % (
-                    description, ", ".join(reference.available_sources), file_type,
-                    "\n".join("  %s: %s" % (source, reference.resource_examples[source])
-                              for source in reference.available_sources),
-                    format_cli_default(reference.source),
-                )
+            choices=sources,
+            help=help_with_choices(
+                help_with_default(
+                    f"{description} Supply one {file_type} per chromosome in the resource directory",
+                    reference.source,
+                ),
+                sources,
+                descriptions=reference.resource_examples,
             ),
         )
         add(
@@ -759,21 +757,24 @@ def _add_harmonisation_options(
         group: parser.add_argument_group(title) for group, title in POLICY_CLI_GROUPS.items()
     }
     for name, policy in CLI_POLICIES.items():
+        choices = policy.validator.members if policy.type == "enum" else ()
         kwargs = (
-            {"choices": policy.validator.members, "metavar": "VALUE"}
-            if policy.type == "enum" else {"type": float, "metavar": "FLOAT"}
+            {"choices": choices, "metavar": "VALUE"}
+            if choices else {"type": float, "metavar": "FLOAT"}
         )
         default = policy_defaults.get(policy.key)
         help_text = f"{policy.cli_help}\n{format_cli_default(default)}"
-        if policy.key == "strand.mode":
-            help_text = help_with_choices(
-                help_with_default(policy.cli_help, default),
-                policy.validator.members,
-                descriptions={
-                    "auto": "Infer strand by matching informative SNPs to the reference file.",
-                    "reference_aligned": "Declare that the study already uses the reference strand.",
-                },
-            )
+        summary, *choice_rows = policy.cli_help.split("\n• ")
+        if choice_rows and choices:
+            descriptions = {}
+            for row in choice_rows:
+                value, _, detail = " ".join(row.split()).partition(" ")
+                if detail:
+                    descriptions[value] = detail
+            if descriptions.keys() == set(choices):
+                help_text = help_with_choices(
+                    help_with_default(summary, default), descriptions, descriptions=descriptions,
+                )
         add(
             policy_groups[policy.group], "--" + name,
             default=argparse.SUPPRESS,

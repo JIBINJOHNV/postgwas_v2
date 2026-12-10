@@ -5,10 +5,8 @@ from __future__ import annotations
 import argparse
 import math
 
-from rich_argparse import RichHelpFormatter
-
 from postgwas.config import load_configuration
-from postgwas.core.ui import help_with_default
+from postgwas.core.ui import AlignedRichHelpFormatter, help_with_default
 
 
 def _positive_int(value: str) -> int:
@@ -30,7 +28,7 @@ def get_compute_parser() -> argparse.ArgumentParser:
     """Return reusable runtime flags without assigning argparse defaults."""
     parser = argparse.ArgumentParser(
         add_help=False,
-        formatter_class=RichHelpFormatter,
+        formatter_class=AlignedRichHelpFormatter,
     )
     add_compute_arguments(parser)
     return parser

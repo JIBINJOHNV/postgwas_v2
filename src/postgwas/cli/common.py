@@ -1,8 +1,7 @@
 import argparse
 from functools import partial
 from typing import get_args
-from rich_argparse import RichHelpFormatter
-from rich_argparse import RawTextRichHelpFormatter
+from postgwas.core.ui import AlignedRichHelpFormatter
 
 from postgwas.core.execution.runtime import (
     validate_alphanumeric, validate_dataset_identifier, validate_path, validate_prefix_files,
@@ -414,7 +413,7 @@ def get_formatter_parser(*, direct_controls=False):
     available = list(defaults.format_order)
     parser = argparse.ArgumentParser(
         add_help=False,
-        formatter_class=RawTextRichHelpFormatter,
+        formatter_class=AlignedRichHelpFormatter,
     )
     group = parser.add_argument_group("Output formats")
 
@@ -425,14 +424,11 @@ def get_formatter_parser(*, direct_controls=False):
         default=argparse.SUPPRESS,
         metavar="FORMAT",
         help=(
-            "One or more downstream inputs to create.\n%s.\n"
-            "Format details:\n%s\n"
+            "One or more downstream inputs to create.\n%s\n"
             "If omitted, modules.formatting.formats is read from --run-config."
             % (
-                format_cli_choices(available),
-                "\n".join(
-                    "  %-16s %s" % (target, FORMAT_CONTRACTS[target].name)
-                    for target in available
+                format_cli_choices(
+                    available, descriptions={target: FORMAT_CONTRACTS[target].name for target in available},
                 ),
             )
         ),
@@ -493,7 +489,7 @@ def get_inputvcf_parser():
     """
     parser = argparse.ArgumentParser(
         add_help=False,
-        formatter_class=RichHelpFormatter
+        formatter_class=AlignedRichHelpFormatter
     )
 
     input_group = parser.add_argument_group("Input file")
@@ -547,7 +543,7 @@ def get_genome_build_parser(
         raise ValueError("The default genome build must be one of available_builds")
     parser = argparse.ArgumentParser(
         add_help=False,
-        formatter_class=RichHelpFormatter
+        formatter_class=AlignedRichHelpFormatter
     )
 
     input_group = parser.add_argument_group("Genome coordinates")
@@ -647,7 +643,7 @@ def get_common_out_parser():
     """
     parser = argparse.ArgumentParser(
         add_help=False,
-        formatter_class=RichHelpFormatter,
+        formatter_class=AlignedRichHelpFormatter,
     )
 
     group = parser.add_argument_group("Output")
@@ -1316,7 +1312,7 @@ def get_common_sumstat_filter_parser(add_help=False, *, configuration=None, pair
 
     module = (configuration or load_configuration()).modules.filtering
     parser = argparse.ArgumentParser(
-        formatter_class=RawTextRichHelpFormatter,
+        formatter_class=AlignedRichHelpFormatter,
         add_help=add_help,
         conflict_handler="resolve",
     )

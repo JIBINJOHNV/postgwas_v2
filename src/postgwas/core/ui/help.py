@@ -87,10 +87,10 @@ class AlignedRichHelpFormatter(RawTextRichHelpFormatter):
             or _STYLED_CHOICES_LABEL in str(action.help)
         ):
             return help_text
-        help_text.append(" ")
+        help_text.append("\n")
         help_text.append(
             Text.from_markup(
-                "%s." % format_cli_choices(action.choices),
+                format_cli_choices(action.choices),
                 style="argparse.help",
             )
         )
@@ -168,20 +168,13 @@ def format_cli_choices(
     choices: Iterable[object], *, descriptions: Mapping[object, str] | None = None,
 ) -> str:
     """Format the accepted values for one choice-constrained CLI option."""
-    if descriptions is not None:
-        return "\n".join((
-            _STYLED_CHOICES_LABEL,
-            *(
-                "[bright_yellow]%s[/bright_yellow] — %s"
-                % (escape(str(choice)), escape(descriptions[choice]))
-                for choice in choices
-            ),
-        ))
-    rendered = ", ".join(escape(str(choice)) for choice in choices)
-    return "%s [bright_yellow]%s[/bright_yellow]" % (
-        _STYLED_CHOICES_LABEL,
-        rendered,
-    )
+    rows = [_STYLED_CHOICES_LABEL]
+    for choice in choices:
+        row = f"• [bright_yellow]{escape(str(choice))}[/bright_yellow]"
+        if descriptions is not None:
+            row += f" — {escape(descriptions[choice])}"
+        rows.append(row)
+    return "\n".join(rows)
 
 
 def help_with_choices(
@@ -195,9 +188,7 @@ def help_with_choices(
     if not choice_values:
         return description
     rendered = format_cli_choices(choice_values, descriptions=descriptions)
-    if descriptions is not None:
-        return f"{description.rstrip()}\n{rendered}"
-    return "%s %s." % (description.rstrip(), rendered)
+    return f"{description.rstrip()}\n{rendered}"
 
 
 def _is_finite_choice_action(action: argparse.Action) -> bool:

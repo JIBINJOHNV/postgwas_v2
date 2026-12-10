@@ -2775,6 +2775,8 @@ policies:
       default: auto
       cli_help: |-
         Set how PostGWAS determines the GWAS study's strand.
+        • auto Infer strand by matching informative SNPs to the reference file.
+        • reference_aligned Declare that the study already uses the reference strand.
       help: |-
         What it does: Selects how study alleles are oriented, while always validating every retained
           row against the selected build's configured CHROM/POS/REF/ALT/AF reference.
@@ -4673,9 +4675,9 @@ policies:
       default: retain
       cli_help: |-
         Handle a missing EAF at final export.
-        • retain keeps the variant with missing EAF.
-        • reject excludes it.
-        • fail stops the chromosome.
+        • retain Export the variant with missing EAF.
+        • reject Remove the variant.
+        • fail Stop processing the chromosome.
       help: |-
         What it does: Handles missing EAF when EAF is listed in final_check.require.
         When it applies: Chromosome step 13. Other fields still use final_check.on_missing.

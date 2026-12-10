@@ -182,7 +182,7 @@ def _option_help_blocks(help_text: str) -> Iterable[tuple[tuple[str, ...], str, 
 
     def finish_block() -> tuple[tuple[str, ...], str, str]:
         parts = re.split(r"\s{2,}", block_lines[0].lstrip(), maxsplit=1)
-        description = " ".join([*parts[1:], *(line.strip() for line in block_lines[1:])]).strip()
+        description = "\n".join([*parts[1:], *(line.strip() for line in block_lines[1:])]).strip()
         return current_options, parts[0], description
 
     for line in lines:
@@ -206,7 +206,7 @@ def _choice_options(help_text: str) -> dict[str, set[str]]:
     """Return argparse choices displayed in each long-option help block."""
     choices: dict[str, set[str]] = {}
     for options, invocation, description in _option_help_blocks(help_text):
-        block = f"{invocation} {description}"
+        block = f"{invocation} {' '.join(description.splitlines())}"
         match = re.search(r"\{([^{}]+)\}", invocation)
         if not match:
             match = re.search(
@@ -214,6 +214,13 @@ def _choice_options(help_text: str) -> dict[str, set[str]]:
                 block,
                 re.IGNORECASE,
             )
+        if not match and (choice_list := re.search(
+            r"(?:^|\n)Available options:[ \t]*\n(• [^\n]+(?:\n[^\n]+)*)", description,
+        )):
+            values = set(re.findall(r"^• (\S+)", choice_list.group(1), re.MULTILINE))
+            for option in options:
+                choices[option] = values
+            continue
         if not match:
             match = re.search(
                 r"Available options:\s*(.+?)(?:\.(?:\s|$)|$)",

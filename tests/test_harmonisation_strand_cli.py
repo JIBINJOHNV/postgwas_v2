@@ -10,7 +10,11 @@ from postgwas.modules.harmonisation import cli
 from postgwas.modules.harmonisation.policies import load_policies
 
 
-@pytest.mark.parametrize("option", ["--strand-mode", "--zero-p-action", "--raw-p-output-action"])
+@pytest.mark.parametrize("option", [
+    "--strand-mode", "--zero-p-action", "--raw-p-output-action",
+    "--orientation-af-source", "--comparison-af-source",
+    "--eaf-missing-action",
+])
 def test_harmonisation_help_explains_each_choice_on_a_coloured_row(option):
     parser = cli.get_harmonisation_parser()
     action = next(action for action in parser._actions if option in action.option_strings)
@@ -24,7 +28,10 @@ def test_harmonisation_help_explains_each_choice_on_a_coloured_row(option):
     lines = [line.strip() for line in parser.format_help().splitlines()]
     start = next(index for index, line in enumerate(lines) if line.startswith(option))
     end = next(index for index in range(start + 1, len(lines)) if lines[index].startswith("--"))
-    assert [line.partition(" — ")[0] for line in lines[start:end] if " — " in line] == list(action.choices)
+    assert [
+        line.removeprefix("• ").partition(" — ")[0]
+        for line in lines[start:end] if line.startswith("• ")
+    ] == list(action.choices)
 
 
 def test_strand_cli_options_use_packaged_choices_and_no_argparse_defaults():
@@ -727,7 +734,7 @@ def test_output_build_help_displays_shared_defaults_and_choices():
     help_text = " ".join(cli.get_harmonisation_parser().format_help().split())
     assert "--output-builds BUILD" in help_text
     assert "Default: both" in help_text
-    assert "Available options: GRCh37, GRCh38, both." in help_text
+    assert "Available options: • GRCh37 • GRCh38 • both" in help_text
 
 
 def test_no_liftover_rejects_an_explicit_request_for_both_builds():
