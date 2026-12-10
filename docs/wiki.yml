@@ -157,6 +157,10 @@ wiki:
       slug: Gene-Association
       source: docs/wiki/modules/gene-association.md
       section: Analysis Modules
+    - title: Gene-set Association
+      slug: Gene-Set-Association
+      source: docs/wiki/modules/gene-set-association.md
+      section: Analysis Modules
     - title: Trait Architecture
       slug: Trait-Architecture
       source: docs/wiki/modules/trait-architecture.md

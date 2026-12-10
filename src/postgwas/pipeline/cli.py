@@ -124,9 +124,25 @@ def _require_pipeline_arguments(
         checked_modules.remove("formatter")
 
     requirements = []
+    shared_backend_options = set()
+    if "gene_set_association" in explicitly_requested_modules:
+        from postgwas.modules.gene_set_association.cli import REQUIRED
+
+        requirements.extend(
+            RequiredArgument(
+                option.flag, option.config_path, get_dotted(configuration, option.config_path),
+            )
+            for option in REQUIRED
+        )
+        shared_backend_options = {
+            "magma_ld_reference", "gcta_reference_prefix", "gene_location_file",
+            "genome_build", "gcta_reference_population",
+        }
     seen = set()
     for module_name in checked_modules:
         for option in REGISTRY.get(module_name).required_options:
+            if option.dest in shared_backend_options:
+                continue
             config_path = option.config_path
             if option.dest == "vcf" and "sumstat_filter" in checked_modules:
                 config_path = _FILTER_VCF_CONFIG_PATH
@@ -575,6 +591,9 @@ def main():
         _print_error("Pipeline Planning Error:", exc)
         sys.exit(2)
 
+    pathway_group = "gene_set_association" in plan.requested_modules
+    if pathway_group:
+        from postgwas.modules.gene_set_association import cli as pathway_cli
     association_methods = ()
     if "gene_association" in plan.requested_modules:
         from postgwas.modules.gene_association.cli import resolve_methods
@@ -621,6 +640,14 @@ def main():
                     parent = factory(configuration=configuration, paired_defaults=paired_defaults)
                 elif reference == "postgwas.cli.common:get_ld_clump_parser" and filtering_selected:
                     parent = factory(configuration=configuration, filtering_selected=True)
+                elif pathway_group and m == "gene_set_association":
+                    parent = factory(configuration)
+                elif pathway_group and m in {"magma", "gcta_gene"} and reference.endswith(
+                    (":get_gcta_gene_parser", ":get_magma_parser")
+                ):
+                    parent = pathway_cli.backend_parser(
+                        factory(method_option=None) if m == "gcta_gene" else factory(),
+                    )
                 elif m in {"trait_architecture", "gene_association"}:
                     parent = factory(configuration=configuration)
                 elif association_gcta and m == "gcta_gene" and reference.endswith(
@@ -831,6 +858,8 @@ def main():
             )
         ))
 
+    if pathway_group:
+        mark_cli_required_help(parser, (option.dest for option in pathway_cli.REQUIRED))
     if association_gcta:
         mark_cli_required_help(parser, ("gene_list",))
 
@@ -895,6 +924,10 @@ def main():
 
     try:
         resolved_configuration = configuration
+        if pathway_group:
+            resolved_configuration = pathway_cli.configure(
+                args, configuration, dependency_overrides["gene_set_association"],
+            )
         if association_methods:
             group = configuration.modules.gene_association.model_copy(
                 update={"methods": list(association_methods)},

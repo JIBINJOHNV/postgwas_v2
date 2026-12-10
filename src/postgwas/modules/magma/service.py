@@ -126,6 +126,24 @@ def _resolved_configuration(args):
             "magma_memory_per_worker_gb": "batching.memory_per_process_gb",
         },
     )
+    if "gene_set_association" in (
+        getattr(args, "_pipeline_requested_modules", ()) or ()
+    ):
+        positional = "mapping.definitions.positional."
+        module_overrides.update({
+            "population": args.reference_population,
+            "gene_sets.input_format": "gmt",
+            positional + "population": args.reference_population,
+            positional + "genome_build": args.genome_build,
+            positional + "gene_location_file": args.gene_location_file,
+            positional + "gene_set_file": args.gene_set_file,
+            positional + "gene_set_format": "gmt",
+        })
+        if hasattr(args, "window_upstream"):
+            module_overrides.update({
+                positional + "annotation_window_upstream_kb": args.window_upstream,
+                positional + "annotation_window_downstream_kb": args.window_downstream,
+            })
     global_overrides = explicit_overrides(
         args,
         {

@@ -49,14 +49,8 @@ def read_gene_locations(
     }
 
 
-def write_pathway_compatible_gene_locations(
-    gene_location_file: str | Path,
-    output_file: str | Path,
-    module_config,
-    logger,
-) -> tuple[Path, dict]:
-    """Write a positional MAGMA location file keyed by alternate gene IDs."""
-    locations = read_gene_locations(gene_location_file, module_config)
+def select_alternate_gene_locations(locations, module_config):
+    """Resolve aliases consistently for MAGMA annotation and shared pathways."""
     roles = module_config.input.gene_location_columns
     alternate_column = (
         roles.index("alternate_gene_id") + 1
@@ -106,11 +100,6 @@ def write_pathway_compatible_gene_locations(
             key=lambda value: (-(value[3] - value[2] + 1), value[0]),
         )[0]
         selected.append((alternate, chromosome, start, end, strand, primary))
-    delimiter = module_config.input.output_table_delimiter
-    destination = write_text_lines_report(
-        [delimiter.join(map(str, record)) for record in selected],
-        output_file,
-    )
     metrics = {
         "input_rows": len(locations),
         "missing_alternate_id_rows": missing_alternate_ids,
@@ -122,6 +111,23 @@ def write_pathway_compatible_gene_locations(
         "duplicate_policy": policy,
         "retained_rows": len(selected),
     }
+    return selected, metrics
+
+
+def write_pathway_compatible_gene_locations(
+    gene_location_file: str | Path,
+    output_file: str | Path,
+    module_config,
+    logger,
+) -> tuple[Path, dict]:
+    """Write a positional MAGMA location file keyed by alternate gene IDs."""
+    locations = read_gene_locations(gene_location_file, module_config)
+    selected, metrics = select_alternate_gene_locations(locations, module_config)
+    delimiter = module_config.input.output_table_delimiter
+    destination = write_text_lines_report(
+        [delimiter.join(map(str, record)) for record in selected],
+        output_file,
+    )
     logger.record(
         "OUTPUT",
         "magma_pathway_compatible_gene_locations",

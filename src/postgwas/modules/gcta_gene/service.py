@@ -1019,6 +1019,14 @@ def _prepare_gmt_set(
         dataset_id=dataset_id,
         method=module.method,
     )
+    # A validated stage restart can remove owned files and leave the empty
+    # directory behind. An empty real directory has no resource to resume.
+    if (
+        prepared_directory.is_dir()
+        and not prepared_directory.is_symlink()
+        and not any(prepared_directory.iterdir())
+    ):
+        prepared_directory.rmdir()
     if prepared_directory.exists():
         if configuration.run.overwrite:
             shutil.rmtree(prepared_directory)
@@ -1412,15 +1420,25 @@ def preflight_gcta_gene_pipeline(
                 "GMT pathway file",
             )
             try:
-                all_gene_coordinates, gene_chromosomes = (
-                    validate_gene_coordinate_reference(
-                        gene_list,
-                        set(conversion.allowed_chromosomes),
-                        conversion.chromosome_label_policy,
-                        module.gene_window_kb * 1000,
-                        module.gene_annotation.columns,
+                shared_pathways = "gene_set_association" in getattr(args, "_pipeline_requested_modules", ())
+                if shared_pathways:
+                    from postgwas.modules.gcta_gene.shared_pathways import resolve_shared_intervals
+
+                    all_gene_coordinates, window_evidence = resolve_shared_intervals(
+                        args, gene_list, gmt, conversion, module.gene_window_kb,
                     )
-                )
+                    analysis_scope["shared_pathway_windows"] = window_evidence
+                    gene_chromosomes = {interval.chromosome for interval in all_gene_coordinates.values()}
+                else:
+                    all_gene_coordinates, gene_chromosomes = (
+                        validate_gene_coordinate_reference(
+                            gene_list,
+                            set(conversion.allowed_chromosomes),
+                            conversion.chromosome_label_policy,
+                            module.gene_window_kb * 1000,
+                            module.gene_annotation.columns,
+                        )
+                    )
                 pathway_source = scan_gmt_pathways(
                     gmt,
                     conversion.duplicate_gene_policy,
@@ -1439,6 +1457,7 @@ def preflight_gcta_gene_pipeline(
                     ),
                     all_gene_coordinates=all_gene_coordinates,
                     pathway_scan=pathway_source,
+                    shared_identifier_resolution=shared_pathways,
                 )
             except ResourcePreparationError as exc:
                 raise GctaGeneError(str(exc)) from exc
@@ -2228,19 +2247,28 @@ def run_gcta_gene(
                 configuration,
                 module.set_annotation.conversion.chromosome_label_policy,
             )
-            (
-                scoped_gene_list,
-                excluded_gene_list,
-                gene_scope_metrics,
-                excluded_gene_ids,
-            ) = _prepare_scoped_gene_list(
-                source_gene_list,
-                output,
-                dataset_id,
-                module,
-                gene_analysis_scope,
-                overwrite=configuration.run.overwrite,
-            )
+            if "shared_pathway_windows" in analysis_scope:
+                from postgwas.modules.gcta_gene.shared_pathways import scope_shared_intervals
+
+                gene_analysis_scope["shared_pathway_windows"] = analysis_scope["shared_pathway_windows"]
+                excluded_gene_ids, gene_scope_metrics = scope_shared_intervals(
+                    pathway_gene_preflight.all_gene_coordinates, gene_analysis_scope,
+                )
+                excluded_gene_list = scoped_gene_list = None
+            else:
+                (
+                    scoped_gene_list,
+                    excluded_gene_list,
+                    gene_scope_metrics,
+                    excluded_gene_ids,
+                ) = _prepare_scoped_gene_list(
+                    source_gene_list,
+                    output,
+                    dataset_id,
+                    module,
+                    gene_analysis_scope,
+                    overwrite=configuration.run.overwrite,
+                )
             if scoped_gene_list == source_gene_list:
                 scoped_gene_list = None
             if pipeline_mode:
@@ -2374,6 +2402,7 @@ def run_gcta_gene(
                     "genes_excluded_by_analysis_scope"
                 ],
                 "unmapped_unique_genes": validation["unmapped_unique_genes"],
+                "shared_identifier_resolution": validation.get("shared_identifier_resolution", False),
                 "gmt_gene_mappability_fraction": validation[
                     "gmt_gene_mappability_fraction"
                 ],
@@ -3332,6 +3361,7 @@ def run_gcta_gene_direct(
                 ],
                 gcta_executable=pipeline_resources.executable,
                 gcta_version=pipeline_resources.version,
+                shared_pathway_windows=pipeline_resources.analysis_scope.get("shared_pathway_windows"),
                 reference_identifier_observation=dict(
                     pipeline_resources.identifier_observation
                 ),

@@ -1,0 +1,9 @@
+enabled: false
+methods: [magma]
+ld_reference: null
+gene_set_file: null
+gene_location_file: null
+genome_build: null
+reference_population: null
+window_upstream: null
+window_downstream: null

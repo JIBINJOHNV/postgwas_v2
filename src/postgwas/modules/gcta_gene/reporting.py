@@ -427,6 +427,7 @@ def _gcta_gene_overlap_fields(
     matched: int,
     missing: int,
     coordinate_reference_genes: int,
+    shared_identifier_resolution: bool = False,
 ) -> list[tuple]:
     conversion = module.set_annotation.conversion
     coordinate_genes_absent = coordinate_reference_genes - matched
@@ -470,11 +471,10 @@ def _gcta_gene_overlap_fields(
             format_percentage(matched, coordinate_reference_genes),
         ),
         (
-            "info",
-            "Required minimum coordinate-reference coverage",
-            format_percentage(
-                conversion.minimum_gene_id_overlap_fraction, 1,
-            ),
+            "info", "Gene ID compatibility criterion", "Shared MAGMA identifier resolution",
+        ) if shared_identifier_resolution else (
+            "info", "Required minimum coordinate-reference coverage",
+            format_percentage(conversion.minimum_gene_id_overlap_fraction, 1),
         ),
         ("info", "Unmapped-gene policy", conversion.unmapped_gene_policy),
         ("decision", "Pathway genes retained", "matched genes only"),
@@ -490,6 +490,7 @@ def gcta_gene_overlap_outcome_fields(module, preflight) -> list[tuple]:
         len(preflight.gene_coordinates),
         len(preflight.missing_genes),
         len(preflight.all_gene_coordinates),
+        preflight.shared_identifier_resolution,
     )
 
 
@@ -552,6 +553,7 @@ def gcta_gmt_preparation_outcome_fields(
         matched,
         missing,
         validation["gene_coordinate_reference_genes"],
+        validation.get("shared_identifier_resolution", False),
     ))
     if validation.get("genes_excluded_by_analysis_scope") is not None:
         fields.extend((
@@ -882,6 +884,7 @@ def build_gcta_scientific_summary(
         "input_unique_genes": input_unique_genes,
         "gene_coordinate_reference_genes": gene_coordinate_reference_genes,
         "genes_with_coordinates": genes_with_coordinates,
+        "shared_identifier_resolution": metrics.get("shared_identifier_resolution", False),
         "gmt_gene_mappability_fraction": metrics.get(
             "gmt_gene_mappability_fraction"
         ),
@@ -1069,11 +1072,12 @@ def render_gcta_scientific_summary(
                 indent=10, label_width=label_width,
             ),
             screen_field(
-                "info", "Required minimum coordinate-reference coverage",
-                format_percentage(
-                    module_config.set_annotation.conversion
-                    .minimum_gene_id_overlap_fraction,
-                    1,
+                "info",
+                "Gene ID compatibility criterion" if summary["shared_identifier_resolution"]
+                else "Required minimum coordinate-reference coverage",
+                "Shared MAGMA identifier resolution" if summary["shared_identifier_resolution"]
+                else format_percentage(
+                    module_config.set_annotation.conversion.minimum_gene_id_overlap_fraction, 1,
                 ),
                 indent=10, label_width=label_width,
             ),
@@ -1562,11 +1566,15 @@ def write_gcta_html_report(
                 ),
             },
             {
-                "Assessment": "Required minimum coordinate-reference coverage",
-                "Result": format_percentage(
-                    module_config.set_annotation.conversion
-                    .minimum_gene_id_overlap_fraction,
-                    1,
+                "Assessment": (
+                    "Gene ID compatibility criterion" if summary["shared_identifier_resolution"]
+                    else "Required minimum coordinate-reference coverage"
+                ),
+                "Result": (
+                    "Shared MAGMA identifier resolution" if summary["shared_identifier_resolution"]
+                    else format_percentage(
+                        module_config.set_annotation.conversion.minimum_gene_id_overlap_fraction, 1,
+                    )
                 ),
             },
             {

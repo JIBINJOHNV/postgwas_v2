@@ -32,6 +32,22 @@ class GeneCoordinate:
     alternate: str | None = None
 
 
+def expand_gene_interval(
+    gene: GeneCoordinate, *, upstream_bp: int, downstream_bp: int,
+) -> tuple[int, int]:
+    """Expand a one-based closed interval in transcriptional direction."""
+    if gene.strand not in {"+", "-"}:
+        raise ValueError("Directional gene windows require a + or - strand.")
+    if min(upstream_bp, downstream_bp) < 0:
+        raise ValueError("Gene windows must be non-negative.")
+    left, right = (
+        (upstream_bp, downstream_bp)
+        if gene.strand == "+"
+        else (downstream_bp, upstream_bp)
+    )
+    return max(1, gene.start - left), gene.end + right
+
+
 def read_gene_coordinates(
     path: str | Path,
     *,

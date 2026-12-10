@@ -583,6 +583,17 @@ MODULES = (
         direct_checkpoint="native",
     ),
     ModuleSpec(
+        "gene_set_association",
+        "Run positional MAGMA and fastBAT pathway association.",
+        dependencies=("magma",),
+        parser_factories=("postgwas.modules.gene_set_association.cli:get_parser",),
+        pipeline_dependency_override_factory=(
+            "postgwas.modules.gene_set_association.cli:method_dependencies"
+        ),
+        pipeline_example_factory="postgwas.modules.gene_set_association.cli:get_examples",
+        pipeline_group=True,
+    ),
+    ModuleSpec(
         "gene_association",
         "Run selected MAGMA and GCTA gene association tests.",
         dependencies=("magma",),

@@ -78,6 +78,7 @@ class PathwayGenePreflight:
     coordinate_genes_absent_from_gmt: frozenset[str]
     coordinate_coverage_fraction: float
     gmt_source: GeneSetSource
+    shared_identifier_resolution: bool = False
 
 
 def _normalize_chromosome(value: str, policy: str) -> str:
@@ -149,6 +150,7 @@ def validate_pathway_gene_compatibility(
     minimum_gene_id_overlap_fraction: float,
     all_gene_coordinates: dict[str, GeneInterval] | None = None,
     pathway_scan: GeneSetSource | None = None,
+    shared_identifier_resolution: bool = False,
 ) -> PathwayGenePreflight:
     """Validate GMT-to-coordinate compatibility before BIM mapping starts."""
     if not 0 < float(minimum_gene_id_overlap_fraction) <= 1:
@@ -185,7 +187,10 @@ def validate_pathway_gene_compatibility(
     coordinate_coverage_fraction = (
         len(gene_coordinates) / len(all_gene_coordinates)
     )
-    if coordinate_coverage_fraction < float(minimum_gene_id_overlap_fraction):
+    if (
+        not shared_identifier_resolution
+        and coordinate_coverage_fraction < float(minimum_gene_id_overlap_fraction)
+    ):
         examples = ", ".join(sorted(missing_genes)[:10])
         raise ResourcePreparationError(
             "Coordinate-reference coverage is %d/%d (%.2f%%): these "
@@ -247,6 +252,7 @@ def validate_pathway_gene_compatibility(
         ),
         coordinate_coverage_fraction=coordinate_coverage_fraction,
         gmt_source=gmt_source,
+        shared_identifier_resolution=shared_identifier_resolution,
     )
 
 
@@ -661,6 +667,17 @@ def _readme_text(manifest: dict) -> str:
     resource = manifest["resource"]
     validation = manifest["validation"]
     outputs = manifest["outputs"]
+    policies = manifest["policies"]
+    shared = (policies.get("analysis_scope") or {}).get("shared_pathway_windows")
+    if shared:
+        window = (
+            f"Strand-aware windows were {shared['upstream_kb']} kb upstream "
+            f"and {shared['downstream_kb']} kb downstream."
+        )
+        coverage_policy = "reported after shared MAGMA ID validation"
+    else:
+        window = f"A {resource['gene_window_kb']} kb window was applied to both sides."
+        coverage_policy = f"required minimum {100 * policies['minimum_gene_id_overlap_fraction']:.2f}%"
     return f"""# {resource['name']}
 
 This directory contains a GCTA `--fastBAT-set-list` generated from a GMT
@@ -670,13 +687,12 @@ never inferred or converted to rsIDs.
 
 Genome build: `{resource['genome_build']}`. The GMT mapping coordinates, BIM
 reference, harmonised GWAS, and analysis configuration must use this same
-build. A {resource['gene_window_kb']} kb window was applied to both sides of
-each gene during gene-to-variant mapping.
+build. {window}
 
 - Pathways written: {validation['pathways_written']}
 - Pathways omitted: {validation['pathways_omitted']}
 - GMT gene mappability: {validation['genes_with_coordinates']}/{validation['input_unique_genes']} ({100 * validation['gmt_gene_mappability_fraction']:.2f}%; reported only)
-- Coordinate-reference coverage by the GMT: {validation['genes_with_coordinates']}/{validation['gene_coordinate_reference_genes']} ({100 * validation['coordinate_reference_coverage_fraction']:.2f}%; required minimum {100 * manifest['policies']['minimum_gene_id_overlap_fraction']:.2f}%)
+- Coordinate-reference coverage by the GMT: {validation['genes_with_coordinates']}/{validation['gene_coordinate_reference_genes']} ({100 * validation['coordinate_reference_coverage_fraction']:.2f}%; {coverage_policy})
 - GMT genes not found in the coordinate list: {validation['unmapped_gene_entries']}
 - Coordinate-reference genes absent from the GMT: {validation['coordinate_reference_genes_absent_from_gmt']}
 - Pathways with complete/partial/no gene-ID mapping: {validation['pathways_with_complete_gene_id_mapping']}/{validation['pathways_with_partial_gene_id_mapping']}/{validation['pathways_without_gene_id_mapping']}
@@ -1541,6 +1557,7 @@ def prepare_resource(
                     ),
                 },
                 "validation": {
+                    "shared_identifier_resolution": preflight.shared_identifier_resolution,
                     "input_pathways": pathway_count,
                     "pathways_written": retained_pathways,
                     "pathways_omitted": len(empty) + len(oversized),
