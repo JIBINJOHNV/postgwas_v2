@@ -521,7 +521,7 @@ def _statistical_section(record: Mapping[str, Any]) -> str:
 def _data_table(
     headings: Sequence[str], rows: Sequence[Sequence[Any]],
     *, numeric_columns: Iterable[int] = (), column_groups: Sequence[tuple[str, int]] = (),
-    paired_labels: bool = False, cell_links=None, row_spans=None,
+    paired_labels: bool = False, cell_links=None, row_spans=None, link_class="variant-count",
 ) -> str:
     """Render already-recorded tabular values without transforming them."""
     numeric = frozenset(numeric_columns)
@@ -552,8 +552,8 @@ def _data_table(
         link = cell_links.get((row, column)) if cell_links else None
         if link:
             href, label = link
-            content = '<a class="variant-count" href="%s" aria-label="%s">%s</a>' % (
-                escape(href, quote=True), escape(label, quote=True), content,
+            content = '<a class="%s" href="%s" aria-label="%s">%s</a>' % (
+                escape(link_class, quote=True), escape(href, quote=True), escape(label, quote=True), content,
             )
         return "<td%s>%s</td>" % (attributes, content)
 
@@ -2060,7 +2060,7 @@ def _run_vcf_sections(columns, sections, outcome, build_rows, supplements, *, co
 
     def variant_count_for_build(genome_build, key):
         getter = vcf_count(genome_build, key)
-        return lambda r, m: None if consolidated and genome_build == assessed_build(r, m) else getter(r, m)
+        return getter
 
     def count_vcfs(_, manifest):
         return len(manifest["vcf_header_summary"]) if manifest.get("vcf_header_summary") else None
@@ -2237,14 +2237,42 @@ def _run_vcf_sections(columns, sections, outcome, build_rows, supplements, *, co
         )
     ]
     qc_overview = _run_matrix(columns, [
+        ("Genome build assessed", assessed_build),
         ("Largest contributor", lambda r, _: major_failures(r, 0)),
         ("Second-largest contributor", lambda r, _: major_failures(r, 1)),
         *variant_rows,
     ])
-    sections.append(("vcf-qc", "VCF quality control",
+    if consolidated:
+        vcf_evidence = {
+            id(record): summarise_chromosome_evidence(manifest).get("vcf", {})
+            for record, manifest in columns
+        }
+        processing = [
+            (label, lambda r, _, metric=metric: _evidence_count(vcf_evidence[id(r)], metric))
+            for label, metric in (
+                ("Rows sent to GWAS-to-VCF", "adapter_input"),
+                ("VCF records produced by GWAS-to-VCF", "adapter_output"),
+                ("VCF records after normalisation", "normalization_output"),
+                ("Records entering liftover", "liftover_input"),
+                ("Records rejected during liftover", "liftover_rejected"),
+                ("Lifted records excluded by swap policy", "liftover_swap_excluded"),
+                ("Target-build records after liftover", "target_output"),
+            )
+        ]
+        processing.extend((
+            ("Liftover status", lambda r, _: r.get("liftover_status")),
+            ("Consequence annotation", lambda _, m: {
+                "local_per_record": "Local per-record annotation",
+                "skipped_by_request": "Skipped by request",
+            }.get((m.get("vcf_provenance") or {}).get("consequence_annotation"))),
+        ))
+        sections.append(("vcf-production", "2 · VCF creation, liftover and annotation",
+                         _run_matrix(columns, processing)
+                         + "<h3>Delivered VCF files by genome build</h3>" + "".join(vcf_tables)))
+    sections.append(("vcf-qc", "3 · Final VCF quality control" if consolidated else "VCF quality control",
         "<h3>Main contributors to QC failure and variant pass rates</h3>" + qc_overview
         +
-        "<h3>VCF contents and chromosome coverage</h3>" + "".join(vcf_tables)
+        ("" if consolidated else "<h3>VCF contents and chromosome coverage</h3>" + "".join(vcf_tables))
         + '<h3>Variant QC rules and results</h3><p class="section-note">A variant can be flagged by more than one rule. Variants flagged by this assessment remain in the delivered VCF.</p>'
         + "".join(rule_tables) + mhc + "<h4>Combined QC results</h4>" + combined_table
         + "<h4>Other rule settings</h4>" + _run_matrix(columns, [
@@ -2281,12 +2309,6 @@ def _input_study_evidence(manifest):
             ("Forward strand evidence", lambda d: ((d.get("study_decisions") or {}).get("strand_consensus") or {}).get("forward")),
             ("Reverse strand evidence", lambda d: ((d.get("study_decisions") or {}).get("strand_consensus") or {}).get("reverse")),
             ("Reference preflight status", lambda d: (d.get("resource_preflight") or {}).get("status")),
-            ("Missing sample-size rows", lambda d: (d.get("missing_sample_size") or {}).get("missing_variants")),
-            ("Missing sample-size action", lambda d: (d.get("missing_sample_size") or {}).get("action")),
-            ("Input zero P-values", lambda d: (d.get("zero_p_recovery") or {}).get("input_zero_total")),
-            ("Zero P-values removed before recovery", lambda d: (d.get("zero_p_recovery") or {}).get("removed_before_recovery")),
-            ("Zero P-values recovered", lambda d: (d.get("zero_p_recovery") or {}).get("zero_p_recovered")),
-            ("Zero P-values rejected", lambda d: (d.get("zero_p_recovery") or {}).get("zero_p_rejected")),
         )
     }
     evidence["Genome-build reference matches"] = parts(*(
@@ -2341,6 +2363,10 @@ def _study_decision_summary(manifest):
         "Effect-size scale": {
             "beta": "Beta", "odds_ratio": "OR converted to log odds", "z_score": "Z score",
         }.get(effect, effect),
+        "Standard-error scale": provenance.get("se_input_scale") or {
+            "log_odds": "Log-odds scale", "as_given": "Supplied scale",
+            "exponentiated_log_odds": "Exponentiated log-odds scale",
+        }.get(decisions.get("se_scale"), "Beta scale" if effect == "beta" and decisions.get("se_column") else None),
         "P-value scale": {"raw": "Raw P", "raw P-value": "Raw P", "neglog10": "−log₁₀(P)"}.get(pvalue, pvalue),
         "Frequency used for export": frequency,
         "INFO interpretation": {"standard_info": "Standard INFO", "mach_rsq": "MaCH Rsq"}.get(
@@ -2349,7 +2375,208 @@ def _study_decision_summary(manifest):
     }
 
 
-def _run_input_study_table(records, manifests, diagnostics=()):
+def _decision_popup_rows(label, result, manifest, evidence):
+    dataset = manifest.get("dataset") or {}
+    decisions = dataset.get("study_decisions") or {}
+    provenance = manifest.get("vcf_provenance") or {}
+    policies = manifest.get("policies") or {}
+    build = dataset.get("genome_build") or {}
+    strand = decisions.get("strand_consensus") or {}
+    effect = decisions.get("effect_evidence") or {}
+    effect_detector = effect.get("detector_stats") or {}
+    se = decisions.get("se_scale_evidence") or {}
+    pvalue = decisions.get("pvalue_evidence") or {}
+    p_detector = pvalue.get("detector_stats") or {}
+    frequency = decisions.get("eaf_evidence") or {}
+    screen = decisions.get("eaf_effective_frequency_screen") or {}
+    info = decisions.get("info_score_type_evidence") or {}
+
+    def percentage(value):
+        if not isinstance(value, (int, float)) or not math.isfinite(value):
+            return None
+        return f"{value:.6%}" if 0 < abs(value) < 0.0001 else f"{value:.2%}"
+
+    def bound(value, comparator="≥", percent=False):
+        if value is None:
+            return None
+        return f"{comparator} {percentage(value) if percent else _text(value)}"
+
+    def interval(low, high):
+        return f"{_text(low)} to {_text(high)}" if low is not None and high is not None else None
+
+    def ratio(count, total):
+        if count is None:
+            return None
+        return f"{_text(count)} / {_text(total)}" if total is not None else _text(count)
+
+    def source(key):
+        value = decisions.get(f"{key}_source")
+        return _decision_source(value) if value else None
+
+    def saved(*labels):
+        return [(name, evidence.get(name), None) for name in labels]
+
+    def range_count(stats, count_key, lower, upper):
+        minimum, maximum, count = stats.get("min"), stats.get("max"), stats.get(count_key)
+        if isinstance(minimum, (int, float)) and isinstance(maximum, (int, float)) and lower <= minimum <= maximum <= upper:
+            return ratio(count, count)
+        return None
+
+    def threshold(detector, key, policy):
+        return detector.get(key, policies.get(policy))
+
+    build_matches = build.get("matches") or {}
+    tested = build.get("testable_variants")
+    normal_build = build.get("acceptance_path") == "normal"
+    effect_count = effect_detector.get("n_usable", effect.get("non_null"))
+    median_range = threshold(effect_detector, "median_range", "effect.or_detection_require_median_range") or ()
+    effect_median_cutoff = interval(*median_range) if len(median_range) == 2 else None
+    p_threshold = p_detector.get("detect_threshold", pvalue.get("detect_threshold"))
+    p_count = p_detector.get("n_usable", pvalue.get("non_null"))
+    p_above = p_detector.get("n_above_threshold", pvalue.get("above_threshold"))
+    p_median_range = p_detector.get("median_acceptance_range") or ()
+    se_count = se.get("informative_variants")
+    info_count = info.get("finite_values")
+    selected_eaf_field = {"field": "eaf"}
+    selected_info_field = {"field": "info"}
+    for item in (dataset.get("field_completeness") or {}).get("fields", ()):
+        if item.get("field") == "eaf":
+            selected_eaf_field = item
+        elif item.get("field") == "info":
+            selected_info_field = item
+
+    rows = {
+        "Input genome build": [
+            ("Selection mode", "Forced" if build.get("forced") else build.get("mode"), None),
+            *((f"{reference} allele-compatible matches", ratio(count, tested),
+               bound(policies.get("build.min_match_count"))
+               if reference == build.get("inferred_build") and normal_build else None)
+              for reference, count in build_matches.items()),
+            *saved("Genome-build testable variants", "Reference preflight status"),
+            ("Winner share of testable variants", percentage(build.get("match_fraction")),
+             bound(policies.get("build.min_match_fraction"), percent=True) if normal_build else None),
+            ("Winner reference coverage", percentage(build.get("reference_match_fraction")),
+             bound(policies.get("build.min_reference_match_fraction"), percent=True) if normal_build else None),
+            ("Winner share of matches across builds", percentage(build.get("confidence")),
+             bound(policies.get("build.confidence_ratio"), percent=True) if normal_build else None),
+            ("Acceptance path", build.get("acceptance_path"), None),
+            ("Recorded reason", build.get("ambiguous_reason"), None),
+        ],
+        "Study strand": [
+            ("Strand mode", strand.get("strand_mode"), None),
+            ("Informative variants", strand.get("informative"), bound(strand.get("minimum_informative_variants"))),
+            *saved("Forward strand evidence", "Reverse strand evidence"),
+            ("Ambiguous variants", strand.get("ambiguous"), None),
+            ("Dominant-strand share", percentage(strand.get("dominant_fraction")),
+             bound(strand.get("consensus_threshold"), percent=True)),
+            ("Recorded reason", strand.get("reason"), None),
+        ],
+        "Effect-size scale": [
+            ("Input column", effect.get("column") or provenance.get("effect_input_column"), None),
+            ("Decision source", source("effect_type"), None),
+            ("Usable effects", effect_count, None),
+            ("Zero or negative effects", ratio(effect_detector.get("non_positive_value_count", effect.get("non_positive")), effect_count),
+             bound(threshold(effect_detector, "max_non_positive_fraction", "effect.or_detection_max_non_positive_fraction"), "≤", percent=True)),
+            ("Effect median", effect_detector.get("median", effect.get("median")), effect_median_cutoff),
+            ("Observed effect range", interval(effect.get("min"), effect.get("max")), None),
+            ("Transformation", provenance.get("effect_formula"), None),
+        ],
+        "Standard-error scale": [
+            ("Input column", provenance.get("se_input_column") or decisions.get("se_column"), None),
+            ("Decision source", provenance.get("se_scale_decision") or source("se_scale"), None),
+            ("Variants compared", se.get("comparable_variants"), None),
+            ("Variants distinguishing SE scales", se_count, bound(se.get("minimum_informative_variants"))),
+            ("Log-odds agreement", ratio(se.get("log_odds_matches"), se_count) or percentage(se.get("log_odds_agreement_fraction")),
+             bound(se.get("minimum_agreement_fraction"), percent=True)),
+            ("Supplied odds-ratio scale agreement", ratio(se.get("raw_odds_ratio_matches"), se_count) or percentage(se.get("raw_odds_ratio_agreement_fraction")), None),
+            ("Exponentiated log-odds agreement", ratio(se.get("exponentiated_log_odds_matches"), se_count), None),
+            ("Agreement margin", percentage(se.get("observed_agreement_margin")),
+             bound(se.get("minimum_agreement_margin"), percent=True)),
+            ("SE handling", provenance.get("se_harmonisation"), None),
+            ("SE recovery formula", provenance.get("se_formula"), None),
+        ],
+        "P-value scale": [
+            ("Input column", pvalue.get("column") or provenance.get("pvalue_input_column"), None),
+            ("Decision source", source("pvalue_type"), None),
+            ("Usable P values", p_count, None),
+            ("Values in the raw P range", range_count(pvalue, "non_null", 0, 1), "0 to 1"),
+            ("Observed P-value range", interval(pvalue.get("min"), pvalue.get("max")), None),
+            (f"Values above {_text(p_threshold)} for −log₁₀(P) detection", ratio(p_above, p_count),
+             bound(p_detector.get("detect_min_count"))),
+            ("Share above the −log₁₀(P) detection threshold",
+             percentage(p_detector.get("above_threshold_fraction", pvalue.get("above_threshold_fraction_of_non_null"))),
+             bound(p_detector.get("detect_proportion"), percent=True)),
+            ("P-value median", pvalue.get("median"),
+             interval(*p_median_range) if len(p_median_range) == 2 and p_detector.get("on_log_scale") else None),
+        ],
+        "Frequency used for export": [
+            ("Selected source", _input_field_source(selected_eaf_field, manifest), None),
+            ("Usable frequencies", frequency.get("usable", screen.get("usable")), None),
+            ("Frequencies at or below 0.50", ratio(frequency.get("at_or_below_0_5", screen.get("at_or_below_0_5")),
+                                                 frequency.get("usable", screen.get("usable"))), None),
+            ("Share at or below 0.50 for the MAF-like flag", percentage(frequency.get("low_fraction_of_usable", screen.get("low_fraction_of_usable"))),
+             bound(screen.get("decision_cutoff", policies.get("eaf.maf_decision_cutoff")), ">", percent=True)),
+            ("Outside the frequency range", frequency.get("out_of_range"), "Valid range 0 to 1"),
+            *saved("Original frequency before EAF replacement", "EAF file matching"),
+        ],
+        "INFO interpretation": [
+            ("Input source", info.get("source") or _input_field_source(selected_info_field, manifest), None),
+            ("Decision source", info.get("decision_source"), None),
+            ("Finite INFO values", info_count, None),
+            ("Values in the standard INFO range", ratio(info.get("standard_range_values"), info_count),
+             interval(policies.get("info.clip_min"), info.get("standard_info_maximum"))),
+            ("Values in the MaCH Rsq range", ratio(info.get("mach_range_values"), info_count),
+             f">{_text(info['standard_info_maximum'])} to ≤{_text(info['mach_rsq_maximum'])}"
+             if info.get("standard_info_maximum") is not None and info.get("mach_rsq_maximum") is not None else None),
+            ("Share in the MaCH Rsq range for MaCH classification", percentage(info.get("mach_range_fraction")),
+             bound(info.get("auto_mach_rsq_fraction"), percent=True)),
+            ("Above the MaCH maximum", ratio(info.get("above_mach_maximum"), info_count),
+             bound(info.get("maximum_invalid_fraction"), "≤", percent=True)),
+            *saved("INFO file matching"),
+        ],
+    }[label]
+    return [
+        ("Decision", result, "—"),
+        *((name, observed, cutoff if cutoff is not None else "—") for name, observed, cutoff in rows
+          if observed not in (None, "", "not_provided")),
+    ]
+
+
+_STUDY_DECISION_DIALOG = """
+<style>
+.study-decision-link{text-decoration:underline;text-underline-offset:.15em}
+#study-decision-popup{width:min(92vw,54rem);max-height:85vh;border:1px solid var(--line);border-radius:.6rem}
+#study-decision-popup::backdrop{background:rgb(16 29 42 / .62)}
+#study-decision-popup header{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+</style>
+<dialog id="study-decision-popup" aria-labelledby="study-decision-popup-title">
+<header><strong id="study-decision-popup-title">Decision evidence</strong>
+<form method="dialog"><button type="submit">Close</button></form></header>
+<div class="study-decision-content"></div>
+</dialog>
+<script>
+(() => {
+  const dialog = document.querySelector('#study-decision-popup');
+  if (!dialog || typeof dialog.showModal !== 'function') return;
+  let trigger;
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a.study-decision-link');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const template = document.getElementById(link.hash.slice(1));
+    if (!(template instanceof HTMLTemplateElement)) return;
+    event.preventDefault();
+    trigger = link;
+    dialog.querySelector('strong').textContent = link.getAttribute('aria-label');
+    dialog.querySelector('.study-decision-content').replaceChildren(template.content.cloneNode(true));
+    dialog.showModal();
+  });
+  dialog.addEventListener('close', () => trigger?.focus());
+})();
+</script>
+"""
+
+
+def _run_input_study_table(records, manifests):
     datasets = [str(record.get("dataset_id")) for record in records]
     resolved = [manifests.get(dataset) or {} for dataset in datasets]
     decisions = [_study_decision_summary(manifest) for manifest in resolved]
@@ -2359,22 +2586,25 @@ def _run_input_study_table(records, manifests, diagnostics=()):
         for label in decisions[0] if any(item.get(label) is not None for item in decisions)
     ] if decisions else []
     evidence = [_input_study_evidence(manifest) for manifest in resolved]
-    evidence_labels = (
-        "Genome-build testable variants", "Genome-build reference matches",
-        "Strand-informative variants", "Forward strand evidence", "Reverse strand evidence",
-        "Reference preflight status", "EAF file matching", "INFO file matching",
-        "Original frequency before EAF replacement", "Input zero P-values",
-        "Zero P-values removed before recovery", "Zero P-values recovered", "Zero P-values rejected",
-        "Missing sample-size rows", "Missing sample-size action",
-    )
-    details = [(label, *(item.get(label) for item in evidence))
-               for label in evidence_labels if any(item.get(label) is not None for item in evidence)]
-    details.extend(diagnostics)
-    if not rows and not details:
+    if not rows:
         return ""
-    body = _data_table(headings, rows) if rows else ""
-    if details:
-        body += '<details><summary>Decision evidence</summary>' + _data_table(("Evidence", *datasets), details) + '</details>'
+    links = {}
+    templates = []
+    for index, (label, *values) in enumerate(rows):
+        for column, (name, value, manifest, saved_evidence) in enumerate(zip(datasets, values, resolved, evidence), 1):
+            if value is None:
+                continue
+            popup = _decision_popup_rows(label, value, manifest, saved_evidence)
+            if len(popup) <= 1:
+                continue
+            target = f"study-decision-{index}-{column}"
+            links[index, column] = (f"#{target}", f"{name} · {label}")
+            templates.append(f'<template id="{target}">' + _data_table(("Check", "Observed", "Required cutoff"), popup) + "</template>")
+    body = _data_table(
+        headings, rows, cell_links=links, link_class="study-decision-link",
+    ) if rows else ""
+    if templates:
+        body += "".join(templates) + _STUDY_DECISION_DIALOG
     return '<h3 id="input-study-decisions">Study-wide decisions before GWAS-to-VCF</h3>' + body
 
 
@@ -2388,7 +2618,8 @@ def _input_field_source(field, manifest):
     provenance = manifest.get("vcf_provenance") or {}
     source = field.get("source_values") or {}
     attachments = ((manifest.get("dataset") or {}).get("study_decisions") or {}).get("sample_annotations") or {}
-    if key in attachments:
+    decisions = ((manifest.get("dataset") or {}).get("study_decisions") or {})
+    if key in attachments and not (key == "eaf" and decisions.get("eaf_selected_source") == "replacement_reference"):
         attached = attachments[key]
         return f"Sample-sheet file · {_external_filename(attached['file'])} · {attached['column']}"
 
@@ -2409,12 +2640,11 @@ def _input_field_source(field, manifest):
             return describe(sample_source, formula)
 
     if key == "eaf":
-        decisions = (manifest.get("dataset") or {}).get("study_decisions") or {}
         selected = decisions.get("eaf_selected_source")
         replacement = (decisions.get("eaf_replacement") or {}) if selected == "replacement_reference" else {}
         filename = _external_filename(replacement.get("file") or source.get("eaffile")) or _external_input_file(manifest, "eaf")
         if filename and (not column or selected in {"external_eaf", "replacement_reference"}):
-            return describe(f"Internal input {column}" if column else None, "External EAF", filename,
+            return describe("Selected EAF replacement" if replacement else "Sample-sheet file", filename,
                             replacement.get("column") or source.get("eafcolumn")
                             or config.get("eafcolumn") or provenance.get("af_input_column"))
     if key == "info":
@@ -2425,7 +2655,10 @@ def _input_field_source(field, manifest):
         if config.get("info_source") == "fixed_cli" or not column and (
             config.get("fixed_info") is not None or source.get("fixed_info") is not None
         ):
-            return "Fixed INFO value from configuration"
+            value = config.get("fixed_info")
+            if value is None:
+                value = source.get("fixed_info")
+            return describe("Fixed value", _text(value) if value is not None else None)
     if column:
         return describe("Internal", column)
 
@@ -2458,7 +2691,111 @@ def _input_coordinate_source(fields, manifest):
     return " / ".join(str(value) for value in (chrom, position) if value) or None
 
 
-def _pre_vcf_audit_report(records, manifests, diagnostics=None):
+def _alignment_qc_rows(manifest, metrics, observed):
+    """Describe saved stage-04 coverage and outcomes in reporting order."""
+    dataset = manifest.get("dataset") or {}
+    decisions = dataset.get("study_decisions") or {}
+    policies = manifest.get("policies") or {}
+    frequency = decisions.get("eaf_evidence") or {}
+    counts = metrics["counts"]
+
+    def count(key):
+        return observed(counts.get(key))
+
+    def exact(key):
+        item = counts.get(key) or {}
+        value = item.get("value")
+        return value if item.get("complete") and isinstance(value, int) else None
+
+    def pair(left, right):
+        values = (count(left), count(right))
+        return " / ".join(_text(value) for value in values) if any(value is not None for value in values) else None
+
+    def difference(total, *parts):
+        if isinstance(total, int) and all(isinstance(value, int) for value in parts):
+            remaining = total - sum(parts)
+            return remaining if remaining >= 0 else None
+        return None
+
+    def disagreement(comparison, discordance, cutoff, action):
+        compared, flagged = exact(comparison), exact(discordance)
+        if flagged is None or compared is None:
+            value = pair(discordance, comparison)
+        else:
+            value = f"{flagged:,} / {compared:,}" + (f" ({flagged / compared:.2%})" if compared else "")
+        if value is None:
+            return None
+        tolerance, policy = policies.get(cutoff), policies.get(action)
+        return " · ".join(part for part in (
+            value, f"absolute difference > {_text(tolerance)}" if tolerance is not None else None,
+            policy,
+        ) if part)
+
+    final_missing = exact("final_eaf_null_rows")
+    final_total = exact("rows_out")
+    final_present = difference(final_total, final_missing)
+    maf_cutoff = policies.get("allele.palindromic_maf_min")
+    minimum, maximum = frequency.get("min"), frequency.get("max")
+    return {
+        "Rows entering the step": count("rows_in"),
+        "Rows leaving the step": count("rows_out"),
+        "Rows removed at this step": count("removed"),
+        "GWAS rows with usable EAF before alignment": _type_count_and_percent(frequency.get("usable"), frequency.get("rows")),
+        "GWAS rows missing EAF before alignment": _type_count_and_percent(frequency.get("input_missing"), frequency.get("rows")),
+        "Non-finite EAF values before alignment": frequency.get("non_finite"),
+        "EAF values outside 0–1 before alignment": frequency.get("out_of_range"),
+        "Variants with EAF after alignment": _type_count_and_percent(final_present, final_total),
+        "Variants missing EAF after alignment": _type_count_and_percent(final_missing, final_total) or count("final_eaf_null_rows"),
+        "EAF values outside 0–1 at alignment QC": count("out_of_bound_eaf_count"),
+        "Variants removed by the EAF endpoint check": count("eaf_degenerate_removed"),
+        "Non-palindromic AF disagreements · flagged / compared": disagreement(
+            "strand_non_palindromic_af_comparable", "strand_non_palindromic_af_discordant",
+            "strand.af_tolerance", "strand.af_discordance_action",
+        ),
+        "Palindromic AF disagreements · flagged / compared": disagreement(
+            "strand_palindromic_af_comparable", "strand_palindromic_af_discordant",
+            "strand.palindromic_af_max_difference", "strand.palindromic_af_discordance_action",
+        ),
+        "Selected EAF range before alignment": f"{_text(minimum)} to {_text(maximum)}" if minimum is not None and maximum is not None else None,
+        "Selected EAF mean before alignment": frequency.get("mean"),
+        "Selected EAF median before alignment": frequency.get("median"),
+        "Selected EAF at or below 0.50": _type_count_and_percent(frequency.get("at_or_below_0_5"), frequency.get("usable")),
+        "Final EAF at 0 / at 1": pair("final_eaf_eq_0_rows", "final_eaf_eq_1_rows"),
+        "EAF obtained for the allele that became ALT": count("swapped_eaf_from_supplied_allele"),
+        "Allele-swapped variants left without EAF": count("swapped_eaf_retained_missing"),
+        "Unresolved multiallelic variants left without EAF": count("unresolved_multiallelic_eaf_retained_missing"),
+        "Reference-unmatched variants · retained / removed": pair("reference_unmatched_retained", "reference_unmatched"),
+        "Ambiguous reference matches · retained / removed": pair("reference_ambiguous_forwarded", "reference_ambiguous"),
+        "Aligned rows retained because original allele keys differ": count("distinct_original_allele_rows_retained"),
+        "Multiallelic effects aligned as allele pairs": count("multiallelic_pairwise_effect_swaps"),
+        "Palindromic SNPs reaching the MAF filter": count("palindromic_at_user_filter"),
+        "Palindromic SNPs meeting the MAF cutoff": (
+            f"{count('palindromic_at_user_maf_cutoff')} · MAF ≥ {_text(maf_cutoff)}"
+            if count("palindromic_at_user_maf_cutoff") is not None and maf_cutoff is not None
+            else count("palindromic_at_user_maf_cutoff")
+        ),
+    }
+
+
+def _alignment_reference_label(manifest):
+    """Summarise recorded alignment resources without enumerating chromosomes."""
+    provenance = manifest.get("vcf_provenance") or {}
+    patterns = {}
+    for path in (provenance.get("strand_reference_files") or "").split(" | "):
+        filename = _external_filename(path.strip())
+        if not filename or filename == "not_provided":
+            continue
+        match = re.fullmatch(r"(?P<build>[^_]+)_(?P<panel>.+)_freq_chr[^.]+(?P<extension>\..+)", filename)
+        if match:
+            build, panel, extension = match.group("build", "panel", "extension")
+            label = f"{panel} ({build}) · {build}_{panel}_freq_chr{{chr}}{extension}"
+        else:
+            label = re.sub(r"(?<=_chr)(?:[0-9]+|X|Y|MT)(?=\.)", "{chr}", filename)
+        patterns[label] = None
+    return " / ".join(patterns) or None
+
+
+def _pre_vcf_audit_report(records, manifests, diagnostics=None, *, numbered=False):
     """Show the checks and their recorded outcomes at the pre-conversion boundary."""
     columns = [(str(record.get("dataset_id")), manifests.get(str(record.get("dataset_id"))) or {})
                for record in records]
@@ -2480,26 +2817,49 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
         )
 
     pre = [manifest.get("pre_vcf_summary") or {} for _, manifest in columns]
-    accounting = table("Input rows and unique removals", [
-        (label, *(counts.get(key) for counts in pre)) for label, key in (
-            ("Original input rows", "total_variant_infile"), ("Rows read", "total_variant_read"),
-            ("User-excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
-            ("User-excluded indels", "total_variant_removed_excluded_indels"),
-            ("User-excluded multiallelic rows", "total_variant_removed_excluded_multiallelic"),
-            ("User-excluded region", "total_variant_removed_excluded_region"),
-            ("Missing mandatory input values", "total_variant_removed_missing_values"),
-            ("Invalid coordinates", "total_variant_removed_null_coords"),
-            ("Unsupported chromosomes", "total_variant_removed_unsupported_chromosomes"),
-            ("Non-standard input alleles", "total_variant_removed_non_standard_alleles"),
-            ("Input duplicate rows", "total_variant_removed_duplicates"),
-            ("Ready for chromosome processing", "total_variant_remaining_for_harmonisation"),
-            ("Removed during chromosome processing", "total_variant_removed_chromosome_harmonisation"),
-            ("Total unique rows removed before conversion", "total_variant_rejected_end_to_end"),
-            ("Rows unprocessed after chromosome failure", "total_variant_unprocessed_failed_chromosomes"),
-            ("Sent to GWAS-to-VCF", "total_variant_in_vcf_input"),
-            ("Row accounting balanced", "row_accounting_balanced"),
-        )
+    def classified_rows(stage_key):
+        return [
+            (((manifest.get("pvalue_stage_counts") or {}).get("stages") or {}).get(stage_key) or {})
+            .get("by_variant_type")
+            for _, manifest in columns
+        ]
+
+    def variant_rows(stage_key):
+        classified = classified_rows(stage_key)
+        return [
+            (label, *(counts.get(key, {}).get("records", 0) if counts is not None else None
+                      for counts in classified))
+            for label, key in (("SNPs", "snp"), ("Indels", "indel"),
+                               ("Other variants", "other"), ("Non-standard alleles", "nonstandard"))
+        ] if any(counts is not None for counts in classified) else []
+
+    def accounting_row(label, key):
+        return (label, *(counts.get(key) for counts in pre))
+
+    accounting = '<div id="pre-vcf-row-accounting">' + table("Summary-statistics input to GWAS-to-VCF", [
+        accounting_row("Original input rows", "total_variant_infile"),
+        *variant_rows("input"),
+        accounting_row("Rows ready for chromosome processing", "total_variant_remaining_for_harmonisation"),
+        accounting_row("Rows removed during chromosome processing", "total_variant_removed_chromosome_harmonisation"),
+        accounting_row("Total unique rows removed before conversion", "total_variant_rejected_end_to_end"),
+        accounting_row("Rows unprocessed after chromosome failure", "total_variant_unprocessed_failed_chromosomes"),
+        accounting_row("Rows sent to GWAS-to-VCF", "total_variant_in_vcf_input"),
+        *((f"Sent to conversion · {label}", *values) for label, *values in variant_rows("adapter_input")),
+        accounting_row("Row counts reconcile", "row_accounting_balanced"),
     ])
+    details = [accounting_row(label, key) for label, key in (
+        ("Rows read", "total_variant_read"),
+        ("User-excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
+        ("User-excluded indels", "total_variant_removed_excluded_indels"),
+        ("User-excluded multiallelic rows", "total_variant_removed_excluded_multiallelic"),
+        ("User-excluded region", "total_variant_removed_excluded_region"),
+        ("Missing mandatory input values", "total_variant_removed_missing_values"),
+        ("Invalid coordinates", "total_variant_removed_null_coords"),
+        ("Unsupported chromosomes", "total_variant_removed_unsupported_chromosomes"),
+        ("Non-standard input alleles", "total_variant_removed_non_standard_alleles"),
+        ("Input duplicate rows", "total_variant_removed_duplicates"),
+    )]
+    accounting += '<details><summary>Input-stage counts and exclusions</summary>' + _data_table(headings, details) + "</details>"
     multiallelic = [(dataset.get("field_completeness") or {}).get("multiallelic") or {} for dataset in datasets]
     if any(multiallelic):
         accounting += table("Reported multiallelic sites", [
@@ -2513,9 +2873,12 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
     reasons = [dataset.get("reject_counts") or {} for dataset in datasets]
     recorded_reasons = dict.fromkeys(key for counts in reasons for key, value in counts.items() if value)
     if recorded_reasons:
-        accounting += table("Recorded reasons for removal", [
+        accounting += '<details><summary>Removal reasons across pre-VCF steps</summary>'
+        accounting += '<p class="section-note">These counts cover all pre-VCF steps and can include rows already counted in the input-stage exclusions above.</p>'
+        accounting += _data_table(headings, [
             (key.replace("_", " ").capitalize(), *(counts.get(key) for counts in reasons)) for key in recorded_reasons
-        ])
+        ]) + "</details>"
+    accounting += "</div>"
     completeness = [{item["field"]: item for item in (dataset.get("field_completeness") or {}).get("fields", ())}
                     for dataset in datasets]
     field_rows = (
@@ -2523,7 +2886,7 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
         ("Effect / other allele", ("ea", "oa")),
         ("Effect size / SE", ("beta", "se")),
         ("Z score", ("zscore",)), ("P value", ("pval",)),
-        ("Allele frequency", ("eaf",)), ("INFO", ("info",)), ("Sample size", ("n",)),
+        ("GWAS EAF", ("eaf",)), ("GWAS INFO", ("info",)), ("Sample size", ("n",)),
         ("Variant ID", ("snp",)),
     )
 
@@ -2546,7 +2909,7 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
                 rows.append((label, *values))
         return rows
 
-    study = _run_input_study_table(records, manifests, recorded_diagnostics(0))
+    study = _run_input_study_table(records, manifests)
 
     labels = {
         "rows_in": "Rows entering the step", "rows_out": "Rows leaving the step", "removed": "Rows removed at this step",
@@ -2571,10 +2934,133 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
         parts.extend(str(item).replace("_", " ") for item in outcomes)
         return " · ".join(parts) or None
 
+    scientific = [summarise_chromosome_evidence(manifest) for _, manifest in columns]
+
+    def scientific_counts(group, definitions):
+        return [(label, *(_evidence_count(item[group], key) for item in scientific))
+                for label, key in definitions]
+
+    def comparison_counts(group, stat, denominator):
+        return tuple(
+            " / ".join(_evidence_count(item["validation"][group], key) for key in (stat, denominator))
+            for item in scientific
+        )
+
     steps = []
     policies = [audit["policies"] for audit in audits]
     for index, stage in enumerate(audits[0]["chromosome_stages"]):
         by_study = [audit["chromosome_stages"][index] for audit in audits]
+        if stage["number"] == 4:
+            saved = [_alignment_qc_rows(manifest, item["metrics"], observed)
+                     for (_, manifest), item in zip(columns, by_study)]
+            rows = [(label, *(item[label] for item in saved))
+                    for label in saved[0] if any(item[label] is not None for item in saved)]
+            grouped = {
+                "eaf": [],
+                "alignment": [("Alignment reference", *(
+                    _alignment_reference_label(manifest) for _, manifest in columns
+                ))],
+                "palindromic": [],
+            }
+            eaf_details = {"Observed harmonised frequency range at alignment"}
+            alignment_details = {
+                "Chromosomes with orientation evidence", REFERENCE_ALLELE_MATCH_LABEL,
+                "Original effect allele matched ALT", "Original effect allele matched REF",
+            }
+            palindromic_details = set(palindromic_report_fields({}))
+            for row in recorded_diagnostics(4):
+                label, *values = row
+                if label in eaf_details:
+                    grouped["eaf"].append(row)
+                elif label in alignment_details:
+                    grouped["alignment"].append(row)
+                elif label in palindromic_details:
+                    grouped["palindromic"].append(row)
+
+            alignment_rows = {
+                "Rows entering the step", "Rows leaving the step", "Rows removed at this step",
+                "Non-palindromic AF disagreements · flagged / compared",
+                "Reference-unmatched variants · retained / removed",
+                "Ambiguous reference matches · retained / removed",
+                "Aligned rows retained because original allele keys differ",
+                "Multiallelic effects aligned as allele pairs",
+            }
+            for label, *values in rows:
+                group = ("palindromic" if label.startswith("Palindromic ")
+                         else "alignment" if label in alignment_rows else "eaf")
+                grouped[group].append((label, *values))
+
+            # Historical manifests record these stage-specific metrics across
+            # variant types. Counts from another stage cannot split them.
+            unavailable = (None,) * len(columns)
+            grouped["eaf"].extend(
+                (f"Missing EAF after alignment · {kind}", *unavailable)
+                for kind in ("SNPs", "indels")
+            )
+            grouped["alignment"].extend(
+                (f"Reference matches · {kind}", *unavailable)
+                for kind in ("SNPs", "indels")
+            )
+            sections = (
+                ("eaf", "04A · Effect allele frequency"),
+                ("alignment", "04B · Allele alignment"),
+                ("palindromic", "04C · Palindromic SNPs"),
+            )
+            steps.append('<p class="section-note">' + " · ".join(
+                f'<a href="#pre-vcf-{key}">{escape(title)}</a>' for key, title in sections
+            ) + "</p>")
+            for key, title in sections:
+                details = (
+                    '<p class="section-note">This step matches GWAS allele pairs to the alignment reference, '
+                    'checks strand when applicable, and determines whether the original effect allele maps '
+                    'to REF or ALT. When the effect allele changes, directional statistics are re-expressed '
+                    'for the aligned allele.</p>' if key == "alignment" else ""
+                )
+                steps.append(f'<div id="pre-vcf-{key}"><h3>{escape(title)}</h3>'
+                             + details + _data_table(headings, grouped[key]) + "</div>")
+            continue
+        if stage["number"] == 8:
+            rows = scientific_counts("effects", (
+                ("Missing SE before BETA and P recovery", "se_missing_on_entry"),
+                ("SE recovered using Z", "se_recovered_from_z"),
+                ("SE reconstructed from Z alone", "se_reconstructed_from_z"),
+                ("Missing SE recovered using BETA and P", "se_missing_recovered_from_pvalue"),
+                ("SE estimated using clipped P", "se_from_clipped_pval"),
+                ("SE estimated using the zero-P approximation", "se_from_zero_p_approximation"),
+            ))
+            rows.extend(recorded_diagnostics(8))
+            rows.extend(scientific_counts("validation", (
+                ("Missing SE at final validation", "se_null"),
+                ("Non-finite SE at final validation", "se_non_finite"),
+                ("SE ≤ 0 at final validation", "se_non_positive"),
+                ("Removed for missing SE", "removed_se_null"),
+                ("Removed for non-finite SE", "removed_se_non_finite"),
+                ("Removed for SE ≤ 0", "removed_se_non_positive"),
+            )))
+            steps.append(table("08 · Standard error", rows))
+            continue
+        if stage["number"] == 10:
+            rows = scientific_counts("validation", (
+                ("Invalid BETA", "beta_invalid"),
+                ("BETA = 0", "beta_zero"),
+                ("Zero BETA removed", "removed_beta_zero"),
+                ("Invalid Z", "z_invalid"),
+            ))
+            rows.extend(recorded_diagnostics(10))
+            for label, group in (("BETA ÷ SE vs. Z", "beta_se_z"), ("Z vs. P", "z_p")):
+                rows.extend((
+                    (f"{label} · flagged / compared", *comparison_counts(group, "discordant", "checked")),
+                    (f"{label} · retained / removed", *comparison_counts(group, "retained_discordant", "removed")),
+                ))
+            rows.extend(scientific_counts("validation", (
+                ("Unique rows removed at final validation", "removed_total"),
+            )))
+            steps.append(table("10 · Effect estimates and P-value consistency", rows)
+                         + '<p class="section-note">When Z is calculated from BETA ÷ SE, agreement '
+                           'with that ratio is expected. The removal total includes final SE checks.</p>')
+            continue
+        if stage["number"] == 13:
+            continue
         counts = [item["metrics"]["counts"] for item in by_study]
         row_order = dict.fromkeys(("rows_in", "rows_out", "removed", *(key for rows in counts for key in rows)))
         rows = [("Recorded status", *(" / ".join(item["metrics"]["sources"].get("status") or ()) or None for item in by_study))]
@@ -2592,19 +3078,15 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
                 label += f" · occurrence {occurrence}"
             rows.append((label, *(action_cell(check.get(identity)) for check in checks)))
         rows.extend(recorded_diagnostics(stage["number"]))
-        if stage["number"] == 10 and any(row[0] == "Z-score used in the consistency check" for row in rows):
-            note = '<p class="section-note">When Z is calculated from BETA ÷ SE, this agreement check cannot independently validate BETA or SE.</p>'
-        elif stage["number"] == 4 and any(row[0] == REFERENCE_ALLELE_MATCH_LABEL for row in rows):
-            note = f'<p class="section-note">{escape(REFERENCE_ALLELE_MATCH_DEFINITION)}</p>'
-        else:
-            note = ""
-        steps.append(table(f"{stage['number']:02d} · {stage['title']}", rows) + note)
+        steps.append(table(f"{stage['number']:02d} · {stage['title']}", rows))
 
     keys = dict.fromkeys(key for values in policies for key in values)
     policy_table = _data_table(("Resolved pre-VCF setting", *headings[1:]), [
         (key, *(values.get(key) for values in policies)) for key in keys
     ]) if keys else ""
-    return ('<section class="overview" id="pre-vcf-audit" data-postgwas-static-tables><h2>Pre-VCF checks and outcomes</h2>'
+    return ('<section class="overview" id="pre-vcf-audit" data-postgwas-static-tables><h2>'
+            + ("1 · Summary-statistics processing before VCF creation" if numbered else "Pre-VCF checks and outcomes")
+            + "</h2><p class=\"section-note\">Reads the GWAS summary statistics and prepares the records sent to GWAS-to-VCF.</p>"
             + inputs + study + '<h3>Chromosome processing</h3>' + "".join(steps) + accounting
             + ('<details><summary>All resolved pre-VCF settings</summary>' + policy_table + '</details>' if policy_table else "")
             + '</section>')
@@ -2702,7 +3184,7 @@ def _run_outcome_front(records, manifests, diagnostics=None, *, report_path=None
     if significance_links:
         body += DIALOG
     return '<section class="overview" id="dataset-outcomes" data-postgwas-static-tables><h2>Dataset outcomes</h2>' + body + '</section>' + (
-        _pre_vcf_audit_report(records, manifests, diagnostics)
+        _pre_vcf_audit_report(records, manifests, diagnostics, numbered=True)
     )
 
 
@@ -2794,9 +3276,9 @@ def render_run_report(
         '<style>' + _COMPACT_RUN_STYLES + '</style>'
         '<nav class="run-primary-nav" aria-label="Report sections">'
         '<a href="#dataset-outcomes">Dataset outcomes</a>'
-        '<a href="#input-study-decisions">Study-wide decisions</a>'
-        '<a href="#pre-vcf-audit">Pre-VCF checks</a>'
-        '<a href="#vcf-qc">VCF quality control</a></nav>'
+        '<a href="#pre-vcf-audit">1 · Summary statistics</a>'
+        '<a href="#vcf-production">2 · VCF production</a>'
+        '<a href="#vcf-qc">3 · Final VCF QC</a></nav>'
         '<div class="compact-run">' + comparison
         + pvalue_audit + quality_control + outputs + '</div>',
     )

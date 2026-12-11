@@ -1191,6 +1191,7 @@ def resolve_duplicate_variants(
     *,
     step_label="02 fix_chr_pos_allele",
     reference_aligned=False,
+    original_allele_key=None,
 ):
     """Validate duplicate groups and retain one scientifically consistent row.
 
@@ -1208,18 +1209,17 @@ def resolve_duplicate_variants(
     strand step 04 has already placed REF in the other-allele column and ALT in
     the effect-allele column, transformed allele-dependent statistics, and
     finished any reference-backed effect-frequency alignment. This lets
-    reverse-complement input representations such as A/G and T/C converge on
-    one physical variant before the same conservative consistency and ranking
-    rules are applied. With the canonical key, both alleles remain key
-    components, so distinct alternate alleles at a multiallelic coordinate are
-    never collapsed merely because their chromosome and position agree.
+    scientific values be checked on the same orientation. The chromosome
+    caller supplies the original ordered allele key as an additional group
+    component so convergence on an aligned allele pair cannot merge distinct
+    input allele representations.
 
     Returns ``(retained_frame, duplicate_report, statistics)``.
     """
     policies = resolve_policies(policies)
     working_columns = list(df.columns)
     report_columns = [
-        column for column in df.columns if column != SOURCE_INPUT_ROW_COLUMN
+        column for column in df.columns if column not in (SOURCE_INPUT_ROW_COLUMN, original_allele_key)
     ]
     collisions = sorted(set(report_columns) & set(DUPLICATE_REPORT_COLUMNS))
     if collisions:
@@ -1267,12 +1267,18 @@ def resolve_duplicate_variants(
         key_expressions.append(expression.alias(key_column))
 
     duplicate_col = _temporary_column(used_names, "__postgwas_is_duplicate")
-    working = working.with_columns(key_expressions).with_columns(
-        pl.struct(key_columns).is_duplicated().alias(duplicate_col)
-    )
+    working = working.with_columns(key_expressions)
+    protected_rows = 0
+    if original_allele_key is not None:
+        aligned_duplicate = pl.struct(key_columns).is_duplicated()
+        key_columns.append(original_allele_key)
+        duplicate = pl.struct(key_columns).is_duplicated()
+        protected_rows = working.select((aligned_duplicate & ~duplicate).sum()).item()
+    working = working.with_columns(pl.struct(key_columns).is_duplicated().alias(duplicate_col))
     duplicate_rows = working.filter(pl.col(duplicate_col))
     if duplicate_rows.is_empty():
         statistics = {
+            **({"distinct_original_allele_rows_retained": protected_rows} if original_allele_key else {}),
             "duplicate_groups": 0,
             "duplicate_rows": 0,
             "consistent_groups": 0,
@@ -1513,6 +1519,7 @@ def resolve_duplicate_variants(
         working_columns
     )
     statistics = {
+        **({"distinct_original_allele_rows_retained": protected_rows} if original_allele_key else {}),
         "duplicate_groups": group_heads.height,
         "duplicate_rows": ordered.height,
         "consistent_groups": consistent_groups,

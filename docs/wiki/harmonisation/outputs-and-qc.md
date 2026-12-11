@@ -67,10 +67,34 @@ Both are selected by default. Target-only runs keep the source merge
 as a QC intermediate until successful finalisation. Liftover rejections remain
 separate audit artifacts.
 
+The combined HTML opens with the dataset outcomes and P-value tables. The detailed
+report follows three parts in order:
+
+1. Summary-statistics processing, from reading the input through export to GWAS-to-VCF.
+2. VCF production, from conversion and normalisation through liftover, annotation and delivered VCF counts.
+3. Final VCF quality control on the recorded assessment build.
+
+The Standard error table brings together SE recovery and the final SE validity checks.
+The effect estimates and P-value consistency table shows BETA and Z checks and
+agreement across statistics.
+
 Chromosome screen summaries use separate labelled sections in processing order:
 effect-scale conversion, strand/allele alignment and EAF, sample size, effect
 inputs, p-values, SE, Z, effect QC, INFO, identifiers and final completeness.
-The accounting section reports overall removals once. The allele alignment and
+Stage 04 gives effect allele frequency, allele alignment and palindromic SNPs
+separate tables. Variant-type counts require evidence recorded at the same QC step.
+Archived runs may only have totals across variant types. The allele alignment table
+includes a short explanation and an alignment-reference row with the recorded panel,
+build and chromosome filename pattern.
+Input field checks records the selected study EAF and INFO sources, including a
+fixed INFO value when used. File-join diagnostics belong in the audit. The QC
+tables summarise the assigned study values. Post-alignment EAF coverage uses
+rows leaving the alignment step.
+
+The summary-statistics input to GWAS-to-VCF table shows original input and
+conversion counts by variant type when recorded, along with unique removals
+and rows unprocessed after chromosome failure. Input-stage counts and recorded
+removal reasons are available beneath the totals. The allele alignment and
 frequency QC section shows one combined removal total and lists the recorded
 reasons and actions. A reference-frequency disagreement kept under a warning
 policy is reported as an observation on a retained variant.
@@ -255,8 +279,10 @@ GWAS–VCF comparison report when validation was requested and completed.
 **Input field checks** identifies the columns, selected external files and
 derived values used before VCF creation. When chromosome and position come
 from one input column, its name is shown once. The study-wide decision table
-shows the selected genome build, strand and statistical scales, with support
-for those decisions under **Decision evidence**.
+shows the selected genome build, strand and statistical scales. Select an
+underlined decision to inspect its saved evidence. Popups show observed values
+and recorded cutoffs side by side. P-value scale evidence is separate from
+zero-P recovery.
 
 The population result in the VCF quality control table describes
 allele-frequency similarity among the reference populations compared, not

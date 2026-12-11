@@ -1465,7 +1465,105 @@ def test_input_fields_show_combined_coordinates_once_and_keep_decisions_separate
     assert "LOCUS → chromosome and position" in inputs
     assert "OR / SE" in inputs
     decisions = report.split('id="input-study-decisions"', 1)[1]
-    headline, evidence = decisions.split("<summary>Decision evidence</summary>", 1)
+    headline, evidence = decisions.split("</table>", 1)
     assert "GRCh38" in headline and "OR converted to log odds" in headline
     assert "Genome-build testable variants" not in headline
-    assert "Genome-build testable variants</td><td>12" in evidence
+    assert "Genome-build testable variants</td><td>12</td><td>—" in evidence
+
+
+def test_study_decision_cells_link_to_strand_and_standard_error_evidence():
+    from postgwas.modules.harmonisation.html_report import render_run_report
+
+    manifest = {
+        "dataset": {"study_decisions": {
+            "strand_consensus": {
+                "strand": "forward", "informative": 1200, "forward": 1194, "reverse": 6,
+                "dominant_fraction": 0.995, "consensus_threshold": 0.99,
+            },
+            "pvalue_type": "raw",
+            "pvalue_evidence": {
+                "column": "P", "non_null": 1400, "min": 0.001, "max": 1.0, "above_threshold": 0,
+                "detector_stats": {"detect_threshold": 1.05, "detect_min_count": 2, "detect_proportion": 0.001},
+            },
+            "se_scale": "log_odds",
+            "se_scale_evidence": {
+                "comparable_variants": 1400, "informative_variants": 120,
+                "log_odds_agreement_fraction": 1.0, "raw_odds_ratio_agreement_fraction": 0.02,
+            },
+        }},
+        "vcf_provenance": {"se_input_column": "STDERR", "se_input_scale": "Log-odds scale"},
+    }
+    html = render_run_report([{"dataset_id": "Study & test"}], {"Study & test": manifest})
+    assert 'aria-label="Study &amp; test · Study strand">Forward</a>' in html
+    assert 'aria-label="Study &amp; test · Standard-error scale">Log-odds scale</a>' in html
+    assert '<th scope="col">Required cutoff</th>' in html
+    assert "Dominant-strand share</td><td>99.50%</td><td>≥ 99.00%" in html
+    assert "Input column</td><td>STDERR" in html
+    p_target = html.split(' · P-value scale">Raw P</a>', 1)[0].rsplit('href="#', 1)[1].split('"', 1)[0]
+    p_popup = html.split(f'<template id="{p_target}">', 1)[1].split("</template>", 1)[0]
+    assert "Values above 1.05 for −log₁₀(P) detection</td><td>0 / 1,400</td><td>≥ 2" in p_popup
+    assert "zero P-values" not in p_popup
+    assert '<dialog id="study-decision-popup"' in html
+
+
+def test_alignment_qc_coverage_uses_the_correct_stage_denominator():
+    from postgwas.modules.harmonisation.html_report import _alignment_qc_rows
+
+    counts = {
+        "rows_out": {"value": 100, "complete": True},
+        "final_eaf_null_rows": {"value": 10, "complete": True},
+        "out_of_bound_eaf_count": {"value": 2, "complete": True},
+    }
+    rows = _alignment_qc_rows({}, {"counts": counts}, lambda record: record and record["value"])
+    assert rows["Variants with EAF after alignment"] == "90 (90.00%)"
+    assert rows["Variants missing EAF after alignment"] == "10 (10.00%)"
+    assert rows["EAF values outside 0–1 at alignment QC"] == 2
+
+    counts["final_eaf_null_rows"]["complete"] = False
+    rows = _alignment_qc_rows({}, {"counts": counts}, lambda record: record and record["value"])
+    assert rows["Variants with EAF after alignment"] is None
+    assert rows["Variants missing EAF after alignment"] == 10
+
+
+def test_run_report_orders_processing_production_and_final_qc():
+    from postgwas.modules.harmonisation.html_report import render_run_report
+
+    html = render_run_report([{"dataset_id": "study", "genome_build": "GRCh37"}], {})
+    summary, production, qc = (
+        html.index(f'id="{section}"') for section in ("pre-vcf-audit", "vcf-production", "vcf-qc")
+    )
+    assert summary < production < qc
+    se = html.index("08 · Standard error", summary)
+    effect = html.index("10 · Effect estimates and P-value consistency", se)
+    assert "Missing SE at final validation" in html[se:effect]
+    assert "Missing SE at final validation" not in html[effect:production]
+    assert "Records rejected during liftover" in html[production:qc]
+    assert "Genome build assessed" in html[qc:]
+
+
+def test_aligned_indels_with_different_original_alleles_are_retained():
+    import math
+
+    import polars as pl
+
+    from postgwas.modules.harmonisation.policies import default_policies
+    from postgwas.modules.harmonisation.summary_statistics_io import resolve_duplicate_variants
+
+    frame = pl.DataFrame({
+        "CHR": ["4", "4"], "POS": [66936911, 66936911],
+        "EA": ["GATTT", "GATTT"], "OA": ["G", "G"],
+        "BETA": [-math.log(0.98147), math.log(0.99491)],
+        "SE": [0.0139, 0.0441], "P": [0.1777, 0.9079],
+        "original_ea": ["G", "GATTT"], "original_oa": ["GATTT", "G"],
+    }).with_columns(pl.struct("CHR", "POS", "original_ea", "original_oa").alias("original_key"))
+    mapping = {
+        "chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+        "beta_or_col": "BETA", "se_col": "SE", "pval_col": "P",
+    }
+    retained, report, counts = resolve_duplicate_variants(
+        frame, mapping, policies=default_policies(), reference_aligned=True,
+        original_allele_key="original_key",
+    )
+    assert retained.height == 2
+    assert report.is_empty()
+    assert counts["distinct_original_allele_rows_retained"] == 2

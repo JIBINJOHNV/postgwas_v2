@@ -3123,20 +3123,12 @@ def _resolve_reference_aligned_duplicates(
     output_layout: Dict[str, str],
     output_delimiter: str,
     policies,
+    original_allele_key,
     logger=None,
     ctx=None,
     rejects=None,
 ) -> Tuple[pl.DataFrame, Dict[str, Any]]:
-    """Resolve rows that become identical only after reference orientation.
-
-    Strand orientation has already made the study effect allele reference ALT
-    and the other allele reference REF, and the final effect-frequency source
-    has been aligned to ALT. Running the shared duplicate resolver at this
-    boundary catches opposite-strand representations without applying a
-    complement-based key to unnormalised indels. With the canonical key,
-    distinct alternate alleles at one coordinate remain distinct because both
-    REF and ALT participate in the key.
-    """
+    """Check aligned duplicates while preserving distinct original allele pairs."""
     retained, report, statistics = resolve_duplicate_variants(
         df,
         sample_column_dict,
@@ -3145,7 +3137,9 @@ def _resolve_reference_aligned_duplicates(
         rejects=rejects,
         step_label=STRAND_STEP_LABEL,
         reference_aligned=True,
+        original_allele_key=original_allele_key,
     )
+    retained = retained.drop(original_allele_key)
     if DEFERRED_DUPLICATE_COLUMN in retained.columns:
         # A deferred row can reach this boundary alone if its partner failed
         # orientation or earlier QC. Record the survivor by original row ID.
@@ -3333,6 +3327,11 @@ def harmonise_allele_frequency(
                 if initial_column is not None and initial_column in df.columns:
                     df = df.drop(initial_column)
 
+            original_allele_key = unused_column_name("__postgwas_original_allele_key", df)
+            df = df.with_columns(pl.struct(
+                pl.col(std_cols[field]).cast(pl.String, strict=False).str.strip_chars().str.to_uppercase()
+                for field in ("chr", "pos", "ea", "oa")
+            ).alias(original_allele_key))
             df, strand_qc, sample_column_dict = harmonise_strand_orientation(
                 chromosome=chromosome,
                 df=df,
@@ -3912,6 +3911,7 @@ def harmonise_allele_frequency(
                     output_layout=output_layout,
                     output_delimiter=output_delimiter,
                     policies=pol,
+                    original_allele_key=original_allele_key,
                     logger=logger,
                     ctx=ctx,
                     rejects=rejects,

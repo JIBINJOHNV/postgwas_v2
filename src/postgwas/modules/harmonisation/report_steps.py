@@ -379,6 +379,7 @@ _PRE_VCF_COUNTS = {
         "effect_unparseable_values", "or_zero_count", "or_negative_count", "or_non_positive_count",
     ),
     4: (
+        "distinct_original_allele_rows_retained",
         "internal_af_initial_lt_0_rows", "internal_af_initial_gt_1_rows", "internal_af_initial_non_finite_rows",
         "internal_af_out_of_range_count", "external_af_initial_lt_0_rows", "external_af_initial_gt_1_rows",
         "external_af_initial_non_finite_rows", "external_af_out_of_range_count", "out_of_bound_eaf_count",
@@ -451,6 +452,9 @@ def pre_vcf_audit_evidence(manifest: Mapping[str, Any]) -> dict:
             values = {key: step[key] for key in ("status", "rows_in", "rows_out", "removed") if key in step}
             values.update({key: raw[key] for key in _PRE_VCF_COUNTS.get(number, ()) if key in raw})
             if number == 4:
+                duplicates = _mapping(raw.get("post_orientation_duplicates"))
+                if "distinct_original_allele_rows_retained" in duplicates:
+                    values["distinct_original_allele_rows_retained"] = duplicates["distinct_original_allele_rows_retained"]
                 strand = _mapping(raw.get("strand_orientation"))
                 values.update({key: strand[key] for key in _PRE_VCF_COUNTS[number] if key in strand})
             if number == 5:
