@@ -44,6 +44,7 @@ from postgwas.modules.locus_analysis.common import (
     formatter_locus_projections,
     read_locus_projection,
     region_query_columns,
+    resolve_region_ld_block_expression,
     remap_locus_projection,
     standard_query_columns,
 )
@@ -114,6 +115,7 @@ class LDClumpingInputValidation:
     variant_count: int
     contigs: tuple[str, ...]
     required_fields: tuple[str, ...]
+    ld_block_expression: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,6 +138,7 @@ class LDClumpingPreflight:
     input_contigs: tuple[str, ...] = ()
     input_required_fields: tuple[str, ...] = ()
     cojo_reference_identifier_observation: dict[str, Any] | None = None
+    ld_block_expression: str | None = None
 
 
 def _owned_analysis_paths(output_directory: Path, module, dataset_id: str) -> list[Path]:
@@ -245,6 +248,7 @@ MODULE_CLI_OVERRIDES = {
     "dataset_id": "inputs.dataset_id",
     "output_directory": "output_directory",
     "clumping_methods": "methods",
+    "ld_block_annotation": "ld_block_annotation",
     "genome_build": "genome_build",
     "population": "population",
     "lead_p": "lead_pvalue",
@@ -560,9 +564,10 @@ def _validate_ld_clumping_input(
     except OSError as exc:
         raise LDClumpingError(str(exc)) from exc
 
+    reuse_annotation = "region" in module.methods and module.ld_block_annotation == "reuse"
     query_expressions = _required_query_expressions(
         module,
-        include_region_annotation=not pipeline_entry,
+        include_region_annotation=not pipeline_entry and not reuse_annotation,
     )
     if "cojo-slct" in module.methods:
         query_expressions.extend(
@@ -586,6 +591,27 @@ def _validate_ld_clumping_input(
         logger=logger,
         error_type=LDClumpingError,
     )
+    ld_block_expression = None
+    annotation_pending = pipeline_entry and "annot_ldblock" in getattr(args, "modules", ())
+    if annotation_pending and "region" in module.methods:
+        populations = getattr(args, "ld_block_populations", None) or (
+            configuration.modules.ld_annotation.populations
+        )
+        if module.population not in populations:
+            raise LDClumpingError(
+                f"Region analysis requires {module.population.value} LD blocks. "
+                "Include that population in --ld-block-populations or "
+                "modules.ld_annotation.populations."
+            )
+    if reuse_annotation and not annotation_pending:
+        ld_block_expression = resolve_region_ld_block_expression(module, indexed.header)
+        required_fields = (*required_fields, *required_vcf_query_tags([ld_block_expression]))
+        if logger is not None:
+            logger.record(
+                "DECIDE", "locus_annotation_source",
+                action="use_pipeline_annotation" if "annot_ldblock" in getattr(args, "modules", ()) else "reuse",
+                input_vcf=str(vcf), annotation=ld_block_expression,
+            )
     if logger is not None:
         logger.record(
             "PASS",
@@ -609,6 +635,7 @@ def _validate_ld_clumping_input(
         variant_count=indexed.variant_count,
         contigs=indexed.contigs,
         required_fields=required_fields,
+        ld_block_expression=ld_block_expression,
     )
 
 
@@ -734,6 +761,7 @@ def _validate_ld_clumping_references(
         input_variant_count=input_validation.variant_count,
         input_contigs=input_validation.contigs,
         input_required_fields=input_validation.required_fields,
+        ld_block_expression=input_validation.ld_block_expression,
         cojo_reference_identifier_observation=cojo_identifier_observation,
     )
 
@@ -1110,7 +1138,7 @@ def run_ld_clump_direct(
         shared = (formatter.get("gcta_gene") or {}).get("locus_projection")
         if pipeline and shared is not None and {"region", "standard"}.intersection(module.methods):
             region_projection, standard_projection, rows = formatter_locus_projections(
-                shared, module,
+                shared, module, ld_block_expression=preflight.ld_block_expression,
             )
             logger.record("INPUT", "formatter_locus_projection", path=shared["path"], rows=rows)
         if "region" in module.methods:
@@ -1121,7 +1149,10 @@ def run_ld_clump_direct(
                 "ld_clump_by_regions",
             ) as step:
                 if region_projection is None and "standard" in module.methods:
-                    columns = region_query_columns(module, module.population.value)
+                    columns = region_query_columns(
+                        module, module.population.value,
+                        ld_block_expression=preflight.ld_block_expression,
+                    )
                     working_path = configured_output_path(
                         preflight.output_directory,
                         module.output_layout.region_working_table,
@@ -1147,6 +1178,7 @@ def run_ld_clump_direct(
                     threads=configuration.execution.threads,
                     include_report_tables=True,
                     projection=region_projection,
+                    ld_block_expression=preflight.ld_block_expression,
                     configuration=module,
                     logger=logger,
                 )

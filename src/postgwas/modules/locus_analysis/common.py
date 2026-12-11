@@ -288,7 +288,46 @@ def uses_formatter_locus_projection(methods):
     return "cojo-slct" in methods and ("region" in methods or "standard" in methods)
 
 
-def region_query_columns(configuration, population):
+def find_region_ld_block_tags(configuration, header, *, population=None):
+    """Find LD-block INFO definitions by case-insensitive tag ID."""
+    from postgwas.core.vcf import declared_vcf_tag_definitions
+
+    expected = configuration.vcf_fields.ld_block.format(
+        population=population or configuration.population.value,
+    ).split("/", 1)[1]
+    try:
+        definitions = declared_vcf_tag_definitions(header, "INFO")
+    except ValueError as exc:
+        raise LDClumpingError(str(exc)) from exc
+    return expected, {
+        tag: metadata for tag, metadata in definitions.items()
+        if tag.casefold() == expected.casefold()
+    }
+
+
+def resolve_region_ld_block_expression(configuration, header):
+    """Resolve the declared INFO tag by text and retain its exact spelling."""
+    expected, matches = find_region_ld_block_tags(configuration, header)
+    if not matches:
+        raise LDClumpingError(
+            f"Cannot reuse LD-block annotation: INFO/{expected} is missing from "
+            "the VCF header. Supply an annotated VCF or provide "
+            "--ld-region-dir PATH with matching BED files."
+        )
+    if len(matches) != 1:
+        raise LDClumpingError(
+            f"Cannot reuse INFO/{expected}: multiple case-insensitive matches "
+            f"were found ({', '.join(matches)})."
+        )
+    tag, metadata = next(iter(matches.items()))
+    if metadata.get("number") != "1" or metadata.get("type", "").casefold() != "string":
+        raise LDClumpingError(
+            f"Cannot reuse INFO/{tag}: the declaration must have Number=1 and Type=String."
+        )
+    return f"%INFO/{tag}"
+
+
+def region_query_columns(configuration, population, *, ld_block_expression=None):
     """Map the region analysis columns to configured VCF expressions."""
     fields = configuration.vcf_fields
     return {
@@ -301,7 +340,9 @@ def region_query_columns(configuration, population):
         "SE": fields.standard_error,
         "AF": fields.allele_frequency,
         "LP": fields.log_pvalue,
-        region_block_column(population): fields.ld_block.format(population=population),
+        region_block_column(population): (
+            ld_block_expression or fields.ld_block.format(population=population)
+        ),
     }
 
 
@@ -369,10 +410,13 @@ def remap_locus_projection(projection, source_columns, target_columns):
     )
 
 
-def formatter_locus_projections(shared, configuration):
+def formatter_locus_projections(shared, configuration, *, ld_block_expression=None):
     """Load the formatter table once and expose only the selected method inputs."""
     region = (
-        region_query_columns(configuration, configuration.population.value)
+        region_query_columns(
+            configuration, configuration.population.value,
+            ld_block_expression=ld_block_expression,
+        )
         if "region" in configuration.methods else {}
     )
     standard = (

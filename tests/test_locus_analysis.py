@@ -37,7 +37,7 @@ def test_all_three_methods_plan_prepares_annotation_and_gcta_once():
     from postgwas.pipeline.planner import build_pipeline_plan, resolve_pipeline_dependency_overrides
 
     configuration = load_configuration()
-    arguments = ("--methods", "region", "standard", "cojo-slct")
+    arguments = ("--methods", "region", "standard", "cojo-slct", "--ld-block-annotation", "refresh")
     overrides = resolve_pipeline_dependency_overrides(arguments, configuration)
     plan = build_pipeline_plan(("locus_analysis",), dependency_overrides=overrides)
     assert plan.steps == ("annot_ldblock", "formatter", "locus_analysis")
@@ -52,7 +52,7 @@ def test_multi_method_cli_lists_missing_references_together(monkeypatch, capsys)
 
     monkeypatch.setattr(sys, "argv", [
         "postgwas pipeline", "--modules", "locus_analysis", "--methods",
-        "region", "standard", "cojo-slct",
+        "region", "standard", "cojo-slct", "--ld-block-annotation", "refresh",
     ])
     with pytest.raises(SystemExit) as error:
         main()
@@ -123,7 +123,7 @@ def test_locus_help_puts_method_first_and_scopes_annotation_options():
     for method in ("region", "standard", "cojo-slct"):
         help_text = subprocess.check_output(
             [sys.executable, "-m", "postgwas", "pipeline", "--methods", method,
-             "--modules", "locus_analysis", "--help"],
+             "--modules", "locus_analysis", "--ld-block-annotation", "refresh", "--help"],
             text=True,
         )
         options = help_text.partition("Workflow examples")[0]
@@ -156,7 +156,7 @@ def test_all_methods_expand_before_planning_and_parsing():
     assert args.clumping_methods == ["region", "standard", "cojo-slct"]
     overrides = resolve_pipeline_dependency_overrides(("--methods", "all"), load_configuration())
     plan = build_pipeline_plan(("locus_analysis",), dependency_overrides=overrides)
-    assert plan.steps == ("annot_ldblock", "formatter", "locus_analysis")
+    assert plan.steps == ("formatter", "locus_analysis")
 
 
 def test_all_methods_cannot_be_combined_with_an_individual_method():
@@ -339,11 +339,12 @@ def test_formatter_shares_one_vcf_query_with_locus_methods_and_resumes(tmp_path,
     fixture = Path(__file__).parent / "fixtures/formatting/harmonised.vcf"
     source = tmp_path / "annotated.vcf"
     source.write_text(fixture.read_text().replace(
-        "#CHROM", '##INFO=<ID=EUR_LDblock,Number=1,Type=String,Description="EUR block">\n#CHROM',
+        "#CHROM", '##INFO=<ID=eUr_ldBLOCK,Number=1,Type=String,Description="EUR block">\n#CHROM',
         1,
-    ).replace("PASS\t.\tES:", "PASS\tEUR_LDblock=EUR-1_0_500\tES:", 1))
+    ).replace("PASS\t.\tES:", "PASS\teUr_ldBLOCK=EUR-1_0_500\tES:", 1))
     configuration = load_configuration(cli_overrides={
         "modules.locus_analysis.methods": ["region", "standard", "cojo-slct"],
+        "modules.locus_analysis.ld_block_annotation": "reuse",
     })
     locus = configuration.modules.locus_analysis
 
@@ -362,13 +363,16 @@ def test_formatter_shares_one_vcf_query_with_locus_methods_and_resumes(tmp_path,
         return query(*args, **kwargs)
 
     monkeypatch.setattr(table, "extract_vcf_table", counted_query)
-    monkeypatch.setattr(runners, "_validate_current_pipeline_vcf", lambda *a: None)
+    monkeypatch.setattr(runners, "_validate_current_pipeline_vcf", lambda *a: {
+        "indexed": SimpleNamespace(header=source.read_text().split("#CHROM", 1)[0]),
+    })
     monkeypatch.setattr(runners, "configure_reference_variant_identifiers", lambda *a: None)
 
     def run_pipeline_formatter():
         pipeline_args = args(tmp_path / "shared")
         pipeline_args.modules = ["locus_analysis", "formatter"]
         pipeline_args.clumping_methods = locus.methods
+        pipeline_args.ld_block_annotation = locus.ld_block_annotation
         evidence = SimpleNamespace(resources=SimpleNamespace(
             configuration=configuration,
             cojo_reference_validation=SimpleNamespace(prefix=tmp_path / "reference"),
@@ -381,13 +385,16 @@ def test_formatter_shares_one_vcf_query_with_locus_methods_and_resumes(tmp_path,
     result = run_pipeline_formatter()
     gcta = result["gcta_gene"]
     assert len(calls) == 1
-    assert list(calls[0].values()).count("%INFO/EUR_LDblock") == 1
+    assert list(calls[0].values()).count("%INFO/eUr_ldBLOCK") == 1
     assert Path(gcta["summary_statistics_input_file"]).read_bytes() == Path(
         baseline["gcta_gene"]["summary_statistics_input_file"]
     ).read_bytes()
 
     shared = gcta["locus_projection"]
-    region, standard, rows = common.formatter_locus_projections(shared, locus)
+    expression = common.resolve_region_ld_block_expression(locus, source.read_text())
+    region, standard, rows = common.formatter_locus_projections(
+        shared, locus, ld_block_expression=expression,
+    )
     assert rows == gcta["rows_in"]
     assert region["EUR_LDblock"].null_count() > 0
     assert region["EUR_LDblock"][0] == "EUR-1_0_500"
@@ -395,7 +402,7 @@ def test_formatter_shares_one_vcf_query_with_locus_methods_and_resumes(tmp_path,
     def run_locus_components(directory, region_projection=None, standard_projection=None):
         region_results = ld_clump_by_regions(
             source, str(directory), "STUDY", population="EUR", bcftools=bcftools,
-            configuration=locus, projection=region_projection,
+            configuration=locus, projection=region_projection, ld_block_expression=expression,
         )
         standard_file, _ = vcf_to_standard_ldclump(
             source, str(directory), "STUDY", bcftools,
@@ -414,3 +421,162 @@ def test_formatter_shares_one_vcf_query_with_locus_methods_and_resumes(tmp_path,
     assert resumed["gcta_gene"]["resumed"]
     assert resumed["gcta_gene"]["locus_projection"] == shared
     assert len(calls) == 1
+
+
+def test_ld_block_reuse_matches_header_tag_text_and_rejects_ambiguity():
+    import pytest
+
+    from postgwas.modules.locus_analysis.common import (
+        LDClumpingError,
+        resolve_region_ld_block_expression,
+    )
+
+    config = load_configuration().modules.locus_analysis
+    line = '##INFO=<ID=eUr_ldBLOCK,Description="LD block",Type=String,Number=1>'
+    header = "\n".join(("##fileformat=VCFv4.2", "##source=test", line, "#CHROM"))
+    assert resolve_region_ld_block_expression(config, header) == "%INFO/eUr_ldBLOCK"
+    assert resolve_region_ld_block_expression(config, "\n" * 20 + line) == "%INFO/eUr_ldBLOCK"
+    with pytest.raises(LDClumpingError, match="multiple case-insensitive matches"):
+        resolve_region_ld_block_expression(config, header + "\n" + line.replace("eUr_ldBLOCK", "EUR_LDblock"))
+    with pytest.raises(LDClumpingError, match="INFO/EUR_LDblock is missing"):
+        resolve_region_ld_block_expression(config, header.replace("eUr_ldBLOCK", "AFR_LDblock"))
+    with pytest.raises(LDClumpingError, match="Number=1 and Type=String"):
+        resolve_region_ld_block_expression(config, header.replace("Number=1", "Number=2"))
+
+
+def test_ld_block_pipeline_uses_existing_tag_or_annotates_from_beds(tmp_path, monkeypatch):
+    import sys
+
+    from postgwas.modules.locus_analysis import cli as locus_cli
+    from postgwas.pipeline import cli as pipeline_cli
+
+    source = tmp_path / "study.vcf.gz"
+    source.write_bytes(b"VCF placeholder")
+    bed = tmp_path / "blocks"
+    bed.mkdir()
+    arguments = [
+        "postgwas pipeline", "--modules", "locus_analysis", "--methods", "region",
+        "--vcf", str(source), "--dataset-id", "STUDY",
+        "--output-directory", str(tmp_path / "out"),
+    ]
+    results = []
+    reads = []
+
+    def record_plan(args, plan, configuration):
+        results.append(plan.steps)
+
+    def header(*args, **kwargs):
+        reads.append(args[0])
+        return header_text
+
+    monkeypatch.setattr(pipeline_cli, "_prepare_and_execute_pipeline", record_plan)
+    monkeypatch.setattr("postgwas.core.vcf.read_vcf_header", header)
+    monkeypatch.setattr("postgwas.core.paths.resolve_executable", lambda *a, **k: "bcftools")
+
+    header_text = '##INFO=<ID=eUr_ldBLOCK,Number=1,Type=String,Description="LD block">'
+    monkeypatch.setattr(sys, "argv", arguments + ["--ld-region-dir", str(bed)])
+    pipeline_cli.main()
+    assert results[-1] == ("locus_analysis",)
+    assert reads == [str(source)]
+
+    header_text = header_text.replace("eUr_ldBLOCK", "AFR_LDblock")
+    pipeline_cli.main()
+    assert results[-1] == ("annot_ldblock", "locus_analysis")
+    assert reads == [str(source), str(source)]
+
+    monkeypatch.setattr(sys, "argv", arguments + [
+        "--ld-block-annotation", "refresh", "--ld-region-dir", str(bed),
+    ])
+    pipeline_cli.main()
+    assert results[-1] == ("annot_ldblock", "locus_analysis")
+    assert len(reads) == 2
+    assert locus_cli.get_ld_clumping_pipeline_dependency_overrides(
+        ["--methods", "region"], load_configuration(),
+    ) == {"locus_analysis": ()}
+
+
+def test_region_pipeline_reuses_mixed_case_tag_and_refresh_requires_beds(tmp_path):
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import pytest
+
+    bcftools = shutil.which("bcftools")
+    if not bcftools:
+        pytest.skip("bcftools is required for a real annotated VCF")
+
+    fixture = Path(__file__).parent / "fixtures/formatting/harmonised.vcf"
+    source = tmp_path / "annotated.vcf"
+    source.write_text(fixture.read_text().replace(
+        "#CHROM", '##INFO=<ID=eUr_LdBlOcK,Number=1,Type=String,Description="Block">\n#CHROM', 1,
+    ).replace("PASS\t.\tES:", "PASS\teUr_LdBlOcK=EUR-1_0_500\tES:", 1))
+    vcf = source.with_suffix(".vcf.gz")
+    subprocess.run([bcftools, "view", "-Oz", "-o", str(vcf), str(source)], check=True)
+    subprocess.run([bcftools, "index", "--tbi", str(vcf)], check=True)
+
+    output = tmp_path / "results"
+    command = [
+        sys.executable, "-m", "postgwas", "pipeline",
+        "--modules", "locus_analysis", "--methods", "region",
+        "--vcf", str(vcf), "--dataset-id", "STUDY", "--population", "EUR",
+        "--output-directory", str(output),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not list(output.glob("*_annot_ldblock"))
+    assert len(list(output.rglob("*_Locus_Analysis_Report.html"))) == 1
+    assert any(
+        "eUr_LdBlOcK" in path.read_text()
+        for path in output.rglob("*_locus_analysis.log")
+    )
+
+    refresh = subprocess.run(
+        command + ["--ld-block-annotation", "refresh"], capture_output=True, text=True,
+    )
+    assert refresh.returncode == 2
+    assert "Required argument not provided: --ld-region-dir" in " ".join(
+        (refresh.stdout + refresh.stderr).split()
+    )
+
+    bgzip = shutil.which("bgzip")
+    tabix = shutil.which("tabix")
+    if not bgzip or not tabix:
+        return
+    bed_dir = tmp_path / "beds"
+    bed_dir.mkdir()
+    bed = bed_dir / "GRCh37_EUR_ldetect.bed.gz"
+    with bed.open("wb") as stream:
+        subprocess.run(
+            [bgzip, "-c"], input=b"1\t0\t500\tEUR-1_0_500\n",
+            stdout=stream, check=True,
+        )
+    subprocess.run([tabix, "-p", "bed", str(bed)], check=True)
+
+    unannotated = tmp_path / "unannotated.vcf.gz"
+    subprocess.run([bcftools, "view", "-Oz", "-o", str(unannotated), str(fixture)], check=True)
+    subprocess.run([bcftools, "index", "--tbi", str(unannotated)], check=True)
+    fallback = command.copy()
+    fallback[fallback.index("--vcf") + 1] = str(unannotated)
+    fallback[fallback.index("--output-directory") + 1] = str(tmp_path / "fallback")
+    missing = subprocess.run(fallback, capture_output=True, text=True)
+    assert missing.returncode != 0
+    assert "INFO/EUR_LDblock is missing" in " ".join((missing.stdout + missing.stderr).split())
+
+    bed_options = ["--ld-region-dir", str(bed_dir), "--ld-block-populations", "EUR"]
+    result = subprocess.run(fallback + bed_options, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert len(list((tmp_path / "fallback").glob("*_annot_ldblock"))) == 1
+
+    refresh = command.copy()
+    refresh[refresh.index("--output-directory") + 1] = str(tmp_path / "refreshed")
+    result = subprocess.run(
+        refresh + ["--ld-block-annotation", "refresh", *bed_options],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    refreshed = next((tmp_path / "refreshed").glob("*_annot_ldblock/*_ldblock.vcf.gz"))
+    header = subprocess.check_output([bcftools, "view", "-h", str(refreshed)], text=True)
+    assert "##INFO=<ID=EUR_LDblock," in header
+    assert "##INFO=<ID=eUr_LdBlOcK," not in header

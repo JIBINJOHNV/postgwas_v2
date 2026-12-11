@@ -60,14 +60,26 @@ fields are converted and validated. This preserves contig labels such as `X`,
 `Y`, and `MT` even when the schema-inference window contains only autosomes.
 
 When Locus Analysis runs on its own, the selected methods determine the
-prerequisites. `region` adds the LD-block annotation stage.
+prerequisites. By default, `region` reads the selected population's existing
+LD-block INFO tag from the input VCF. If the tag is absent and you supply
+`--ld-region-dir`, the pipeline adds the annotation stage. Select
+`--ld-block-annotation refresh` to annotate every time the stage runs,
+regardless of which tags are present in the input. Refresh requires
+`--ld-region-dir` or `modules.ld_annotation.inputs.ld_region_dir`.
 `cojo-slct` adds the formatter stage to prepare GCTA input. `standard` alone
 reads the harmonised VCF and its pairwise-LD reference directly. Other
 requested pipeline targets may add their own prerequisites.
 
-For `region`, supply the build- and population-matched BED directory.
-The annotation step writes the `INFO/<POP>_LDblock` field used for pruning.
-Include the pruning `--population` in `--ld-block-populations`.
+For `region` in `refresh` mode, supply the build- and
+population-matched BED directory. Include the pruning `--population` in
+`--ld-block-populations`. To reuse annotations directly, supply a VCF with
+the selected population's LD-block INFO declaration and usable values on
+variant records. PostGWAS matches the tag by text regardless of its position
+in the header or its letter case, then queries the exact spelling stored in
+the VCF. The tag must declare `Number=1` and `Type=String`, and the VCF build
+must match the run configuration. If the tag is missing and no BED directory
+is supplied, the pipeline stops before locus analysis. If the tag is declared
+but has no usable values, supply the BEDs and use `refresh`.
 
 The `standard` method requires a prepared LD-reference directory containing:
 
@@ -129,6 +141,7 @@ postgwas pipeline \
   --methods region \
   --modules locus_analysis \
   --vcf STUDY_GRCh37_merged.vcf.gz \
+  --ld-block-annotation refresh \
   --ld-region-dir reference/ld_blocks \
   --ld-block-populations EUR \
   --genome-build GRCh37 \
@@ -172,6 +185,7 @@ postgwas pipeline \
   --methods region standard \
   --modules locus_analysis \
   --vcf STUDY_GRCh37_merged.vcf.gz \
+  --ld-block-annotation refresh \
   --ld-region-dir reference/ld_blocks \
   --ld-block-populations EUR \
   --ld-folder reference/pairwise_ld \
@@ -180,6 +194,25 @@ postgwas pipeline \
   --dataset-id STUDY \
   --output-directory results/combined_clumping_pipeline
 ```
+
+#### Region-based pruning with existing LD-block annotations
+
+```console
+postgwas pipeline \
+  --methods region \
+  --ld-block-annotation reuse \
+  --modules locus_analysis \
+  --vcf STUDY_GRCh37_ldblock.vcf.gz \
+  --genome-build GRCh37 \
+  --population EUR \
+  --dataset-id STUDY \
+  --output-directory results/loci
+```
+
+For all three methods with an annotated VCF, add `--ld-block-annotation reuse`
+to the all-methods command below in place of `--ld-block-annotation refresh` and omit the LD-block BED options. Keep the
+pairwise LD reference and COJO PLINK prefix. `--overwrite` controls whether
+previous pipeline outputs are replaced. It can be combined with `reuse`.
 
 #### All three methods
 
@@ -190,6 +223,7 @@ postgwas pipeline \
   --methods region standard cojo-slct \
   --modules locus_analysis \
   --vcf STUDY_GRCh37_merged.vcf.gz \
+  --ld-block-annotation refresh \
   --ld-region-dir reference/ld_blocks \
   --ld-block-populations EUR \
   --ld-folder reference/pairwise_ld \
@@ -280,15 +314,16 @@ YAML. Select the pipeline target with `--modules locus_analysis`.
 
 ### LD-block annotation for region pruning
 
-Region pruning requires both the BED directory and the resolved list of
-populations to annotate. Supply `--ld-region-dir` and
-`--ld-block-populations` or set
+When the pipeline runs annotation, it requires the BED directory and a
+resolved list of populations. Supply `--ld-region-dir` and, if needed,
+`--ld-block-populations`, or set
 `modules.ld_annotation.inputs.ld_region_dir` and
 `modules.ld_annotation.populations` in the run YAML. These settings also
 apply when LD-block annotation is requested separately in a larger pipeline.
 
 | Option | What it does | Default or requirement |
 | --- | --- | --- |
+| `--ld-block-annotation {reuse,refresh}` | Reuses an existing tag, or annotates from supplied BED files when the tag is absent. `refresh` always annotates from the BED files. Applies when `region` is selected. Set `modules.locus_analysis.ld_block_annotation` in YAML for the same behavior. | `reuse` |
 | `--ld-region-dir PATH` | Supplies the LD-block BED directory for pipeline annotation. The files must match the build and populations, for example `GRCh37_EUR_ldetect.bed.gz`. See [LD Annotation](ld-annotation.md). | Required when `region` is selected and the pipeline runs LD-block annotation. |
 | `--ld-block-populations POPULATION [POPULATION ...]` | Selects which populations to annotate. Supply a BED file for each chosen population and include the `--population` used for region pruning. | Required for annotation. Packaged default `EUR AFR EAS`. |
 

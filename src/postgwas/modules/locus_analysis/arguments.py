@@ -29,7 +29,9 @@ class _LocusMethodSelection(argparse.Action):
         setattr(namespace, self.dest, list(methods))
 
 
-def get_locus_analysis_parser(add_help=False, *, configuration=None, filtering_selected=False):
+def get_locus_analysis_parser(
+    add_help=False, *, configuration=None, filtering_selected=False, pipeline=True,
+):
     """Return YAML-backed locus analysis options without argparse defaults."""
     from postgwas.config import load_configuration
     from postgwas.core.ui import help_with_default
@@ -63,6 +65,18 @@ def get_locus_analysis_parser(add_help=False, *, configuration=None, filtering_s
             " ".join(defaults.methods),
         ),
     )
+    if pipeline:
+        selection.add_argument(
+            "--ld-block-annotation", choices=("reuse", "refresh"),
+            default=argparse.SUPPRESS,
+            help=help_with_default(
+                "For region analysis, reuse the selected population's LD-block "
+                "INFO tag. If the tag is absent, reuse annotates when a BED "
+                "directory is supplied. Refresh always annotates and requires "
+                "--ld-region-dir or its run configuration value",
+                defaults.ld_block_annotation,
+            ),
+        )
     general = parser.add_argument_group("Locus Analysis")
     general.add_argument(
         "--lead-p", metavar="P", type=float, default=argparse.SUPPRESS,

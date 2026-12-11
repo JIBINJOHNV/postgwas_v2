@@ -349,7 +349,7 @@ def sumstat_summary_arg_parser(*, configuration=None, paired_defaults=None) -> a
 
 # --- 1. BASE PARSER FOR STEP 2 ARGUMENTS ---
 
-def get_annot_ldblock_parser(add_help=False):
+def get_annot_ldblock_parser(add_help=False, *, required=True):
     """
     Returns the core ArgumentParser for annot_ldblock arguments, structured using a group.
     """
@@ -418,7 +418,7 @@ def get_annot_ldblock_parser(add_help=False):
             "[bright_yellow]Every BED file must have been generated for the same "
             "genome build declared inside the input GWAS-VCF; PostGWAS cannot "
             "infer a BED file's build from its coordinates.[/bright_yellow]",
-            required=True,
+            required=required,
         ),
     )
 

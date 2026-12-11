@@ -545,7 +545,7 @@ def _log_ldsc_sample_prevalence(logger, result, module):
     )
 
 
-def _configure_locus_projection(module, locus, *, dataset_id, logger):
+def _configure_locus_projection(module, locus, *, dataset_id, logger, ld_block_expression=None):
     """Add only the VCF expressions needed by the selected locus methods."""
     from postgwas.modules.locus_analysis.common import (
         region_query_columns,
@@ -563,7 +563,8 @@ def _configure_locus_projection(module, locus, *, dataset_id, logger):
     region = "region" in locus.methods
     population = locus.population.value
     required = (
-        region_query_columns(locus, population) if region else standard_query_columns(locus)
+        region_query_columns(locus, population, ld_block_expression=ld_block_expression)
+        if region else standard_query_columns(locus)
     )
     if region and "standard" in locus.methods:
         required.update(standard_query_columns(locus))
@@ -592,6 +593,7 @@ def run_formatter_direct(
     emit_terminal_summary: bool = True,
     include_html: bool = True,
     locus=None,
+    locus_ld_block_expression=None,
 ):
     """Create all requested tool inputs from one checked VCF extraction."""
     pipeline_mode = ctx is not None
@@ -721,7 +723,10 @@ def run_formatter_direct(
             "variant_identifiers": identifier_policy,
         })
         if locus is not None and "gcta_gene" in selected:
-            _configure_locus_projection(module, locus, dataset_id=dataset_id, logger=logger)
+            _configure_locus_projection(
+                module, locus, dataset_id=dataset_id, logger=logger,
+                ld_block_expression=locus_ld_block_expression,
+            )
         configuration.modules.formatting = module
         output_destinations = _validate_output_destinations(
             output_directory,

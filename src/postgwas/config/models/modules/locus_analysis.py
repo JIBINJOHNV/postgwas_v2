@@ -457,6 +457,7 @@ class LDClumpingConfig(ModuleConfig):
     inputs: LDClumpingInputsConfig
     output_directory: Path | None = None
     methods: list[LDClumpingMethod]
+    ld_block_annotation: Literal["reuse", "refresh"]
     genome_build: GenomeBuild
     population: Population
     lead_pvalue: float = Field(gt=0, le=1, allow_inf_nan=False)

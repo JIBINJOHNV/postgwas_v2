@@ -740,6 +740,13 @@ def main():
             configuration=configuration, reserved_options=reserved_options,
         ))
 
+    if "locus_analysis" in parser_modules and "annot_ldblock" not in parser_modules:
+        from postgwas.cli.common import get_annot_ldblock_parser
+        from postgwas.modules.locus_analysis.cli import resolve_locus_methods
+
+        if "region" in resolve_locus_methods(tuple(sys.argv[1:]), configuration):
+            parent_parsers.append(get_annot_ldblock_parser(required=False))
+
     custom_usage = "postgwas pipeline [options] --modules " + " ".join(
         plan.requested_modules
     )

@@ -370,8 +370,10 @@ def annotate_ldblocks(
 
             commands: list[list[str]] = []
             existing_info = declared_vcf_tag_definitions(header, "INFO")
+            selected_info_ids = {info_id.casefold() for info_id in info_ids.values()}
             refreshed_info_ids = tuple(
-                info_id for info_id in info_ids.values() if info_id in existing_info
+                info_id for info_id in existing_info
+                if info_id.casefold() in selected_info_ids
             )
             if refreshed_info_ids:
                 # bcftools leaves old values on non-overlapping records. Clear

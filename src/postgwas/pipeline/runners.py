@@ -341,16 +341,23 @@ def run_formatter_runner(args, ctx):
         )
     shared_locus = {}
     if "locus_analysis" in active_modules:
-        from postgwas.modules.locus_analysis.common import uses_formatter_locus_projection
+        from postgwas.modules.locus_analysis.common import (
+            resolve_region_ld_block_expression,
+            uses_formatter_locus_projection,
+        )
 
         locus_analysis = load_module_configuration(
             "locus_analysis",
             getattr(args, "run_config", None),
-            cli_overrides=(
-                {"methods": args.clumping_methods}
-                if hasattr(args, "clumping_methods")
-                else None
-            ),
+            cli_overrides={
+                key: getattr(args, option)
+                for key, option in (
+                    ("methods", "clumping_methods"),
+                    ("ld_block_annotation", "ld_block_annotation"),
+                    ("population", "population"),
+                )
+                if hasattr(args, option)
+            },
         )
         if (
             "cojo-slct" in locus_analysis.methods
@@ -361,6 +368,10 @@ def run_formatter_runner(args, ctx):
             active_modules.append("gcta_cojo")
         if uses_formatter_locus_projection(locus_analysis.methods):
             shared_locus["locus"] = locus_analysis
+            if "region" in locus_analysis.methods and locus_analysis.ld_block_annotation == "reuse":
+                shared_locus["locus_ld_block_expression"] = resolve_region_ld_block_expression(
+                    locus_analysis, current_vcf_evidence["indexed"].header,
+                )
     formatting_config = load_module_configuration(
         "formatting", getattr(args, "run_config", None),
     )

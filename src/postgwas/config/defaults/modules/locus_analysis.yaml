@@ -4,6 +4,7 @@ inputs:
   dataset_id: null
 output_directory: null
 methods: [region, standard]
+ld_block_annotation: reuse
 genome_build: GRCh37
 population: EUR
 lead_pvalue: 5.0e-8

@@ -99,6 +99,7 @@ def ld_clump_by_regions(
     *,
     include_report_tables: bool = False,
     projection: pl.DataFrame | None = None,
+    ld_block_expression: str | None = None,
     configuration=None,
     logger=None,
 ):
@@ -121,7 +122,9 @@ def ld_clump_by_regions(
     for path in paths.values():
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    columns = region_query_columns(configuration, population)
+    columns = region_query_columns(
+        configuration, population, ld_block_expression=ld_block_expression,
+    )
     ld_field = region_block_column(population)
     try:
         if projection is None:

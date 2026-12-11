@@ -96,6 +96,14 @@ def _pipeline_checkpoint(
     # This optional handoff must not invalidate checkpoints for other workflows.
     if formatter_runtime.get("locus_projection") is None:
         formatter_runtime.pop("locus_projection", None)
+    locus = resolved.get("modules", {}).get("locus_analysis", {})
+    locus_methods = getattr(args, "clumping_methods", locus.get("methods", ()))
+    if (
+        "locus_analysis" not in plan.active_modules
+        or "region" not in locus_methods
+        or locus.get("ld_block_annotation") == "refresh"
+    ):
+        locus.pop("ld_block_annotation", None)
     checkpoint_configuration = {
         "resolved_configuration": resolved,
         "plan": {
