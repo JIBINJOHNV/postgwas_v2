@@ -559,7 +559,7 @@ def test_invalid_path_does_not_hide_later_row_errors(tmp_path):
 
 @pytest.mark.parametrize("edit", [
     "metadata_before_hash", "metadata_during_hash", "metadata_during_baseline",
-    "content", "missing", "unstable",
+    "replacement_during_baseline", "content", "missing", "unstable",
 ])
 def test_direct_checkpoint_handles_reference_changes_after_preflight(tmp_path, monkeypatch, edit):
     from postgwas.core import checkpointing
@@ -576,6 +576,10 @@ def test_direct_checkpoint_handles_reference_changes_after_preflight(tmp_path, m
         result = original(path, **kwargs)
         if Path(path) == source:
             hashes.append(result["sha256"])
+            if edit == "replacement_during_baseline" and len(hashes) == 1:
+                replacement = source.with_suffix(".replacement")
+                replacement.write_bytes(source.read_bytes())
+                replacement.replace(source)
             if edit == "unstable" or len(hashes) == {
                 "metadata_during_baseline": 1, "metadata_during_hash": 2,
             }.get(edit):
@@ -588,7 +592,7 @@ def test_direct_checkpoint_handles_reference_changes_after_preflight(tmp_path, m
         from postgwas.core.direct_execution import establish_checkpoint_input_baseline
 
         establish_checkpoint_input_baseline()
-        assert len(hashes) == (2 if edit == "metadata_during_baseline" else 1)
+        assert len(hashes) == (2 if edit.endswith("_during_baseline") else 1)
         output.mkdir(parents=True, exist_ok=True)
         (output / "result.tsv").write_text("validated result")
         if edit == "content":

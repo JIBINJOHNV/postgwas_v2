@@ -292,15 +292,6 @@ def _cache_matches_signature(
     )
 
 
-def _same_input_identity_except_ctime(
-    left: Mapping[str, Any], right: Mapping[str, Any] | None,
-) -> bool:
-    """Allow a metadata refresh before analysis while other indicators agree."""
-    return right is not None and all(
-        right.get(key) == value for key, value in left.items() if key != "ctime_ns"
-    )
-
-
 def _scientific_fingerprint(entry: Mapping[str, Any]) -> dict[str, Any]:
     """Keep checkpoint comparison based on canonical path, size, and SHA-256."""
     return {
@@ -662,28 +653,25 @@ class ExecutionCheckpoint:
                 continue
             initial = self._input_start_signatures.get(name)
             trusted = initial is not None and _cache_matches_signature(cached, initial)
-            if not trusted and signature != initial and not (
-                establishing and _same_input_identity_except_ctime(signature, initial)
-            ):
+            if not establishing and not trusted and signature != initial:
                 raise self.error_type(
                     "Tracked input changed while the execution was active: %s"
                     % path
                 )
 
             before = signature
-            # One retry permits a transient metadata update. Late hashing
-            # without a trusted pre-analysis digest must fail closed.
+            # Before analysis a newly available file can supply the baseline.
+            # After analysis we need the original digest or an unchanged
+            # signature to establish that the checkpoint still represents it.
             for _ in range(2 if establishing or trusted else 1):
                 fingerprint = file_fingerprint(path, error_type=self.error_type)
                 after = _required_input_signature(path, error_type=self.error_type)
-                if after == before and (
-                    trusted or _same_input_identity_except_ctime(after, initial)
-                ):
+                if after == before:
                     break
                 before = after
             else:
                 raise self.error_type(
-                    "Tracked input changed while its SHA-256 was calculated: %s. "
+                    "Could not obtain a stable SHA-256 for tracked input: %s. "
                     "Use a stable copy of this input and retry." % path
                 )
             if trusted:
@@ -695,6 +683,12 @@ class ExecutionCheckpoint:
                 self.logger.record(
                     "CHECKSUM", subject,
                     action="input_metadata_changed_content_verified", path=str(path),
+                )
+            elif establishing and after != initial:
+                self.logger.record(
+                    "CHECKSUM", subject,
+                    action="input_baseline_established_after_metadata_change",
+                    path=str(path),
                 )
             cached = {**after, "sha256": fingerprint["sha256"]}
             self._input_start_signatures[name] = after
@@ -835,7 +829,7 @@ class ExecutionCheckpoint:
                 ),
             )
 
-        current_inputs = self._input_fingerprints()
+        current_inputs = self._input_fingerprints(establishing=True)
         recorded_inputs = document.get("inputs")
         if isinstance(recorded_inputs, Mapping):
             for name, recorded in recorded_inputs.items():
