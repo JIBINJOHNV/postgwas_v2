@@ -33,7 +33,7 @@ _CHROMOSOME = (
     ("Load chromosome", "Read the typed chromosome partition prepared at study level.", (), None),
     ("Reference resources", "Recheck the configured resources for this chromosome and genome build.", (), None),
     ("Effect-scale conversion", "Apply the study-level effect and SE-scale decisions before any allele swap.", ("effect.",), "beta_or_oddsratio_qc"),
-    ("Allele alignment and effect frequency", "Match reference alleles, resolve strand and palindromic orientation, validate frequency interpretation, apply EAF policies, and apply optional palindromic SNP removal.", ("strand.", "eaf.", "duplicates.", "allele.remove_palindromic", "allele.palindromic_maf_min"), "eaf_qc"),
+    ("Effect allele frequency and allele alignment", "Match reference alleles, resolve strand and palindromic orientation, validate frequency interpretation, apply EAF policies, and apply optional palindromic SNP removal.", ("strand.", "eaf.", "duplicates.", "allele.remove_palindromic", "allele.palindromic_maf_min"), "eaf_qc"),
     ("Sample size", "Use the configured counts and trait type, then apply the recorded missingness plan and sample-size checks.", ("sample_size.",), "sample_size_qc"),
     ("Recover BETA or SE from Z", "Use the applicable supplied-BETA/SE/Z combination; reconstruct both only when needed and permitted, with the recorded method and assumptions.", ("effect_from_z.",), "effect_from_z_qc"),
     ("P-value normalization", "Apply the study-level p-value scale decision and validate or transform values under the resolved policies.", ("pvalue.",), "pval_detection_and_conversion_qc"),

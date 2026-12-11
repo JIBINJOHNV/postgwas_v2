@@ -1372,3 +1372,32 @@ def test_terminal_and_flat_reports_reuse_final_strand_counts(
 
     monkeypatch.setattr(qc_reporting, "summarise_strand_orientation", unexpected_aggregation)
     assert reports(saved_dataset) == (legacy_terminal, legacy_record)
+
+
+def test_regenerated_qc_counts_appear_in_outcomes_and_pvalue_audit(tmp_path):
+    import json
+    from postgwas.modules.harmonisation.html_report import render_run_report
+
+    thresholds = {"genome_wide": 5e-8, "suggestive": 1e-5, "nominal": 0.05}
+    qc_path = tmp_path / "qc.json"
+    qc_path.write_text(json.dumps({
+        "genome_build": "GRCh38",
+        "raw": {"num_records": 130, "num_snps": 125, "num_indels": 5},
+        "qc_passed": {"num_records": 121, "num_snps": 121, "num_indels": 0},
+        "qc_passed_pvalue_counts": {
+            "thresholds": thresholds,
+            "counts": {"snp": {"genome_wide": 17, "suggestive": 23, "nominal": 99}},
+        },
+    }), encoding="utf-8")
+    manifest = {
+        "qc_assessment": {"reports": {"json": qc_path.name}},
+        "pvalue_stage_counts": {"thresholds": thresholds, "stages": {}},
+    }
+    record = {"dataset_id": "study", "manifest": str(tmp_path / "run_manifest.json")}
+    html = render_run_report([record], {"study": manifest})
+    top, audit = html.split('id="pvalue-stage-audit"', 1)
+    assert "121 (96.80%)" in top and "0 (0.00%)" in top
+    assert 'GRCh38 VCF · passed QC' in audit
+    assert "SNPs · Genome-wide significant</td><td>17" in audit
+    assert "Indels · Nominally significant</td><td>0" in audit
+    assert "report_context" not in manifest

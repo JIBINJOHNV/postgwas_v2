@@ -27,6 +27,7 @@ from postgwas.modules.harmonisation.pvalue_stage_counts import (
 from postgwas.modules.qc_summary.reporting import format_metric_percent, palindromic_report_fields
 from postgwas.modules.harmonisation.qc_reporting import (
     REFERENCE_ALLELE_MATCH_DEFINITION, REFERENCE_ALLELE_MATCH_LABEL, effect_allele_match_counts,
+    load_qc_assessment_report,
 )
 from postgwas.modules.harmonisation.report_steps import (
     chromosome_steps, dataset_steps, post_merge_steps, pre_vcf_audit_evidence, summarise_chromosome_evidence,
@@ -1325,6 +1326,16 @@ def _document(
 """ % (escape(title), WORKFLOW_REPORT_STYLES, header, provenance, body, escape(footer))
 
 
+def _with_saved_qc_assessment(record, manifest):
+    """Hydrate saved evidence once at the report boundary."""
+    context = manifest.get("report_context") or {}
+    if context.get("qc_assessment"):
+        return manifest
+    manifest_path = Path(record["manifest"]) if record.get("manifest") else None
+    assessment = load_qc_assessment_report(manifest_path, manifest, required=False)
+    return {**manifest, "report_context": {**context, "qc_assessment": assessment}} if assessment else manifest
+
+
 def _outcome_assessment(manifest):
     return (manifest.get("report_context") or {}).get("qc_assessment") or {}
 
@@ -1546,6 +1557,7 @@ def render_dataset_report(
     *, report_path: str | Path | None = None,
 ) -> str:
     """Render one complete dataset report from already-persisted evidence."""
+    manifest = _with_saved_qc_assessment(record, manifest)
     dataset_id = str(record.get("dataset_id") or manifest.get("sample_id") or "Dataset")
     record = {**record, "dataset_id": dataset_id, "status": record.get("status") or manifest.get("status")}
     report_path = report_path or record.get("html_report")
@@ -1691,6 +1703,34 @@ def _pvalue_stage_tables(columns, *, supplemental=False):
         if supplemental:
             supplemental_rows.extend((label if index == 0 else "", name, *(getter(r, m) for r, m in columns))
                                      for index, (name, getter) in enumerate(rows))
+    qc_rows_by_dataset = []
+    for audit, (_, manifest) in zip(audits, columns):
+        assessment = _outcome_assessment(manifest)
+        build = assessment.get("genome_build") or manifest.get("qc_genome_build")
+        stage = f"{build} VCF · passed QC"
+        qc_rows_by_dataset.append({
+            (label, variant): values
+            for label, variant, *values in _outcome_pvalue_rows(audit, (), build, assessment)
+            if label == stage
+        })
+    qc_stages = dict.fromkeys(
+        stage for evidence in qc_rows_by_dataset for stage, _ in evidence
+    )
+    for label in qc_stages:
+        qc_rows = [
+            (f"{variant} · {metric}", *(evidence.get((label, variant), (None,) * 4)[index]
+                                        for evidence in qc_rows_by_dataset))
+            for variant in ("SNPs", "Indels")
+            for index, metric in enumerate(metrics[:4])
+        ]
+        if supplemental:
+            supplemental_rows.extend(
+                (label if index == 0 else "", *row) for index, row in enumerate(qc_rows)
+            )
+        else:
+            body += f"<h4>{escape(label)}</h4>" + _data_table(
+                ("Metric", *(str(record.get("dataset_id")) for record, _ in columns)), qc_rows,
+            )
     if supplemental:
         return body + _data_table(
             ("Stage", "Metric", *(str(record.get("dataset_id")) for record, _ in columns)),
@@ -2572,18 +2612,12 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
             + '</section>')
 
 
-def _transposed_significance_table(stage_titles, cutoffs, rows):
-    pairs = tuple(zip(rows[::2], rows[1::2]))
-    groups = tuple((snps[0], 2) for snps, _ in pairs)
-    transposed = [
-        (stage, cutoff, *(row[2 + stage_index * len(cutoffs) + cutoff_index]
-                          for pair in pairs for row in pair))
-        for stage_index, stage in enumerate(stage_titles)
-        for cutoff_index, cutoff in enumerate(cutoffs)
-    ]
+def _stage_significance_table(stage_titles, cutoffs, rows):
+    groups = tuple((stage, len(cutoffs)) for stage in stage_titles)
+    columns = cutoffs * len(groups)
     return '<div class="compact-significance"><h3>P-value counts by stage</h3>' + _data_table(
-        ("Stage", "Cutoff", *(("SNPs", "Indels") * len(groups))), transposed,
-        numeric_columns=range(2, 2 + 2 * len(groups)), column_groups=groups,
+        ("Dataset", "Variant type", *columns), rows,
+        numeric_columns=range(2, 2 + len(columns)), column_groups=groups, paired_labels=True,
     ) + '</div>'
 
 
@@ -2591,7 +2625,6 @@ def _run_outcome_front(records, manifests, diagnostics=None):
     """Show paired SNP and indel rows before the comparison tables."""
     counts = []
     significance = {}
-    indexed = []
     for record in records:
         name = str(record.get("dataset_id"))
         manifest = manifests.get(name) or {}
@@ -2602,9 +2635,13 @@ def _run_outcome_front(records, manifests, diagnostics=None):
         original, sent, *outputs = _outcome_stage_rows(record, manifest, build, raw)
         vcf = next((row for row in outputs if row[0] == f"{build} VCF file"), (None,) * 5)
         assessed = (raw.get("num_records", vcf[1]), raw.get("num_snps", vcf[2]), raw.get("num_indels", vcf[3]))
-        files = list(_outcome_vcf_files(manifest))
-        if files:
-            indexed.append((name, f"{sum(index is not None for _, _, index in files)} / {len(files)}"))
+        population_evidence = manifest.get("population_frequency_qc") or {}
+        population = record.get("closest_population") or population_evidence.get("closest_population")
+        correlation = (population_evidence.get("populations") or {}).get(population, {}).get("pearson_correlation")
+        closest = (
+            f"{population} ({correlation:.2%})"
+            if population and isinstance(correlation, (float, int)) and math.isfinite(correlation) else population
+        )
         audit = manifest.get("pvalue_stage_counts") or {}
         thresholds = audit.get("thresholds") or {}
         pvalue_rows = {
@@ -2614,31 +2651,25 @@ def _run_outcome_front(records, manifests, diagnostics=None):
         stages = (original[0], sent[0], f"{build} VCF file", f"{build} VCF · passed QC")
         for position, (variant, metric) in enumerate((("SNPs", "num_snps"), ("Indels", "num_indels"))):
             dataset_cell = name if position == 0 else ""
-            counts.append((dataset_cell, variant,
+            type_label = "SNVs" if position == 0 else variant
+            counts.append((dataset_cell, type_label,
                 _type_count_and_percent(original[position + 2], original[1]),
                 _type_count_and_percent(sent[position + 2], sent[1]),
                 _type_count_and_percent(assessed[position + 1], assessed[0]),
                 _type_count_and_percent(passed.get(metric), assessed[position + 1]),
+                closest if position == 0 else "",
             ))
             if thresholds:
                 significance.setdefault(significance_headers(thresholds), []).append((
-                    dataset_cell, variant, *(value for stage in stages
+                    dataset_cell, type_label, *(value for stage in stages
                                              for value in pvalue_rows.get((stage, variant), (None, None, None))),
                 ))
 
-    stage_titles = ("Original summary statistics", "Sent to GWAS-to-VCF", "VCF assessed for QC", "Passed QC")
-    body = _data_table(("Dataset", "Variant type", *stage_titles), counts,
+    stage_titles = ("Original summary statistics", "Sent to GWAS-to-VCF", "Variants in VCF", "VCF variants passed QC")
+    body = _data_table(("Dataset", "Variant type", *stage_titles, "Closest population"), counts,
                        numeric_columns=range(2, 6), paired_labels=True)
-    body += ('<p class="section-note">Original, conversion and VCF percentages are shares of all records at that stage. '
-             'The last column is the QC pass rate within the variant type. A dash indicates no records in the denominator.</p>')
     for cutoffs, rows in significance.items():
-        body += _transposed_significance_table(stage_titles, cutoffs, rows)
-    if significance:
-        body += '<p class="section-note">Cutoffs are genome-wide, suggestive and nominal within each stage. Counts overlap.</p>'
-    if indexed:
-        body += '<p class="section-note">Indexed VCFs · ' + escape(
-            " · ".join(f"{name} {count}" for name, count in indexed)
-        ) + '</p>'
+        body += _stage_significance_table(stage_titles, cutoffs, rows)
     return '<section class="overview" id="dataset-outcomes" data-postgwas-static-tables><h2>Dataset outcomes</h2>' + body + '</section>' + (
         _pre_vcf_audit_report(records, manifests, diagnostics)
     )
@@ -2667,6 +2698,12 @@ _COMPACT_RUN_STYLES = """
 .compact-run th, .compact-run td { font-size: .8125rem; padding: .38rem .55rem; }
 .compact-run .run-matrix th { overflow-wrap: anywhere; }
 .compact-run .run-matrix nav, .compact-run > .run-primary-nav { display: none; }
+.compact-run #dataset-outcomes th, .compact-run #dataset-outcomes td,
+.compact-run #pvalue-stage-audit th, .compact-run #pvalue-stage-audit td {
+  font-size: .75rem;
+  line-height: 1.3;
+  padding: .26rem .38rem;
+}
 """
 
 
@@ -2678,6 +2715,12 @@ def render_run_report(
     csv_evidence: dict[str, dict[str, str]] | None = None,
 ) -> str:
     """Render one multi-dataset report containing every selected dataset."""
+    manifests = {
+        str(record.get("dataset_id")): _with_saved_qc_assessment(
+            record, manifests.get(str(record.get("dataset_id"))) or {},
+        )
+        for record in records
+    }
     diagnostics = {}
     quality_control = _run_primary_sections(records, manifests, pre_vcf_diagnostics=diagnostics)
     comparison = _run_outcome_front(records, manifests, diagnostics)
@@ -2685,7 +2728,7 @@ def render_run_report(
         [(record, manifests.get(str(record.get("dataset_id"))) or {}) for record in records], supplemental=True,
     )
     pvalue_audit = (
-        '<details class="overview" id="pvalue-stage-audit"><summary>Additional P-value audit</summary>'
+        '<details class="overview" id="pvalue-stage-audit"><summary>P-value counts by stage</summary>'
         + supplemental + '</details>' if supplemental else ""
     )
     if csv_evidence is not None:

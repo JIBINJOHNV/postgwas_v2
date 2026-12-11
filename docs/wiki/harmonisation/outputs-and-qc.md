@@ -234,7 +234,11 @@ Dataset-specific detail sits beside the relevant section. Expand **Study and
 run** for timings and chromosome coverage, **Study-wide decisions** for the
 recorded interpretation, and **Strand and allele-frequency harmonisation** for
 orientation checks and disagreements. The P-value section includes stage counts
-and zero-P recovery. VCF QC includes output counts by build, reference-population
+and zero-P recovery. Both **Dataset outcomes** and **P-value counts by stage**
+show the QC-passed SNP and indel counts for the assessed VCF build, including
+the genome-wide, suggestive, and nominal P-value cutoffs. The saved QC
+assessment supplies these counts when the HTML is regenerated. VCF QC includes
+output counts by build, reference-population
 similarity and rule-specific QC. Further detail covers
 export, liftover, and sample-size handling.
 

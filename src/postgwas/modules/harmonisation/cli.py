@@ -44,6 +44,7 @@ from postgwas.modules.harmonisation.policies import (
 from postgwas.modules.harmonisation.allele_frequency import StudyAlleleFrequencyError
 from postgwas.modules.harmonisation.errors import SummaryStatisticsReadError
 from postgwas.modules.harmonisation.qc_reporting import (
+    load_qc_assessment_report,
     effect_scale_description,
     get_strand_orientation_summary,
 )
@@ -1266,44 +1267,11 @@ def _automatically_detected(source: Any) -> bool | None:
     return str(source).strip().lower() == "detector"
 
 
-def _read_qc_assessment_report(
-    manifest_path: Path,
-    manifest: dict[str, Any],
-    *,
-    required: bool,
-) -> dict[str, Any]:
-    """Load the persisted QC metrics without rereading the merged VCF."""
-    summary = manifest.get("qc_assessment") or {}
-    report_value = (summary.get("reports") or {}).get("json")
-    if not report_value:
-        if required:
-            raise RunSummaryError(
-                "Completed dataset manifest does not identify its required QC "
-                "assessment JSON: %s" % manifest_path
-            )
-        return {}
-    report_path = Path(report_value).expanduser()
-    if not report_path.is_absolute():
-        report_path = manifest_path.parent / report_path
-    report_path = report_path.resolve()
-    if not report_path.is_file():
-        if required:
-            raise RunSummaryError(
-                "Completed dataset is missing its required QC assessment JSON: %s"
-                % report_path
-            )
-        return {}
+def _read_qc_assessment_report(manifest_path, manifest, *, required):
     try:
-        document = json.loads(report_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise RunSummaryError(
-            "Cannot read the QC assessment JSON %s: %s" % (report_path, exc)
-        ) from exc
-    if not isinstance(document, dict):
-        raise RunSummaryError(
-            "QC assessment JSON must contain an object: %s" % report_path
-        )
-    return document
+        return load_qc_assessment_report(manifest_path, manifest, required=required)
+    except ValueError as exc:
+        raise RunSummaryError(str(exc)) from exc
 
 
 def _qc_run_summary_fields(

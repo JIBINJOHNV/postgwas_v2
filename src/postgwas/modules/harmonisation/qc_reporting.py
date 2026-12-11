@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from collections import Counter
 from typing import Any, Mapping
 
@@ -33,6 +35,49 @@ from .strand import (
 )
 from .study_reporting import eaf_alignment_fields
 
+
+def load_qc_assessment_report(
+    manifest_path: Path | None,
+    manifest: Mapping[str, Any],
+    *,
+    required: bool,
+) -> dict[str, Any]:
+    """Load the persisted QC metrics without rereading the merged VCF."""
+    summary = manifest.get("qc_assessment") or {}
+    report_value = (summary.get("reports") or {}).get("json")
+    if not report_value:
+        if required:
+            raise ValueError(
+                "Completed dataset manifest does not identify its required QC "
+                "assessment JSON: %s" % manifest_path
+            )
+        return {}
+    report_path = Path(report_value).expanduser()
+    if not report_path.is_absolute():
+        if manifest_path is None:
+            if required:
+                raise ValueError(f"Cannot resolve relative QC assessment path: {report_path}")
+            return {}
+        report_path = manifest_path.parent / report_path
+    report_path = report_path.resolve()
+    if not report_path.is_file():
+        if required:
+            raise ValueError(
+                "Completed dataset is missing its required QC assessment JSON: %s"
+                % report_path
+            )
+        return {}
+    try:
+        document = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            "Cannot read the QC assessment JSON %s: %s" % (report_path, exc)
+        ) from exc
+    if not isinstance(document, dict):
+        raise ValueError(
+            "QC assessment JSON must contain an object: %s" % report_path
+        )
+    return document
 
 def effect_scale_description(effect_type: Any) -> str:
     """Describe the final harmonised effect scale without reinterpreting data."""
