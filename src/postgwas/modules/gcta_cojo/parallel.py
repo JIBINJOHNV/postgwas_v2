@@ -913,8 +913,9 @@ def execute_parallel_slct(
 
     pilot = min(chromosomes, key=lambda value: (-workloads[value], value))
     progress = MeasuredProgress(
-        "GCTA-COJO chromosome progress",
+        "GCTA-COJO chromosome selection",
         enabled=configuration.logging.show_progress,
+        compact=True,
     )
     phase_title = "Determine safe chromosome parallelism"
     completed_chromosomes: set[int] = set()
@@ -998,22 +999,8 @@ def execute_parallel_slct(
             memory_budget_gb=plan.memory_budget_gb,
             parent_memory_gb=plan.parent_memory_gb,
         )
-        phase_title = "Select chromosomes · up to %d at once" % plan.workers
+        phase_title = "Select chromosomes · up to %d in parallel" % plan.workers
         progress.set_phase(phase_title)
-        _print_execution_details(
-            configuration,
-            "GCTA-COJO chromosome execution",
-            [
-                (
-                    "count", "Chromosomes scheduled",
-                    f"{len(chromosomes):,}",
-                ),
-                (
-                    "count", "Chromosomes running simultaneously",
-                    "up to %d" % plan.workers,
-                ),
-            ],
-        )
         remaining_successes, remaining_history = _run_selection_with_retries(
             remaining,
             initial_workers=plan.workers,
@@ -1026,13 +1013,13 @@ def execute_parallel_slct(
         )
         history.extend(remaining_history)
     except BaseException:
-        progress.fail(title="GCTA-COJO chromosome selection failed")
+        progress.fail(title=progress.label)
         raise
     else:
         progress.complete(
             len(chromosomes),
             total=len(chromosomes),
-            title=phase_title,
+            title=progress.label,
         )
     successes = {**pilot_successes, **remaining_successes}
     no_signal_chromosomes = sorted(

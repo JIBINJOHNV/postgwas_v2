@@ -547,14 +547,18 @@ class MeasuredProgress(StageProgress):
 
     Intermediate updates are capped below completion.  Only ``complete`` may
     render 100%, after the caller has validated the command and its output.
+    Compact mode keeps intermediate states in the live display and emits one
+    durable completion or failure line.
     """
 
     def __init__(
         self, label: str, *, enabled: bool, console: Console | None = None,
         live_milestones: bool = True,
+        compact: bool = False,
     ):
         super().__init__(label, enabled=enabled, console=console)
         self._live_milestones = bool(live_milestones)
+        self._compact = bool(compact)
         self._title = ""
         self._completed = 0
         self._total: int | None = None
@@ -608,16 +612,20 @@ class MeasuredProgress(StageProgress):
         self._step_started = time.monotonic()
         self._title = str(title)
         self._total = total
-        self._emit()
-        self._emit(screen_line("analysis", self.label, indent=2))
-        started = style_screen_block(
-            screen_line("analysis", "%s", indent=6)
-            % self._count_description("Started", 0, total, self._title),
-        )
-        self._emit_started(started)
-        self._emit_forced_capture_current(
-            self._count_description("Current", 0, total, self._title),
-        )
+        if self._compact:
+            if self._interactive:
+                self._emit(screen_line("analysis", self.label, indent=2))
+        else:
+            self._emit()
+            self._emit(screen_line("analysis", self.label, indent=2))
+            started = style_screen_block(
+                screen_line("analysis", "%s", indent=6)
+                % self._count_description("Started", 0, total, self._title),
+            )
+            self._emit_started(started)
+            self._emit_forced_capture_current(
+                self._count_description("Current", 0, total, self._title),
+            )
         if self._interactive:
             self._progress = Progress(
                 *self._columns(),
@@ -682,7 +690,7 @@ class MeasuredProgress(StageProgress):
             )
             self._progress.refresh()
 
-        if total is None:
+        if self._compact or total is None:
             return
         percentage = int(100 * displayed / total)
         if percentage == self._last_summary_percentage:
@@ -711,13 +719,14 @@ class MeasuredProgress(StageProgress):
         displayed = self._completed
         if self._total is not None and displayed == self._total:
             displayed = max(0, self._total - 1)
-        current = style_screen_block(
-            screen_line("analysis", "%s", indent=6)
-            % self._count_description(
-                "Current", displayed, self._total, self._title,
-            ),
-        )
-        self._emit_started(current)
+        if not self._compact:
+            current = style_screen_block(
+                screen_line("analysis", "%s", indent=6)
+                % self._count_description(
+                    "Current", displayed, self._total, self._title,
+                ),
+            )
+            self._emit_started(current)
         if self._progress is not None:
             self._progress.update(
                 self._task_id,
@@ -754,8 +763,13 @@ class MeasuredProgress(StageProgress):
             )
             self._progress.refresh()
         self._pause()
-        self._emit(screen_line("success", "Completed %s/%s · %s · %s", indent=6)
-            % (f"{completed:,}", f"{total:,}", self._title, format_elapsed_time(elapsed)))
+        if self._compact:
+            message = f"{self._title} completed · {completed:,}/{total:,}"
+        else:
+            message = self._count_description("Completed", completed, total, self._title)
+        self._emit(screen_line(
+            "success", f"{message} · {format_elapsed_time(elapsed)}", indent=6,
+        ))
         self.close()
 
     def fail(self, *, title: str | None = None) -> None:

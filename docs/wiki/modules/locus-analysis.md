@@ -183,9 +183,11 @@ postgwas pipeline \
 
 #### All three methods
 
+This example spells out the packaged standard LD clumping and COJO defaults.
+
 ```console
 postgwas pipeline \
-  --methods all \
+  --methods region standard cojo-slct \
   --modules locus_analysis \
   --vcf STUDY_GRCh37_merged.vcf.gz \
   --ld-region-dir reference/ld_blocks \
@@ -195,7 +197,25 @@ postgwas pipeline \
   --genome-build GRCh37 \
   --population EUR \
   --dataset-id STUDY \
-  --output-directory results/loci
+  --output-directory results/loci \
+  --tabix tabix \
+  --lead-p 5e-8 \
+  --candidate-p 0.05 \
+  --r2-clump 0.6 \
+  --r2-lead 0.1 \
+  --ld-window-kb 250 \
+  --merge-dist 250000 \
+  --missing-index-action warning_skip \
+  --missing-chromosome-action warning \
+  --cojo-minimum-reference-overlap 0.7 \
+  --cojo-p 5e-8 \
+  --cojo-window-kb 10000 \
+  --cojo-collinear 0.9 \
+  --cojo-diff-freq 0.2 \
+  --cojo-maf 0.01 \
+  --cojo-merge-dist 250000 \
+  --remove-mhc \
+  --resume
 ```
 
 Use `--methods all` to run all three, or list the methods you want. Use
@@ -203,7 +223,8 @@ Use `--methods all` to run all three, or list the methods you want. Use
 and `standard`. When both are selected, they use one projection of the
 annotated GWAS-VCF. COJO uses the shared formatter's GCTA input table, which
 also provides sample sizes and reference-compatible variant IDs. PostGWAS
-writes method-specific results and one combined summary.
+writes method-specific results and one combined summary. For this command,
+the stage order is LD-block annotation, formatter, then locus analysis.
 
 Export the canonical pipeline configuration with this command.
 
@@ -313,7 +334,8 @@ inclusion expressions, they use separate extractions to preserve each filter.
 
 The allele-aware reference inventory checks each significant index. The
 default `warning_skip` policy excludes indexes that are missing,
-allele-incompatible, or below `minimum_reference_maf`. The MAF floor also
+allele-incompatible, or below the standard-reference MAF floor. The packaged
+value is `0.00001` in `modules.locus_analysis.minimum_reference_maf` and also
 applies to LD partners. A verified index without a qualifying partner is
 retained as a self row with r² = 1.
 
@@ -358,7 +380,9 @@ for `gcta64` on `PATH`.
 
 **GCTA selection and physical grouping.** When chromosome-parallel selection
 is available, each worker receives the complete GCTA `.ma` file and uses
-GCTA's `--chr` option to restrict candidate selection. After GCTA finishes,
+GCTA's `--chr` option to restrict candidate selection. The live progress bar
+updates as chromosomes finish and leaves one completion or failure line.
+Chromosome details remain in the run log. After GCTA finishes,
 PostGWAS groups consecutive selected signals on the same chromosome. A gap
 of up to `--cojo-merge-dist` stays in the same locus, including a gap exactly
 at the cutoff.
@@ -568,21 +592,19 @@ leaves the progress below 100% and identifies the failed stage; report
 publication reaches 100% only after both report files have been written
 successfully.
 
-Chromosome progress reports excluded significant indexes by their actual
-reference-audit reason rather than as an unexplained warning total. Each
-reported chromosome shows a GWS input/retained/excluded reconciliation, with
-the clumping and exclusion details indented beneath it, for example
-`chr1 GWS variants: 1,835 input · 1,825 retained · 10 excluded`, followed by
-`Clumping results: 70 independent · 32 lead · 24 loci` and
-`Excluded GWS variants: not found 8 · allele mismatch 2`. Missing
-chromosome resources, exact-position absence, allele mismatch, and the
-reference-MAF floor are counted separately. Any non-exclusion diagnostic
-warning is shown separately with a pointer to the detailed log. The final
-terminal summary groups all excluded GWS variants beneath their mutually
-exclusive LD-reference reason, and the HTML report uses the same terminology.
-Both surfaces state the analysis limitation directly: excluded GWS variants
-were not used in LD clumping, so additional independent signals or loci may be
-missing.
+The final terminal summary identifies each selected method by its CLI name
+(`region`, `standard`, or `cojo-slct`) and places its main result first.
+Partial LD-reference coverage is identified as a standard-clumping limitation.
+COJO warning counts and key reference diagnostics appear in its section, with
+the full warning text and model settings in the detailed reports.
+
+Standard LD clumping shows live stage progress and one final terminal summary
+with GWS variants supplied, retained, and excluded, plus independent significant
+SNPs, lead SNPs, and genomic risk loci. Exclusions are grouped by LD-reference
+reason. If any GWS variants were excluded, the summary explains that missing
+usable LD prevented them from being clumped. Chromosome-level counts and
+diagnostics remain in the logs. The HTML report includes the relationship
+between excluded variants and the reported locus boundaries.
 
 After final locus merging and global locus numbering, PostGWAS compares every
 excluded significant index with the inclusive `CHR:START-END` boundaries of

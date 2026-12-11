@@ -50,3 +50,39 @@ with record_screen(ScreenSettings(sys.argv[2] == "True", log)):
     log = transcript.read_text()
     assert "File validation" in log and "Later checks" in log and "Rscript" in log
     assert ("Detailed diagnostic" in log) == (status != "passed")
+
+
+@pytest.mark.parametrize("visible", [True, False])
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_compact_measured_progress_records_only_the_final_status(tmp_path, visible, succeeds):
+    transcript = tmp_path / "progress.log"
+    script = """
+from pathlib import Path
+import sys
+from postgwas.core.screen_logging import ScreenSettings, record_screen
+from postgwas.core.ui import MeasuredProgress
+
+with record_screen(ScreenSettings(sys.argv[2] == "True", Path(sys.argv[1]))):
+    progress = MeasuredProgress(
+        "GCTA-COJO chromosome selection", enabled=True, compact=True,
+    )
+    progress.start("Determine safe chromosome parallelism", total=22)
+    progress.set_phase("Select chromosomes · up to 9 in parallel")
+    progress.update(11, total=22)
+    if sys.argv[3] == "True":
+        progress.complete(22, total=22, title=progress.label)
+    else:
+        progress.fail(title=progress.label)
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(transcript), str(visible), str(succeeds)],
+        capture_output=True, text=True, check=True,
+    )
+    lines = transcript.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    if succeeds:
+        assert "GCTA-COJO chromosome selection completed · 22/22" in lines[0]
+    else:
+        assert "Failed 11/22 · GCTA-COJO chromosome selection" in lines[0]
+    assert "\x1b" not in lines[0]
+    assert completed.stdout.splitlines() == (lines if visible else [])
