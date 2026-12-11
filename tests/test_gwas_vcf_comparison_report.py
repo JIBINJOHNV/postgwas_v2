@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from postgwas.core.io.reports import write_html_report
 from postgwas.modules.harmonisation.concordance.reporting import (
-    METRICS, render_comparison_report, variant_rows,
+    METRICS, frequency_source_context, render_comparison_report, statistic_sources, variant_rows,
 )
 from postgwas.modules.harmonisation.html_report import render_dataset_report, render_run_report
 
@@ -55,3 +55,57 @@ def test_gwas_vcf_comparison_is_written_and_linked(tmp_path):
     ):
         assert f'href="{report.name}"' in rendered
         assert "Statistics for chromosome, position and allele-pair matches" not in rendered
+
+
+def test_variant_drilldowns_stream_and_filter_existing_exports(tmp_path, monkeypatch):
+    from postgwas.modules.harmonisation.concordance import variant_details
+
+    source = tmp_path / "mismatches.tsv"
+    source.write_text(
+        "input_variant_type\tvcf_id\tinput_p\tvcf_lp\teffect_checked\t"
+        "effect_concordant\teffect_observed\n"
+        "snp\trs1\t0.02\t2\ttrue\tfalse\ttrue\n"
+        "snp\trs2\t0.03\t\ttrue\tfalse\tfalse\n"
+        "snp\t<snp3>\t0.04\t3\ttrue\tfalse\ttrue\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(variant_details, "PAGE_ROWS", 1)
+    pages = variant_details.write_variant_details(
+        tmp_path / "details", {"mismatches": str(source)}, "\t", ("effect",),
+    )
+    key = "mismatches.snp.effect.mismatch"
+    first = pages[key].read_text()
+    second = pages[key].with_name(f"{key}.2.html").read_text()
+    missing = pages["mismatches.snp.effect.missing"].read_text()
+    assert "rs1" in first and "rs2" not in first
+    assert f'{key}.2.html">Next' in first and "../mismatches.tsv" in first
+    assert "&lt;snp3&gt;" in second and f'{key}.1.html">Previous' in second
+    assert "rs2" in missing and "rs1" not in missing
+
+
+def test_statistic_sources_show_the_selected_frequency_and_actual_vcf_fields():
+    cases = [
+        (None, "EAF", None, "GWAS summary-statistics column", "EAF"),
+        ("/panels/af.tsv.gz", None, None, "External EAF file from sample sheet", "EUR"),
+        ("/panels/replacement.tsv.gz", "MAF", {"selected": True}, "MAF replacement file", "EUR"),
+    ]
+    for file, inline, replacement, expected, column in cases:
+        row = SimpleNamespace(external_eaf_file=file, external_eaf_column="EUR",
+                              effect_allele_frequency_column=inline)
+        context = {
+            **frequency_source_context(row, replacement),
+            "effect_type": "odds_ratio",
+            "frequency_type": "effect_allele_frequency",
+            "gwas_effect_column": "OR",
+            "gwas_z_column": "Z",
+            "vcf_es_field": "[%ES]",
+            "vcf_af_field": "[%AF]",
+            "vcf_ez_field": "[%EZ]",
+        }
+        sources = {name: (value, field) for name, value, field in statistic_sources(context)}
+        frequency, field = sources["Allele frequency"]
+        assert expected in frequency and f"column {column}" in frequency and field == "FORMAT/AF"
+        if file:
+            assert file.split("/")[-1] in frequency and file not in frequency
+        assert sources["Effect size"] == ("OR · Odds ratio converted to log odds", "FORMAT/ES")
+        assert sources["Z score"][0].startswith("Z · ") and sources["Z score"][1] == "FORMAT/EZ"

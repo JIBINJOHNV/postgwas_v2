@@ -59,7 +59,7 @@ without treating their number as a failure.
 Below `<dataset>/harmonisation/qc_summary/concordance/`:
 
 - `<dataset>_concordance_summary.tsv`;
-- `<dataset>_concordance_mismatches.tsv.gz`;
+- `<dataset>_variant_details/<dataset>_concordance_mismatches.tsv.gz` and the paginated variant tables used by the comparison HTML;
 - `<dataset>_input_only.tsv.gz`;
 - `<dataset>_vcf_only.tsv.gz`;
 - `<dataset>_vcf_duplicate_records.tsv.gz`;

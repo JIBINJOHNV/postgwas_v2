@@ -66,9 +66,11 @@ from .analysis import (
 )
 from .errors import ConcordanceValidationError
 from .reporting import (
-    MATCH_HEADING, MATCH_NOTE, METRIC_HEADERS, SOURCE_HEADERS, TITLE, file_rows,
-    metric_groups, position_rows, render_comparison_report, unmatched_rows, variant_rows,
+    MATCH_HEADING, MATCH_NOTE, METRICS, METRIC_HEADERS, SOURCE_HEADERS, TITLE,
+    file_rows, frequency_source_context, metric_groups, position_rows,
+    render_comparison_report, statistic_sources, unmatched_rows, variant_rows,
 )
+from .variant_details import write_variant_details
 
 
 def _validation_logger(
@@ -651,9 +653,8 @@ def _stage_duplicate_report(
     return destination
 
 
-def _selected_eaf_row(row, decisions):
+def _selected_eaf_row(row, replacement):
     """Keep original input mappings while selecting the resolved reference source."""
-    replacement = selected_eaf_replacement(decisions)
     if replacement is None and (not row.effect_allele_frequency_column or not row.external_eaf_file):
         return row
     selected = copy(row)
@@ -1463,6 +1464,8 @@ def _screen_summary(
         screen_line("analysis", "2. " + MATCH_HEADING, indent=6),
         screen_field("info", "Comparison basis", MATCH_NOTE, indent=6, label_width=width),
     ])
+    if context:
+        lines.append(table(("Statistic", "GWAS value used", "Harmonised VCF field"), statistic_sources(context)))
     for title, rows in metric_groups(analysis):
         lines.extend([screen_line("analysis", title, indent=6), table(METRIC_HEADERS, rows)])
     match_types = summary["match_types"]
@@ -1652,7 +1655,8 @@ def run_concordance_validation(
                 )
         eaf_is_maf = decisions.get("eaf_is_maf")
         input_eaf_is_maf = {"maf": True, "eaf": False}.get(decisions.get("eaf_input_interpretation"))
-        selected_eaf_row = _selected_eaf_row(row, decisions)
+        replacement = selected_eaf_replacement(decisions)
+        selected_eaf_row = _selected_eaf_row(row, replacement)
         strand_consensus = decisions.get("strand")
         if eaf_is_maf is None:
             log.warning(
@@ -1809,6 +1813,15 @@ def run_concordance_validation(
             ),
             "input_frequency_interpretation": decisions.get("eaf_input_interpretation"),
             "selected_frequency_source": decisions.get("eaf_selected_source"),
+            **frequency_source_context(selected_eaf_row, replacement),
+            "gwas_effect_column": row.effect_column,
+            "gwas_se_column": row.standard_error_column,
+            "gwas_z_column": row.z_score_column,
+            "gwas_p_column": row.p_value_column,
+            **{
+                f"vcf_{key.lower()}_field": vcf_config["concordance_fields"][key]
+                for key in ("ES", "SE", "AF", "EZ", "LP")
+            },
             "status": analysis.status,
         }
         reports = {
@@ -1864,8 +1877,19 @@ def run_concordance_validation(
         html_path = configured_output_path(
             base, output_layout["concordance_html"], dataset_id=row.dataset_id,
         )
+        detail_directory = configured_output_path(
+            base, output_layout["concordance_variant_details"], dataset_id=row.dataset_id,
+            reject_symlinks=True,
+        )
+        detail_pages = write_variant_details(
+            detail_directory, reports, vcf_config["table_delimiter"],
+            [key for _, key in METRICS],
+        )
         reports["html"] = str(write_html_report(
-            render_comparison_report(analysis, context, reports, html_path, settings.model_dump(mode="json")),
+            render_comparison_report(
+                analysis, context, reports, html_path, settings.model_dump(mode="json"),
+                detail_pages=detail_pages,
+            ),
             html_path,
         ))
         result = {
@@ -1879,7 +1903,10 @@ def run_concordance_validation(
             "reports": reports,
             "input_frequency_interpretation": decisions.get("eaf_input_interpretation"),
             "selected_frequency_source": decisions.get("eaf_selected_source"),
-            "eaf_replacement": selected_eaf_replacement(decisions),
+            "eaf_replacement": replacement,
+            "gwas_frequency_source": context["gwas_frequency_source"],
+            "gwas_frequency_file": context["gwas_frequency_file"],
+            "gwas_frequency_column": context["gwas_frequency_column"],
         }
         log.info("Validation result: %s" % analysis.status)
         log.info("Validation summary: %s" % json.dumps(analysis.summary, sort_keys=True))

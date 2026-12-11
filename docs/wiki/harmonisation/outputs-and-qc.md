@@ -634,7 +634,16 @@ It identifies both files and builds, tabulates SNVs and indels, and shows
 allele-aware matches and source-only records before the statistic tables.
 The indel breakdown uses VCF REF/ALT lengths, assigning input direction
 only for matched VCF indels. The report records position-only diagnostics
-separately and links the detailed tables.
+separately and links the detailed tables. Select an underlined count or
+mismatch rate to open a paginated table of affected variants with GWAS and VCF
+alleles, effect size, SE, AF, Z, and P. The `{dataset_id}_variant_details/`
+folder holds the offline popup pages and the full compressed mismatch TSV.
+Keep that folder beside the comparison report when moving the HTML.
+The comparison identifies the GWAS value and VCF field for each statistic.
+The selected GWAS EAF can come from an inline column, an external EAF file
+configured in the sample sheet, or the selected MAF replacement file. All
+three use the same AF check against `FORMAT/AF` after allele alignment.
+If the selected scale is MAF, the comparison uses folded frequencies.
 
 The same directory receives the summary, value
 mismatches, input-only variants, VCF-only variants, VCF duplicate records, and

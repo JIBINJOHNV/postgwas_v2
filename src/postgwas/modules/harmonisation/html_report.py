@@ -519,7 +519,7 @@ def _statistical_section(record: Mapping[str, Any]) -> str:
 def _data_table(
     headings: Sequence[str], rows: Sequence[Sequence[Any]],
     *, numeric_columns: Iterable[int] = (), column_groups: Sequence[tuple[str, int]] = (),
-    paired_labels: bool = False,
+    paired_labels: bool = False, cell_links=None,
 ) -> str:
     """Render already-recorded tabular values without transforming them."""
     numeric = frozenset(numeric_columns)
@@ -539,12 +539,19 @@ def _data_table(
         head = f'<tr>{header(range(leading), " rowspan=2")}{groups}</tr><tr>{header(range(leading, len(headings)))}</tr>'
     else:
         head = f'<tr>{header(range(len(headings)))}</tr>'
+    def cell(row, column, value):
+        content = "" if paired_labels and column == 0 and value == "" else _cell(value)
+        link = cell_links.get((row, column)) if cell_links else None
+        if link:
+            href, label = link
+            content = '<a class="variant-count" href="%s" aria-label="%s">%s</a>' % (
+                escape(href, quote=True), escape(label, quote=True), content,
+            )
+        return "<td%s>%s</td>" % (tag_attributes(column), content)
+
     body = "".join(
-        "<tr>%s</tr>" % "".join("<td%s>%s</td>" % (
-            tag_attributes(column), "" if paired_labels and column == 0 and value == "" else _cell(value),
-        )
-                               for column, value in enumerate(row))
-        for row in rows
+        "<tr>%s</tr>" % "".join(cell(index, column, value) for column, value in enumerate(row))
+        for index, row in enumerate(rows)
     )
     return (
         '<div class="table-wrap subtable"><table><thead>%s</thead>'
