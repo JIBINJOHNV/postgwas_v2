@@ -964,7 +964,8 @@ the next one, but the adapter has already accepted the first assignment.
 
 bcftools:
 
-1. normalizes against the input-build FASTA and splits multiallelic records;
+1. normalizes against the input-build FASTA and splits multiallelic records.
+   BCFtools labels modified records with `INFO/ORIG` from the input to this step;
 2. removes exact duplicate records and clears temporary record IDs;
 3. adds dbSNP IDs using exact allele matching and fills remaining IDs with
    the configured coordinate-allele form;
@@ -977,7 +978,8 @@ bcftools:
    validated ALT-dependent frequency and signed-effect field;
 8. counts swapped and reference-added records, then either excludes them
    under `--liftover-swap exclude` or retains them by default under `keep`; and
-9. normalizes and splits target-build records, globally sorts them, removes
+9. normalizes and splits target-build records with `INFO/ORIG_LIFT` on records
+   modified by that normalization pass, globally sorts them, removes
    exact duplicates, then compresses, indexes, and counts the final VCF.
 
 With `--no-consequence-annotation`, Step 16 uses the indexed reference-frequency

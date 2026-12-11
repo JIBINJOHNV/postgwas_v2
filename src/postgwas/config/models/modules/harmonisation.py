@@ -657,6 +657,8 @@ class HarmonisationVcfConfig(StrictModel):
     liftover_tag_roles: HarmonisationLiftoverTagRoles
     provenance: HarmonisationVcfProvenanceConfig
     final_summary: HarmonisationVcfSummaryConfig
+    source_normalization_tag: str
+    target_normalization_tag: str
     concordance_fields: dict[str, str]
     table_delimiter: str
     table_null_values: list[str]
@@ -681,6 +683,15 @@ class HarmonisationVcfConfig(StrictModel):
                 % ", ".join(sorted(required))
             )
         return values
+
+    @model_validator(mode="after")
+    def distinct_normalization_tags(self):
+        tags = self.source_normalization_tag, self.target_normalization_tag
+        if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", tag) is None for tag in tags):
+            raise ValueError("normalization tags must be valid VCF INFO IDs")
+        if tags[0] == tags[1]:
+            raise ValueError("source and target normalization tags must be distinct")
+        return self
 
     @field_validator("concordance_fields")
     @classmethod

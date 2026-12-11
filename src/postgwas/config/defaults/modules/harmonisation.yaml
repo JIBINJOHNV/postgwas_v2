@@ -644,6 +644,8 @@ module:
       total_passed: postgwas_qc_total_passed
     target_builds: {GRCh37: GRCh38, GRCh38: GRCh37}
     required_merge_groups: [input_build, target_build, raw_gwas2vcf]
+    source_normalization_tag: ORIG
+    target_normalization_tag: ORIG_LIFT
     concordance_fields:
       CHROM: '%CHROM'
       POS: '%POS'

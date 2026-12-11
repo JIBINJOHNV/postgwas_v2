@@ -516,6 +516,7 @@ def annotate_and_liftover_vcf(
         # =======================================================
         norm_commands = [
             [bcftools, "norm", "--threads", str(threads), "-Ou", "-m-any",
+             "--old-rec-tag", str(vcf_config["source_normalization_tag"]),
              "-d", "exact", "--fasta-ref", str(genome_fasta_file), str(input_vcf)],
             [bcftools, "annotate", "--threads", str(threads), "-x", "ID",
              "-Oz", "-o", str(norm_vcf), "--write-index=tbi"],
@@ -672,6 +673,7 @@ def annotate_and_liftover_vcf(
             ])
         liftover_commands.extend([
             [bcftools, "norm", "--threads", str(threads), "-Ou", "-m-any",
+             "--old-rec-tag", str(vcf_config["target_normalization_tag"]),
              "--fasta-ref", str(target_genome_fasta_file)],
             [bcftools, "sort", "-m", "%dM" % sort_mem_mb, "--temp-dir",
              str(sort_tmp_dir), "-Ou"],
