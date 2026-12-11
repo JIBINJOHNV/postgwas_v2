@@ -312,13 +312,10 @@ fails regardless of byte-size validation.
 `--validate` or `concordance_validation.enabled: true` adds an independent
 same-build comparison after final outputs exist. It stages the original input,
 checks VCF build metadata, compares chromosomes incrementally, reports SNP,
-indel and other-variant membership separately, accepts configured direct,
-swapped and optional complement orientations, and compares effect, SE, EAF, Z
-and `FORMAT/LP` P values within absolute/relative tolerances. It writes
-mismatches, input-only, VCF-only, duplicate-VCF and same-position diagnostics.
-Allele-aware keys ignore only shared VCF padding while preserving the reported
-input and VCF coordinates and alleles; this recognizes minimal-representation
-equivalence but does not perform FASTA-backed indel left-alignment.
+indel and other-variant membership separately, and matches full allele pairs
+at their recorded coordinates in either allele order. The audit compares
+effect, SE, EAF, Z and `FORMAT/LP` within configured tolerances and reports
+mismatches, file-only variants, duplicate records, and same-position diagnostics.
 `palindromic_action` accepts `exclude`, `compare_resolved`, or
 `compare_as_listed`. The integrated check reports the mismatch count and
 records a warning when a completed comparison exceeds a configured limit.
@@ -385,7 +382,7 @@ the policy registry below.
 | `concordance_validation.enabled` | `false` | `true`, `false`; CLI `--validate` also enables it | Runs the optional original-input versus final-VCF audit. |
 | `concordance_validation.staging_batch_rows` | `100000` | Integer at least 1 | Bounds concordance staging memory. |
 | `concordance_validation.staging_compression` | `zstd` | `none`, `snappy`, `gzip`, `brotli`, `lz4`, `zstd` | Temporary concordance Parquet compression. |
-| `concordance_validation.allow_strand_complement` | `true` | `true`, `false` | Permits complement and complement-swapped SNP matches. |
+| `concordance_validation.allow_strand_complement` | `false` | `false` | Full-allele validation accepts direct or swapped matches. |
 | `concordance_validation.palindromic_action` | `compare_resolved` | `exclude`, `compare_resolved`, `compare_as_listed` | Determines how retained A/T and C/G SNP values are compared. |
 | `concordance_validation.write_all_matches` | `false` | `true`, `false` | Writes the optional potentially large all-match table. |
 | `concordance_validation.effect` | `{absolute: 1e-6, relative: 1e-5}` | Both numbers non-negative | Oriented effect-value tolerance. |
@@ -556,12 +553,12 @@ documentation rather than generated policy descriptions.
 
 | Setting | Default | Allowed values | Decision or action |
 |---|---|---|---|
-| `duplicates.key` | `[chr, pos, ea, oa]` | non-empty unique list selected from `chr`, `pos`, `snp`, `ea`, `oa`, `eaf`, `beta`, `se`, `zscore`, `pval`, `info`, `n`, `ncontrol`, `ncase` | Names the fields whose combined value makes two rows the same variant. When ea and oa are present, the key uses the full unordered allele sequences at the unchanged position. Applies: first at dataset step 03 after chromosome, position and allele checks, then again after reference orientation and final effect-frequency alignment within chromosome step 04. Every listed field must resolve to its own column in both passes. |
+| `duplicates.key` | `[chr, pos, ea, oa]` | non-empty unique list selected from `chr`, `pos`, `snp`, `ea`, `oa`, `eaf`, `beta`, `se`, `zscore`, `pval`, `info`, `n`, `ncontrol`, `ncase` | Names the fields whose combined value makes two rows the same variant. When ea and oa are present, the key uses the full ordered allele sequences at the unchanged position. Applies: first at dataset step 03 after chromosome, position and allele checks, then again after reference orientation and final effect-frequency alignment within chromosome step 04. Every listed field must resolve to its own column in both passes. |
 | `duplicates.consistency_fields` | `[beta, se, zscore, pval, eaf]` | non-empty unique list selected from `beta`, `se`, `zscore`, `pval`, `eaf`, `info`, `n`, `ncontrol`, `ncase` | Defines the scientific values that must agree within a duplicate group before PostGWAS is allowed to keep one row. For each available field, null values are ignored and all remaining values must pass the consistency rule for the active duplicate pass. Applies: dataset step 03 and the reference-aligned duplicate pass inside chromosome step 04, only to groups identified by duplicates.key. Fields without a configured input column are omitted, but at least one configured field must be available. At the second pass, BETA, Z and a study EAF have already been transformed to reference ALT orientation. Swapped-orientation groups found before reference orientation are removed before any row can be selected, although their raw disagreements remain listed in the report. |
 | `duplicates.post_orientation_relative_tolerance` | `1e-12` | Number ≥ `0.0` and ≤ `1e-09` | Prevents harmless floating-point roundoff introduced by step-04 allele transformations from turning mathematically equal aligned values into a duplicate conflict. Applies: only to numeric beta, SE, Z, p-value, EAF and INFO comparisons in the reference-aligned duplicate pass at chromosome step 04. Dataset step 03 remains exact. |
 | `duplicates.quality_fields` | `[beta, se, zscore, pval, eaf, ncontrol, ncase, info]` | non-empty unique list selected from `beta`, `se`, `zscore`, `pval`, `eaf`, `info`, `n`, `ncontrol`, `ncase` | Names the analysis fields counted when the 'completeness' ranking criterion compares scientifically consistent duplicate rows. The row with more non-empty resolved fields ranks first. Applies: dataset step 03 or the chromosome step-04 post-orientation pass, after consistency is confirmed and only when duplicates.selection_order contains completeness. |
 | `duplicates.selection_order` | `[completeness, sample_size, info, input_order]` | non-empty unique list selected from `completeness`, `sample_size`, `info`, `input_order` | Gives the ordered tie-breakers used to retain exactly one row from a scientifically consistent duplicate group. Applies: dataset step 03 or the chromosome step-04 post-orientation pass, after duplicates.consistency_fields agree and every row uses the same effect/other-allele order. |
-| `duplicates.conflicting_action` | `remove_all` | `remove_all`, `fail_dataset` | Applies when non-empty consistency fields disagree within a same-orientation duplicate group or when allele orders still differ after reference alignment. Applies: dataset step 03 for same-orientation groups, or chromosome step 04 after reference orientation and effect-frequency alignment. The early report records both allele orders as deferred without applying this action. |
+| `duplicates.conflicting_action` | `remove_all` | `remove_all`, `fail_dataset` | Applies when consistency fields disagree within an exact duplicate group at dataset step 03 or chromosome step 04 after orientation. |
 
 </details>
 

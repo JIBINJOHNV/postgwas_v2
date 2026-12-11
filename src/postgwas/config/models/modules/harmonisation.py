@@ -924,7 +924,7 @@ class ConcordanceValidationConfig(StrictModel):
     staging_compression: Literal[
         "none", "snappy", "gzip", "brotli", "lz4", "zstd",
     ]
-    allow_strand_complement: bool
+    allow_strand_complement: Literal[False]
     palindromic_action: Literal[
         "exclude", "compare_resolved", "compare_as_listed",
     ]

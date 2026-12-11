@@ -221,7 +221,7 @@ def render_comparison_report(analysis, context, reports, report_path, policies=N
         for label, _, source in GROUPS
     ]
     variant_body = (
-        "<p>Unique variants use chromosome, minimally represented position and allele pair. "
+        "<p>Unique variants use chromosome, recorded position and full allele pair. "
         "VCF insertions and deletions use ALT length relative to REF. The input "
         "direction is assigned from allele-matched VCF indels. Other input indels "
         "remain unresolved. "

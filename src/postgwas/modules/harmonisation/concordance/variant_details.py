@@ -158,7 +158,9 @@ def write_variant_details(directory, reports, delimiter, metric_names):
                 compact = tuple(row[column] for _, column in fields)
                 for key in _categories(source, row, metric_names):
                     if key in {"input_duplicates", "vcf_duplicates"}:
-                        group_field = "direct_key" if key == "input_duplicates" else "vcf_key"
+                        group_field = "vcf_key"
+                        if key == "input_duplicates":
+                            group_field = "input_duplicate_key" if "input_duplicate_key" in row else "direct_key"
                         duplicate_groups[row[group_field]].append({column: row[column] for column in group_columns})
                         continue
                     if len(pending[key]) == PAGE_ROWS:

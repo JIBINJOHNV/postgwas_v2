@@ -23,10 +23,8 @@ postgwas --validate \
 
 ## Comparisons
 
-The validator matches coordinates and alleles in direct, swapped, strand-
-complement, and complement-plus-swapped orientations under policy. It reports
-each orientation separately and includes them all in the allele-aware matched
-total. It orients effect, effect-allele frequency, and Z to VCF ALT, and compares
+The validator matches chromosome, recorded position, and full alleles in
+direct or swapped order. Both orders contribute to the allele-aware matched total. It orients effect, effect-allele frequency, and Z to VCF ALT, and compares
 canonical standard error directly. When input Z is absent, it derives Z from
 effect/SE or signed effect and configured P-value scale.
 
@@ -49,8 +47,7 @@ reverse study consensus that harmonisation used to orient it. The validator
 reconstructs aligned/swapped direction from that consensus; it does not infer
 strand from the palindromic allele letters or population AF. If the consensus
 is unavailable, the orientation-sensitive values remain excluded and the
-audit reports that limitation; SE is still comparable. The defaults allow
-strand complement, use tight absolute/relative tolerances, permit no matched-
+audit reports that limitation; SE is still comparable. The defaults use tight absolute/relative tolerances, permit no matched-
 value mismatch or duplicate/invalid VCF record, and report unmatched variants
 without treating their number as a failure.
 

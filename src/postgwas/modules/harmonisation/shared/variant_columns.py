@@ -130,113 +130,6 @@ def palindromic_snp_expression(first: pl.Expr, second: pl.Expr) -> pl.Expr:
     ).fill_null(False)
 
 
-def _trim_shared_allele_padding(
-    position: int,
-    first: str,
-    second: str,
-) -> tuple[int, str, str]:
-    """Return the VCF-minimal representation without reference left-alignment.
-
-    VCF requires each simple-indel allele to retain an anchor base.  Removing
-    identical trailing bases first, then identical leading bases while both
-    alleles remain non-empty, is the representation-only part of normalization
-    described by the VCF specification and ``bcftools norm``:
-    https://samtools.github.io/hts-specs/VCFv4.5.pdf and
-    https://samtools.github.io/bcftools/bcftools#norm. It does not use a FASTA
-    and therefore cannot left-align an indel in a repeat.
-    """
-    while len(first) > 1 and len(second) > 1 and first[-1] == second[-1]:
-        first = first[:-1]
-        second = second[:-1]
-    while len(first) > 1 and len(second) > 1 and first[0] == second[0]:
-        first = first[1:]
-        second = second[1:]
-        position += 1
-    return position, first, second
-
-
-def minimal_allele_representation_series(
-    frame: pl.DataFrame,
-    position_column: str,
-    first_allele_column: str,
-    second_allele_column: str,
-    *,
-    position_output: str,
-    first_allele_output: str,
-    second_allele_output: str,
-) -> list[pl.Series]:
-    """Build minimally trimmed key columns while preserving source columns.
-
-    Only rows containing a multi-base allele enter the Python trimming loop;
-    the usual SNP majority remains in native Polars buffers.  The returned
-    columns are for identity keys and concordance only.  They must never replace
-    study coordinates or alleles because reference-backed left-alignment is a
-    separate downstream operation.
-    """
-    required = [position_column, first_allele_column, second_allele_column]
-    missing = [column for column in required if column not in frame.columns]
-    if missing:
-        raise ValueError(
-            "Minimal allele representation is missing column(s): %s."
-            % ", ".join(missing)
-        )
-
-    canonical = frame.select(
-        canonical_position_expression(pl.col(position_column)).alias(
-            position_output
-        ),
-        canonical_allele_expression(pl.col(first_allele_column)).alias(
-            first_allele_output
-        ),
-        canonical_allele_expression(pl.col(second_allele_column)).alias(
-            second_allele_output
-        ),
-    )
-    candidate = (
-        pl.col(position_output).is_not_null()
-        & pl.col(first_allele_output).is_not_null()
-        & pl.col(second_allele_output).is_not_null()
-        & (pl.col(first_allele_output) != pl.col(second_allele_output))
-        & (
-            (pl.col(first_allele_output).str.len_chars() > 1)
-            | (pl.col(second_allele_output).str.len_chars() > 1)
-        )
-    )
-    indices = canonical.select(
-        pl.arg_where(candidate).alias("__minimal_allele_row")
-    ).get_column("__minimal_allele_row")
-    if indices.is_empty():
-        return [
-            canonical.get_column(column)
-            for column in (
-                position_output,
-                first_allele_output,
-                second_allele_output,
-            )
-        ]
-
-    positions: list[int] = []
-    first_alleles: list[str] = []
-    second_alleles: list[str] = []
-    for position, first, second in canonical[indices].iter_rows():
-        trimmed_position, trimmed_first, trimmed_second = (
-            _trim_shared_allele_padding(position, first, second)
-        )
-        positions.append(trimmed_position)
-        first_alleles.append(trimmed_first)
-        second_alleles.append(trimmed_second)
-
-    return [
-        canonical.get_column(position_output).clone().scatter(indices, positions),
-        canonical.get_column(first_allele_output).clone().scatter(
-            indices, first_alleles
-        ),
-        canonical.get_column(second_allele_output).clone().scatter(
-            indices, second_alleles
-        ),
-    ]
-
-
 def position_text_expression(expression: pl.Expr, extraction: str) -> pl.Expr:
     """Apply the configured combined-coordinate position extraction policy."""
     text = expression.cast(pl.String, strict=False).str.strip_chars()
@@ -713,7 +606,6 @@ __all__ = [
     "excluded_chromosome_labels",
     "has_canonical_variant_columns",
     "mark_canonical_variant_columns",
-    "minimal_allele_representation_series",
     "palindromic_snp_expression",
     "position_text_expression",
     "read_reference_variant_table",

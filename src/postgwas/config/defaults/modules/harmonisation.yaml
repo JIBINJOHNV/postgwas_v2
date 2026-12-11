@@ -725,7 +725,7 @@ module:
     # streaming row-index corruption without loading a full GWAS into memory.
     staging_batch_rows: 100000
     staging_compression: zstd
-    allow_strand_complement: true
+    allow_strand_complement: false
     # Compare a retained A/T or C/G SNP using its archived per-row strand_action;
     # fall back to run-manifest study consensus only when that audit is unavailable.
     palindromic_action: compare_resolved
@@ -2293,19 +2293,11 @@ policies:
         Values: field names resolved to the column your config names - chr->chr_col, pos->pos_col,
           snp->snp_id_col, ea->ea_col, oa->oa_col, eaf->eaf_col, beta->beta_or_col, se->se_col,
           zscore->imp_z_col, pval->pval_col, info->imp_info_col, n or ncontrol->ncontrol_col,
-          and ncase->ncase_col. Allele text is compared without regard to letter case. When ea and
-          oa are both listed, min(EA,OA) and max(EA,OA) form the two allele-key components; adding
-          any other field finds fewer duplicates, while removing one finds more.
-        Example: with the default [chr, pos, ea, oa], 1:1000 A/G and 1:1000 A/T are different
-          variants and both continue. Rows 1:1000 A/G and 1:1000 G/A share the normalized A/G
-          pair, are reported as a swapped_orientation group, and both reach reference orientation.
-          Padded pairs such as TAA/TA and TAAA/TAA remain distinct at this stage.
-        Note: every field must resolve to a distinct input column. A missing or ambiguous mapping is
-          an actionable configuration error; duplicate checking is never silently skipped. An
-          unordered pair is used only when both ea and oa participate in the configured key.
-          The second pass catches opposite-strand representations such as A/G and T/C only after the
-          reference has proven that they are the same REF/ALT variant; it never canonicalizes an
-          unnormalised indel by reverse complement.
+          and ncase->ncase_col. Allele text is compared without regard to letter case.
+          Effect and other alleles are separate ordered key components.
+        Example: A/G, G/A, and A/T have different keys at the same position.
+          TAA/TA and TAAA/TAA also have different keys.
+        Note: every field must resolve to a distinct input column.
       origin: summary_statistics_io.py:resolve_duplicate_variants
       recommendation: null
       type: list
@@ -2485,18 +2477,11 @@ policies:
     conflicting_action:
       default: remove_all
       help: |-
-        What it does: Applies when non-empty consistency fields disagree within a same-orientation
-          duplicate group or when allele orders still differ after reference alignment.
-        When it applies: dataset step 03 for same-orientation groups, or chromosome step 04 after
-          reference orientation and effect-frequency alignment. The early report records both
-          allele orders as deferred without applying this action.
+        What it does: Applies when non-empty consistency fields disagree within an exact duplicate group.
+        When it applies: dataset step 03 or chromosome step 04 after reference orientation.
         Values:
-          remove_all - reject every row and continue. Scientific conflicts use conflicting_duplicate;
-            a group with opposite orders still present after alignment uses swapped_orientation_duplicate.
+          remove_all - reject every row in the conflicting group and continue.
           fail_dataset - write the reports, then stop the dataset with an actionable error.
-        Example: A/G and G/A rows reach orientation together. If the aligned BETA values agree
-          and all other consistency checks pass, one row is retained by duplicates.selection_order.
-          If the aligned BETA values differ, the requested conflict action applies.
       origin: summary_statistics_io.py:read_summary_statistics
       recommendation: null
       type: enum

@@ -1386,19 +1386,10 @@ GWAS-to-VCF adapter remains isolated under `harmonisation/adapters/`.
 Duplicate handling has two passes. The first runs during dataset-level input
 validation before chromosome partitioning. `duplicates.key` identifies groups;
 its default is chromosome, position, effect allele, and other allele. Allele
-letter case is ignored. When both alleles participate, the key uses the
-full sequences as `min(EA,OA), max(EA,OA)` at the unchanged position.
-A/G and G/A at one coordinate share a key. A/G and A/T have separate keys,
-as do TAA/TA and TAAA/TAA. Both pre-VCF duplicate checks use this rule.
-
-A normalized group containing both EA/OA orders is reported as
-`swapped_orientation` with action `deferred`. All rows proceed to chromosome
-step 04. Effect, signed Z, and effect frequency can be compared once the
-reference fixes the effect allele. Deferred rows do not contribute to build,
-study-statistic, study EAF alignment, or internal INFO inference. If no
-independent variants remain for study-wide inference, the dataset stops with
-an actionable error. Deferred rows still receive ordinary row-level
-validation and frequency coverage checks.
+letter case is ignored. The key uses the full effect and other alleles as
+separate ordered fields at the recorded position. A/G and G/A have separate
+keys until alignment puts them in the same order. TAA/TA and TAAA/TAA also
+have separate keys. Both duplicate checks use this rule.
 
 The chromosome duplicate report records the final decision using original
 input row IDs, including an oriented row whose partner failed earlier QC.
@@ -1425,16 +1416,11 @@ complete GWAS frame is not globally sorted and its input order is restored.
 If a group contains different non-empty association values, every row in that
 group is rejected as `conflicting_duplicate`; `duplicates.conflicting_action`
 can instead stop the dataset after the reports are written. The duplicate TSV
-contains every member of each group plus its `consistent`, `conflicting`, or
-`swapped_orientation` classification, conflicting fields, and
-`duplicate_action`. The row retained for analysis is labelled `kept`; other
-consistent rows are labelled `removed`, while unsafe rows carry the configured
-conflict action. The canonical log reports swapped-orientation group and row
-counts separately. The rejected-variant file records every swapped row under
-`swapped_orientation_duplicate` and every same-orientation conflict under
-`conflicting_duplicate`. `duplicate_input_row` is the one-based physical source
-row used by concordance to identify that exact row; concordance does not repeat
-the duplicate ranking.
+contains every member of each exact group, its classification, conflicting
+fields, and `duplicate_action`. The row retained for analysis is labelled
+`kept`. Other consistent rows are labelled `removed`. Conflicting rows carry
+the configured conflict action. `duplicate_input_row` is the one-based physical
+source row concordance uses to apply that decision.
 
 Rejected-variant provenance uses the same stable one-based source-row ID. The
 input reader captures an immutable snapshot immediately after parsing and before
@@ -2123,17 +2109,10 @@ postgwas --validate \
   --output-directory results
 ```
 
-The audit matches chromosome, minimally represented position, and alleles in
-direct, swapped, strand complement, and complement-plus-swapped orientations.
-Shared trailing and leading VCF padding is removed only in private comparison
-keys; original input and VCF fields remain visible in the reports. This detects
-equivalent padded representations without FASTA-backed left-alignment. The
-allele-aware match total includes all of those recognized orientations, while
-each orientation is also counted explicitly. SNPs, indels, and equal-length
-multi-base variants are reported separately. Input-only and VCF-only variants
-are descriptive evidence: their number never fails this value-preservation
-audit because VCF normalization, multiallelic splitting, and earlier filtering
-can change record representation.
+The audit matches chromosome, recorded position, and the full allele pair
+in direct or swapped order. BCFtools normalization can change representation
+and leave variants specific to one file under the exact matching rule.
+SNPs, indels, and equal-length multibase variants are reported separately.
 
 The screen and TSV summary first report input composition, final-VCF
 composition, and the allele-aware comparison. A single common-variant

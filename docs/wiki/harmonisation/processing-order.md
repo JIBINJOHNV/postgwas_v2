@@ -359,12 +359,9 @@ raw values for rejection provenance. It then, in order:
   `median` or `mean` aggregation—or stops under `fail`—and records
   invalid-token handling before duplicate ranking; cohort-size weighting is
   never guessed because the input has no aligned cohort-level N vector;
-- identifies variants by chromosome, unchanged position, and full unordered
-  allele sequences;
-  records groups containing both effect/other-allele orders as deferred
-  until step 04 and applies the configured deterministic quality ranking,
-  including the resulting scalar INFO, only to scientifically consistent
-  same-orientation duplicates.
+- identifies duplicates by chromosome, unchanged position, full effect allele,
+  and full other allele. Compatible duplicates use the configured deterministic
+  quality ranking, including the validated scalar INFO when available.
 
 The reported input counts are explicitly measured after missing-token
 parsing, after explicit chromosome exclusion and before numeric normalization.
@@ -774,8 +771,7 @@ After panel matching and EAF assignment, PostGWAS repeats duplicate
 validation using chromosome, position, and the working allele pair. This
 catches input rows such as A/G and T/C that were distinct before strand
 resolution but now identify the same variant. Forwarded rows still go through
-this check. Conflicting allele orders within the same duplicate group can
-remove the whole group before conversion. Exact agreement
+this check. Exact agreement
 permits the configured deterministic survivor; a very small configured
 relative tolerance prevents transformation roundoff from creating a false
 numeric disagreement. Conflicting aligned statistics remove the complete
@@ -1255,12 +1251,9 @@ the required VCFs and QC are complete.
    staged once. A path containing `{chromosome}` is resolved with the confirmed
    build and read only for the chromosome currently being compared.
 5. Compare one chromosome partition at a time to limit memory.
-6. Report SNP, indel, and other-variant matching separately. SNP orientation can
-   consider direct, swapped, complement, and complement-swapped alleles. For all
-   sequence alleles, the comparison key removes shared trailing and leading VCF
-   padding while preserving the original values. This proves equivalence across
-   minimal padding differences but does not use a FASTA or claim equivalence for
-   repeat-shifted indels that require left-alignment.
+6. Report SNP, indel and other-variant matching separately using chromosome,
+   recorded position and the full allele pair in either order. Representation
+   changes made during VCF normalization may appear in the file-only counts.
 7. Compare effect, allele frequency, and Z in the VCF ALT orientation. Also
    compare SE and P using the configured tolerances. Frequency comparison
    follows the recorded frequency source. Palindromic comparisons use

@@ -1194,12 +1194,9 @@ def resolve_duplicate_variants(
 ):
     """Validate duplicate groups and retain one scientifically consistent row.
 
-    Rows are grouped by ``duplicates.key``. When both alleles are present
-    in the key, their full uppercase sequences form an unordered pair at the
-    unchanged position. A/G and G/A share a key. Groups with both orders are
-    deferred until reference alignment fixes their effect direction. If allele
-    order still differs after alignment, the group is unsafe. Among
-    same-orientation rows, non-null values in every available
+    Rows are grouped by ``duplicates.key``. Effect and other alleles use
+    their full uppercase sequences and remain separate ordered key components.
+    Within a group, non-null values in every available
     ``duplicates.consistency_fields`` column must agree. Dataset-stage values
     use exact equality; the reference-aligned pass permits only the configured
     relative floating-point roundoff. Conflicting groups are removed in full.
@@ -1260,60 +1257,20 @@ def resolve_duplicate_variants(
     input_order_col = _temporary_column(used_names, "__postgwas_duplicate_input_order")
     key_columns = []
     key_expressions = []
-    key_columns_by_field = dict(key_pairs)
-    unordered_allele_key = {"ea", "oa"}.issubset(key_columns_by_field)
-    ordered_allele_col = None
-    allele_key_expressions = {}
     working = df.with_row_index(input_order_col)
-    if unordered_allele_key:
-        effect_allele, other_allele = (
-            pl.col(key_columns_by_field[field])
-            .cast(pl.String, strict=False)
-            .str.strip_chars()
-            .str.to_uppercase()
-            for field in ("ea", "oa")
-        )
-        effect_first = effect_allele <= other_allele
-        allele_key_expressions = {
-            "ea": pl.when(effect_first).then(effect_allele).otherwise(other_allele),
-            "oa": pl.when(effect_first).then(other_allele).otherwise(effect_allele),
-        }
-        ordered_allele_col = _temporary_column(
-            used_names, "__postgwas_duplicate_ordered_alleles",
-        )
-        key_expressions.append(
-            pl.concat_str([effect_allele, other_allele], separator=">")
-            .alias(ordered_allele_col)
-        )
     for index, (field, column) in enumerate(key_pairs):
-        key_column = _temporary_column(
-            used_names, "__postgwas_duplicate_key_%d" % index,
-        )
-        expression = allele_key_expressions.get(field, pl.col(column))
-        if field == "chr" or (field in {"ea", "oa"} and not unordered_allele_key):
-            expression = (
-                expression.cast(pl.String, strict=False)
-                .str.strip_chars()
-                .str.to_uppercase()
-            )
+        key_column = _temporary_column(used_names, "__postgwas_duplicate_key_%d" % index)
+        expression = pl.col(column)
+        if field in {"chr", "ea", "oa"}:
+            expression = expression.cast(pl.String, strict=False).str.strip_chars().str.to_uppercase()
         key_columns.append(key_column)
         key_expressions.append(expression.alias(key_column))
 
     duplicate_col = _temporary_column(used_names, "__postgwas_is_duplicate")
-    swapped_orientation_col = _temporary_column(
-        used_names, "__postgwas_duplicate_swapped_orientation",
-    )
     working = working.with_columns(key_expressions).with_columns(
         pl.struct(key_columns).is_duplicated().alias(duplicate_col)
     )
-    # is_duplicated retains whole key groups, so group-wise evidence is unchanged.
-    duplicate_rows = working.filter(pl.col(duplicate_col)).with_columns(
-        (
-            pl.col(ordered_allele_col).n_unique().over(key_columns) > 1
-            if ordered_allele_col is not None
-            else pl.lit(False)
-        ).alias(swapped_orientation_col)
-    )
+    duplicate_rows = working.filter(pl.col(duplicate_col))
     if duplicate_rows.is_empty():
         statistics = {
             "duplicate_groups": 0,
@@ -1492,8 +1449,6 @@ def resolve_duplicate_variants(
         )
     ], separator=",", ignore_nulls=True)
     conflict_action = str(policies.get("duplicates.conflicting_action"))
-    swapped_orientation = pl.col(swapped_orientation_col)
-    deferred = swapped_orientation & pl.lit(not reference_aligned)
     report = (
         ordered.with_columns([
             (
@@ -1501,19 +1456,12 @@ def resolve_duplicate_variants(
                 if SOURCE_INPUT_ROW_COLUMN in ordered.columns
                 else pl.col(input_order_col) + 1
             ).alias("duplicate_input_row"),
-            pl.when(pl.col(swapped_orientation_col))
-            .then(pl.lit("swapped_orientation"))
-            .when(pl.col(conflict_col))
+            pl.when(pl.col(conflict_col))
             .then(pl.lit("conflicting"))
             .otherwise(pl.lit("consistent"))
             .alias("duplicate_class"),
-            pl.when(~deferred).then(conflict_fields_expression)
-            .alias("duplicate_conflicting_fields"),
-            pl.when(deferred)
-            .then(pl.lit("deferred"))
-            .when(swapped_orientation)
-            .then(pl.lit(conflict_action))
-            .when(pl.col(conflict_col))
+            conflict_fields_expression.alias("duplicate_conflicting_fields"),
+            pl.when(pl.col(conflict_col))
             .then(pl.lit(conflict_action))
             .when(pl.col(group_head_col))
             .then(pl.lit("kept"))
@@ -1525,31 +1473,12 @@ def resolve_duplicate_variants(
     )
 
     group_heads = ordered.filter(pl.col(group_head_col))
-    swapped_orientation_groups = group_heads.filter(
-        pl.col(swapped_orientation_col)
-    ).height
-    swapped_orientation_rows = ordered.filter(
-        pl.col(swapped_orientation_col)
-    ).height
-    conflicting_groups = group_heads.filter(
-        pl.col(conflict_col) & ~pl.col(swapped_orientation_col)
-    ).height
-    consistent_groups = (
-        group_heads.height - conflicting_groups - swapped_orientation_groups
-    )
-
-    retained_duplicates, swapped_orientation_removed = reject_rows(
-        ordered,
-        swapped_orientation & ~deferred,
-        step_label=step_label,
-        reason="swapped_orientation_duplicate",
-        collector=rejects,
-        detail="effect and other allele order differs within the reference-aligned allele-pair group",
-    )
+    conflicting_groups = group_heads.filter(pl.col(conflict_col)).height
+    consistent_groups = group_heads.height - conflicting_groups
 
     retained_duplicates, conflicting_removed = reject_rows(
-        retained_duplicates,
-        pl.col(conflict_col) & ~deferred,
+        ordered,
+        pl.col(conflict_col),
         step_label=step_label,
         reason="conflicting_duplicate",
         collector=rejects,
@@ -1563,7 +1492,7 @@ def resolve_duplicate_variants(
     )
     retained_duplicates, consistent_removed = reject_rows(
         retained_duplicates,
-        ~pl.col(group_head_col) & ~deferred,
+        ~pl.col(group_head_col),
         step_label=step_label,
         reason="duplicate_variant",
         collector=rejects,
@@ -1588,27 +1517,20 @@ def resolve_duplicate_variants(
         "duplicate_rows": ordered.height,
         "consistent_groups": consistent_groups,
         "conflicting_groups": conflicting_groups,
-        "swapped_orientation_groups": swapped_orientation_groups,
-        "swapped_orientation_rows": swapped_orientation_rows,
+        "swapped_orientation_groups": 0,
+        "swapped_orientation_rows": 0,
         "consistent_rows_removed": consistent_removed,
         "conflicting_rows_removed": conflicting_removed,
-        "swapped_orientation_rows_removed": swapped_orientation_removed,
-        "rows_removed": (
-            consistent_removed
-            + conflicting_removed
-            + swapped_orientation_removed
-        ),
+        "swapped_orientation_rows_removed": 0,
+        "rows_removed": consistent_removed + conflicting_removed,
     }
-    if swapped_orientation_groups and not reference_aligned:
-        statistics["deferred_swapped_orientation_groups"] = swapped_orientation_groups
-        statistics["deferred_swapped_orientation_rows"] = swapped_orientation_rows
 
     if reference_aligned:
         # Presentation evidence only: count mutually exclusive field combinations
         # from the already-established row conflicts; never reclassify a variant.
         difference_fields_col = _temporary_column(used_names, "__postgwas_duplicate_difference_fields")
         differences = (
-            ordered.filter(pl.col(conflict_col) & ~pl.col(swapped_orientation_col))
+            ordered.filter(pl.col(conflict_col))
             .with_columns(conflict_fields_expression.alias(difference_fields_col))
             .group_by(difference_fields_col)
             .agg(pl.col(group_head_col).sum().alias("variants"), pl.len().alias("records_removed"))
@@ -1621,21 +1543,18 @@ def resolve_duplicate_variants(
         ]
     _emit(
         logger,
-        "%sduplicate validation: %d groups (%d consistent, %d conflicting, "
-        "%d swapped orientation); %d rows removed (%d swapped orientation). "
+        "%sduplicate validation: %d groups (%d consistent, %d conflicting); %d rows removed. "
         "Consistency fields: %s. Selection order: %s."
         % (
             "Post-orientation " if reference_aligned else "",
             statistics["duplicate_groups"],
             consistent_groups,
             conflicting_groups,
-            swapped_orientation_groups,
             statistics["rows_removed"],
-            swapped_orientation_removed,
             ", ".join(resolved_consistency_fields),
             ", ".join(selection_order),
         ),
-        warn=bool(conflicting_groups or swapped_orientation_groups),
+        warn=bool(conflicting_groups),
     )
     return retained, report, statistics
 

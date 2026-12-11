@@ -1440,7 +1440,7 @@ def _screen_summary(
         "",
         screen_line("genetic", "1. Variant counts and matching", indent=6),
         screen_field("info", "Allele-aware match key", (
-            "Chromosome, minimally represented position and allele pair against VCF REF/ALT"
+            "Chromosome, recorded position and full allele pair against VCF REF/ALT"
         ), indent=6, label_width=width),
         table(SOURCE_HEADERS, variant_rows(summary)),
         screen_field("info", "Input indel direction", "Assigned for indels with a matched VCF indel",

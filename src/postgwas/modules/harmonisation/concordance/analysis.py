@@ -30,9 +30,7 @@ from ..shared.variant_columns import (
     configured_exclusion_region,
     excluded_chromosome_labels,
     exclusion_region_mask,
-    minimal_allele_representation_series,
     palindromic_snp_expression,
-    reverse_complement_expression,
     validate_coordinate_agreement,
 )
 from ..strand import (
@@ -121,16 +119,18 @@ class ConcordanceAnalysis:
     vcf_duplicates: pl.DataFrame | pl.LazyFrame
 
 
-def _canonical_key(chrom: str, pos: str, first: str, second: str) -> pl.Expr:
+def _canonical_key(chrom: str, pos: str, first: str, second: str, *, ordered=False) -> pl.Expr:
     left = pl.col(first)
     right = pl.col(second)
-    ordered = pl.when(left <= right).then(
-        pl.concat_str([left, right], separator=":")
-    ).otherwise(pl.concat_str([right, left], separator=":"))
+    pair = pl.concat_str([left, right], separator=":")
+    if not ordered:
+        pair = pl.when(left <= right).then(pair).otherwise(
+            pl.concat_str([right, left], separator=":")
+        )
     return pl.concat_str([
         pl.col(chrom).cast(pl.String),
         pl.col(pos).cast(pl.String),
-        ordered,
+        pair,
     ], separator=":")
 
 
@@ -390,22 +390,6 @@ def prepare_input_table(
         .alias("input_se_source"),
     )
 
-    # The source columns remain untouched. These private comparison fields
-    # remove only redundant VCF padding so the audit can recognize the same
-    # variant before and after downstream bcftools normalization. Without a
-    # FASTA this deliberately cannot left-align repeats.
-    result = result.with_columns(
-        minimal_allele_representation_series(
-            result,
-            "input_pos",
-            "input_effect_allele",
-            "input_other_allele",
-            position_output="input_key_pos",
-            first_allele_output="input_key_effect_allele",
-            second_allele_output="input_key_other_allele",
-        )
-    )
-
     result = result.with_columns(
         (
             pl.col("input_chrom").is_not_null()
@@ -436,25 +420,11 @@ def prepare_input_table(
         palindromic_snp_expression(
             pl.col("input_effect_allele"), pl.col("input_other_allele")
         ).alias("input_is_palindromic"),
-        reverse_complement_expression(
-            pl.col("input_effect_allele")
-        ).alias("input_effect_complement"),
-        reverse_complement_expression(
-            pl.col("input_other_allele")
-        ).alias("input_other_complement"),
     ).with_columns(
+        _canonical_key("input_chrom", "input_pos", "input_effect_allele", "input_other_allele").alias("direct_key"),
         _canonical_key(
-            "input_chrom",
-            "input_key_pos",
-            "input_key_effect_allele",
-            "input_key_other_allele",
-        ).alias("direct_key"),
-        pl.when(pl.col("input_is_snp"))
-        .then(_canonical_key(
-            "input_chrom", "input_pos", "input_effect_complement", "input_other_complement"
-        ))
-        .otherwise(None)
-        .alias("complement_key"),
+            "input_chrom", "input_pos", "input_effect_allele", "input_other_allele", ordered=True,
+        ).alias("input_duplicate_key"),
     )
     return result
 
@@ -488,16 +458,8 @@ def _attach_external_eaf_to_matches(
     external_vcf_af = unused_column_name(
         "__concordance_external_vcf_af", matched, external_eaf_frame
     )
-    source_effect = (
-        pl.when(pl.col("_match_basis") == "listed")
-        .then(pl.col("input_effect_allele"))
-        .otherwise(pl.col("input_effect_complement"))
-    )
-    source_other = (
-        pl.when(pl.col("_match_basis") == "listed")
-        .then(pl.col("input_other_allele"))
-        .otherwise(pl.col("input_other_complement"))
-    )
+    source_effect = pl.col("input_effect_allele")
+    source_other = pl.col("input_other_allele")
     study_for_join = matched.with_columns(
         pl.when(pl.col("_effect_is_alt"))
         .then(source_effect)
@@ -604,11 +566,11 @@ def _apply_duplicate_report(
             "duplicate_input_row values."
         )
     kept = valid_report.filter(pl.col("duplicate_action") == "kept")
-    if kept.get_column("direct_key").n_unique() != kept.height:
+    if kept.get_column("input_duplicate_key").n_unique() != kept.height:
         raise ValueError(
             "The harmonisation duplicate report retains more than one row for a variant."
         )
-    group_actions = valid_report.group_by("direct_key").agg(
+    group_actions = valid_report.group_by("input_duplicate_key").agg(
         pl.col("duplicate_action").unique().alias("_actions")
     )
     invalid_groups = group_actions.filter(
@@ -636,7 +598,7 @@ def _apply_duplicate_report(
         )
 
     match_columns = [
-        "direct_key", "input_beta", "input_se", "input_z_supplied",
+        "input_duplicate_key", "input_beta", "input_se", "input_z_supplied",
         "input_af", "input_p",
     ]
     report_suffix = "__duplicate_report"
@@ -750,17 +712,6 @@ def prepare_vcf_table(frame: pl.DataFrame, policies) -> pl.DataFrame:
         pl.col("AF").cast(pl.Float64, strict=False).alias("vcf_af"),
         pl.col("LP").cast(pl.Float64, strict=False).alias("vcf_lp"),
     )
-    result = result.with_columns(
-        minimal_allele_representation_series(
-            result,
-            "vcf_pos",
-            "vcf_ref",
-            "vcf_alt",
-            position_output="vcf_key_pos",
-            first_allele_output="vcf_key_ref",
-            second_allele_output="vcf_key_alt",
-        )
-    )
     result = (
         result
         .with_columns(
@@ -783,8 +734,9 @@ def prepare_vcf_table(frame: pl.DataFrame, policies) -> pl.DataFrame:
                 != pl.col("vcf_alt").str.len_chars()
             ).fill_null(False).alias("vcf_is_indel"),
             _canonical_key(
-                "vcf_chrom", "vcf_key_pos", "vcf_key_ref", "vcf_key_alt"
-            ).alias("vcf_key")
+                "vcf_chrom", "vcf_pos", "vcf_ref", "vcf_alt", ordered=True,
+            ).alias("vcf_key"),
+            _canonical_key("vcf_chrom", "vcf_pos", "vcf_ref", "vcf_alt").alias("vcf_match_key")
         )
         .with_columns(
             pl.when(~pl.col("valid_vcf_variant"))
@@ -859,42 +811,18 @@ def prepare_strand_action_table(
     return prepared.unique(subset=keys, maintain_order=True)
 
 
-def _join_matches(input_unique: pl.DataFrame, vcf_unique: pl.DataFrame, allow_complement: bool):
-    vcf_join = vcf_unique.with_columns(pl.col("vcf_key").alias("matched_vcf_key"))
-    direct = input_unique.join(vcf_join, left_on="direct_key", right_on="vcf_key", how="left")
-    direct_match = direct.filter(pl.col("vcf_row").is_not_null()).with_columns(
-        pl.lit("listed").alias("_match_basis"), pl.lit(0).alias("_match_priority")
-    )
-    unmatched = direct.filter(pl.col("vcf_row").is_null()).select(input_unique.columns)
-
-    complement_match = pl.DataFrame()
-    if allow_complement and unmatched.height:
-        complement = unmatched.filter(
-            pl.col("input_is_snp") & ~pl.col("input_is_palindromic")
-        ).join(vcf_join, left_on="complement_key", right_on="vcf_key", how="left")
-        complement_match = complement.filter(pl.col("vcf_row").is_not_null()).with_columns(
-            pl.lit("complement").alias("_match_basis"),
-            pl.lit(1).alias("_match_priority"),
-        )
-        complemented_rows = complement_match.select("input_row")
-        if complemented_rows.height:
-            unmatched = unmatched.join(complemented_rows, on="input_row", how="anti")
-
-    matched = direct_match
-    if complement_match.height:
-        matched = pl.concat([direct_match, complement_match], how="diagonal_relaxed")
-    if matched.height:
-        matched = matched.sort(["_match_priority", "input_row"])
-        collisions = matched.filter(pl.col("matched_vcf_key").is_duplicated())
-        matched = matched.unique(subset=["matched_vcf_key"], keep="first", maintain_order=True)
-        if collisions.height:
-            retained_rows = matched.select("input_row")
-            collisions = collisions.join(retained_rows, on="input_row", how="anti")
-            if collisions.height:
-                unmatched = pl.concat(
-                    [unmatched, collisions.select(input_unique.columns)],
-                    how="diagonal_relaxed",
-                ).unique(subset=["input_row"], keep="first")
+def _join_matches(input_unique: pl.DataFrame, vcf_unique: pl.DataFrame):
+    """Match full alleles in either order at the recorded coordinates."""
+    candidates = input_unique.join(
+        vcf_unique.with_columns(pl.col("vcf_key").alias("matched_vcf_key")),
+        left_on="direct_key", right_on="vcf_match_key", how="inner",
+    ).with_columns(
+        (pl.col("input_effect_allele") == pl.col("vcf_alt")).alias("_direct_orientation")
+    ).sort(["_direct_orientation", "input_row", "vcf_row"], descending=[True, False, False])
+    matched = candidates.unique(subset=["input_row"], keep="first", maintain_order=True).unique(
+        subset=["matched_vcf_key"], keep="first", maintain_order=True,
+    ).drop("_direct_orientation").sort("input_row")
+    unmatched = input_unique.join(matched.select("input_row"), on="input_row", how="anti")
     return matched, unmatched
 
 
@@ -1681,7 +1609,7 @@ def compare_input_partition(
         excluded_indels = input_valid.filter(pl.col("input_is_indel"))
         input_valid = input_valid.filter(~pl.col("input_is_indel"))
     input_eligible = input_valid.with_columns(
-        pl.len().over("direct_key").alias("input_duplicate_count")
+        pl.len().over("input_duplicate_key").alias("input_duplicate_count")
     )
     if duplicate_report_frame is not None:
         prepared_report = prepare_input_table(
@@ -1696,20 +1624,20 @@ def compare_input_partition(
         )
     else:
         input_unique = input_eligible.unique(
-            subset=["direct_key"], keep="first", maintain_order=True
+            subset=["input_duplicate_key"], keep="first", maintain_order=True
         )
         retained_first = input_unique.select(
-            "direct_key", pl.col("input_row").alias("_retained_input_row")
+            "input_duplicate_key", pl.col("input_row").alias("_retained_input_row")
         )
         duplicate_input = (
-            input_eligible.join(retained_first, on="direct_key", how="left")
+            input_eligible.join(retained_first, on="input_duplicate_key", how="left")
             .filter(pl.col("input_row") != pl.col("_retained_input_row"))
             .drop("_retained_input_row")
             .with_columns(pl.lit("duplicate_input_variant").alias("not_retained_reason"))
         )
 
     duplicate_input = _attach_duplicate_representative(
-        duplicate_input, input_unique, "direct_key", (
+        duplicate_input, input_unique, "input_duplicate_key", (
             "input_row", "input_chrom", "input_pos", "input_effect_allele", "input_other_allele",
             "input_beta", "input_se", "input_se_source", "input_af", "input_z", "input_z_source",
             "input_p_source", "input_p", "input_lp",
@@ -1740,14 +1668,8 @@ def compare_input_partition(
         ),
     )
 
-    matched, unmatched_unique = _join_matches(
-        input_unique, vcf_unique, bool(settings.allow_strand_complement)
-    )
-    listed_effect_is_alt = (
-        pl.when(pl.col("_match_basis") == "listed")
-        .then(pl.col("input_key_effect_allele") == pl.col("vcf_key_alt"))
-        .otherwise(pl.col("input_effect_complement") == pl.col("vcf_key_alt"))
-    )
+    matched, unmatched_unique = _join_matches(input_unique, vcf_unique)
+    listed_effect_is_alt = pl.col("input_effect_allele") == pl.col("vcf_alt")
     has_row_actions = STRAND_ACTION_COLUMN in matched.columns
     use_row_actions = (
         has_row_actions
@@ -1778,7 +1700,7 @@ def compare_input_partition(
                 and strand_consensus == "reverse"
             )
         )
-        .then(pl.col("input_effect_complement") == pl.col("vcf_alt"))
+        .then(~listed_effect_is_alt)
         .otherwise(listed_effect_is_alt)
     )
     effect_is_alt = pl.when(pl.col("input_is_palindromic")).then(
@@ -1828,12 +1750,6 @@ def compare_input_partition(
             .when(pl.col("_effect_is_alt"))
             .then(pl.lit(palindromic_aligned))
             .otherwise(pl.lit(palindromic_swapped))
-        )
-        .when(pl.col("_match_basis") == "complement")
-        .then(
-            pl.when(pl.col("_effect_is_alt"))
-            .then(pl.lit("strand_complement"))
-            .otherwise(pl.lit("strand_complement_swapped"))
         )
         .otherwise(
             pl.when(pl.col("_effect_is_alt"))
@@ -2025,20 +1941,12 @@ def compare_input_partition(
     transitions: dict[str, dict[str, int]] = {}
     for source, target, count in matched.group_by("input_variant_type", "vcf_variant_type").len().iter_rows():
         transitions.setdefault(source, {})[target] = count
-    same_alleles = (
-        ((pl.col("input_effect_allele") == pl.col("vcf_alt")) & (pl.col("input_other_allele") == pl.col("vcf_ref")))
-        | ((pl.col("input_effect_allele") == pl.col("vcf_ref")) & (pl.col("input_other_allele") == pl.col("vcf_alt")))
-    )
-    representation_changes = matched.filter(
-        (pl.col("input_pos") != pl.col("vcf_pos"))
-        | (~same_alleles & (pl.col("_match_basis") == "listed"))
-    ).height
     summary = {
         "input_insertions": input_insertions,
         "input_deletions": matched_indels.height - input_insertions,
         "vcf_insertions": insertions,
         "vcf_deletions": vcf_indels.height - insertions,
-        "representation_changes": representation_changes,
+        "representation_changes": 0,
         "matched_type_transitions": transitions,
         "input_rows": input_table.height,
         "input_valid_rows": input_eligible.height,
@@ -2288,24 +2196,7 @@ def combine_concordance_partitions(
         eaf_is_maf=eaf_is_maf,
         settings=settings,
     )
-    ordered_matches = matched
-    if summary["matched_variants"]:
-        # These keys are nonnegative integers (priority 0/1 and source row ID).
-        # Equal-width decimal fields preserve their lexicographic integer order
-        # without an overflowing packed integer or the older backend's BinaryOffset
-        # multi-key spill column. The temporary String key can itself spill to disk.
-        match_order = unused_column_name(
-            "__concordance_match_order", reserved=matched.columns,
-        )
-        integer_width = len(str(np.iinfo(np.uint64).max))
-        ordered_matches = (
-            matched.with_columns(
-                pl.concat_str([
-                    pl.col(column).cast(pl.String).str.pad_start(integer_width, "0")
-                    for column in ("_match_priority", "input_row")
-                ], separator=":").alias(match_order)
-            ).sort(match_order).drop(match_order)
-        )
+    ordered_matches = matched.sort("input_row") if summary["matched_variants"] else matched
     result.matched = ordered_matches
     result.position_matches = position_matches.sort(["input_chrom", "input_pos"])
     # An empty report has no ordering requirement; avoid sorting its streamed plan.

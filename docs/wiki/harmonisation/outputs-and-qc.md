@@ -653,8 +653,8 @@ The same directory receives the summary, value
 mismatches, input-only variants, VCF-only variants, VCF duplicate records, and
 one-to-one same-position diagnostic pairs, plus optionally all allele-aware
 matched rows. Comparisons orient effects, EAF, and Z statistics to VCF ALT,
-compare canonical SE directly, and consider direct, swapped, complement, and
-complement-swapped alleles under configured policy. Counts and value summaries
+compare canonical SE directly, and match full allele sequences in direct or
+swapped order at the recorded coordinates. Counts and value summaries
 are separated into SNP, indel, and other-variant strata. Input-only and VCF-only
 counts are report-only; they cause a warning but never fail the value audit.
 The common percentage uses the unique allele-aware union, while source-only

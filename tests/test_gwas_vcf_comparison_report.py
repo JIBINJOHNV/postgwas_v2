@@ -132,3 +132,38 @@ def test_duplicate_pages_keep_groups_and_representatives_together(tmp_path, monk
     assert "0.2" in first and "0.4" in first and "0.3" not in first
     assert "1:11:C:T · One representative kept" in second
     assert "Kept for comparison" in second and "0.8" in second
+
+
+def test_full_alleles_can_swap_for_concordance_but_not_for_duplicate_detection():
+    import polars as pl
+    from postgwas.modules.harmonisation.concordance.analysis import _canonical_key, _join_matches
+    from postgwas.modules.harmonisation.summary_statistics_io import resolve_duplicate_variants
+
+    source = pl.DataFrame({
+        "chr": ["1"] * 5,
+        "pos": [100, 100, 100, 100, 200],
+        "ea": ["TAA", "TAAA", "TA", "TAA", "A"],
+        "oa": ["TA", "TAA", "TAA", "TA", "C"],
+        "beta": [0.1, 0.2, -0.1, 0.1, 0.3],
+    })
+    mapping = dict(chr_col="chr", pos_col="pos", ea_col="ea", oa_col="oa", beta_or_col="beta")
+    for aligned in (False, True):
+        retained, _, counts = resolve_duplicate_variants(source, mapping, reference_aligned=aligned)
+        assert retained.height == 4
+        assert counts["consistent_rows_removed"] == 1
+        assert retained["ea"].to_list() == ["TAA", "TAAA", "TA", "A"]
+
+    input_variants = source[[0, 1, 4]].with_row_index("input_row").with_columns(
+        _canonical_key("chr", "pos", "ea", "oa").alias("direct_key"),
+        pl.col("ea").alias("input_effect_allele"),
+    )
+    vcf = pl.DataFrame({
+        "vcf_row": [1, 2], "chr": ["1", "1"], "pos": [100, 200],
+        "vcf_ref": ["TAA", "G"], "vcf_alt": ["TA", "T"],
+    }).with_columns(
+        _canonical_key("chr", "pos", "vcf_ref", "vcf_alt", ordered=True).alias("vcf_key"),
+        _canonical_key("chr", "pos", "vcf_ref", "vcf_alt").alias("vcf_match_key"),
+    )
+    matched, only = _join_matches(input_variants, vcf)
+    assert matched["input_row"].to_list() == [0]
+    assert only["input_row"].to_list() == [1, 2]
