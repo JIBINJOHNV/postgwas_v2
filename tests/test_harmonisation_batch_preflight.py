@@ -81,7 +81,16 @@ def test_concordance_findings_do_not_fail_completed_harmonisation(tmp_path, monk
     source = write_sheet(tmp_path / 'studies.csv', sheet(tmp_path))
     monkeypatch.setattr(cli, 'preflight_configured_reference_scope', lambda *a, **k: None)
 
+    prepared_runs = {}
     def harmonise(**kwargs):
+        name = kwargs["sample_column_dict"]["gwas_outputname"]
+        if kwargs.get("preparation_only"):
+            prepared = service.PreparedHarmonisation(
+                SimpleNamespace(genome_build="GRCh37"), "fixture contract", (),
+            )
+            prepared_runs[name] = prepared
+            return prepared
+        assert kwargs["prepared"] is prepared_runs[name]
         result = successful_engine_result(**kwargs)
         path = Path(result['manifest'])
         manifest = json.loads(path.read_text())

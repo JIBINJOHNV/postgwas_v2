@@ -2264,7 +2264,7 @@ def _run_validated_rows(
                     preparation_only=True,
                 )
                 if config.modules.harmonisation.concordance_validation.enabled:
-                    input_build = prepared_run.genome_build
+                    input_build = prepared_run.dataset.genome_build
                     target_build = defaults["vcf_processing"]["target_builds"][input_build]
                     if input_build not in published_output_builds(
                         load_policies(config.modules.harmonisation.policies),
