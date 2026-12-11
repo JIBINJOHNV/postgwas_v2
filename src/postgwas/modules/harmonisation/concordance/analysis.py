@@ -593,7 +593,7 @@ def _apply_duplicate_report(
 
     report_rows = valid_report.select("duplicate_input_row")
     resolved_rows = valid_report.filter(pl.col("duplicate_action") != "deferred").select(
-        "duplicate_input_row"
+        "duplicate_input_row", pl.col("duplicate_action").alias("duplicate_decision"),
     )
     if (
         valid_report["duplicate_input_row"].null_count()
@@ -718,8 +718,8 @@ def _apply_duplicate_report(
             .then(pl.lit("deferred_variant_not_retained"))
             .otherwise(pl.lit("duplicate_input_variant"))
             .alias("not_retained_reason")
-        ).drop("duplicate_action")
-        duplicate_input = pl.concat([duplicate_input, displaced], how="vertical_relaxed")
+        ).rename({"duplicate_action": "duplicate_decision"})
+        duplicate_input = pl.concat([duplicate_input, displaced], how="diagonal_relaxed")
         retained = decisions.filter(keep).drop("duplicate_action").sort("input_row")
     return retained, duplicate_input
 
@@ -1605,6 +1605,14 @@ def _finalise_summary_status(
     return status
 
 
+def _attach_duplicate_representative(excluded, retained, key, columns):
+    """Attach the already-selected comparison row without changing duplicate counts."""
+    representatives = retained.select(key, *columns).join(
+        excluded.select(key).unique(), on=key, how="semi",
+    ).rename({column: f"kept_{column}" for column in columns})
+    return excluded.join(representatives, on=key, how="left", coalesce=True, validate="m:1")
+
+
 def compare_input_partition(
     input_frame: pl.DataFrame,
     vcf_frame: pl.DataFrame,
@@ -1700,6 +1708,14 @@ def compare_input_partition(
             .with_columns(pl.lit("duplicate_input_variant").alias("not_retained_reason"))
         )
 
+    duplicate_input = _attach_duplicate_representative(
+        duplicate_input, input_unique, "direct_key", (
+            "input_row", "input_chrom", "input_pos", "input_effect_allele", "input_other_allele",
+            "input_beta", "input_se", "input_se_source", "input_af", "input_z", "input_z_source",
+            "input_p_source", "input_p", "input_lp",
+        ),
+    )
+
     vcf_invalid = vcf_table.filter(~pl.col("valid_vcf_variant")).with_columns(
         pl.lit("invalid_vcf_coordinate_or_allele").alias("vcf_only_reason")
     )
@@ -1715,6 +1731,13 @@ def compare_input_partition(
         .filter(pl.col("vcf_row") != pl.col("_retained_vcf_row"))
         .drop("_retained_vcf_row")
         .with_columns(pl.lit("duplicate_vcf_variant").alias("vcf_duplicate_reason"))
+    )
+
+    vcf_duplicates = _attach_duplicate_representative(
+        vcf_duplicates, vcf_unique, "vcf_key", (
+            "vcf_row", "vcf_chrom", "vcf_pos", "vcf_id", "vcf_ref", "vcf_alt",
+            "vcf_effect", "vcf_se", "vcf_af", "vcf_z", "vcf_lp",
+        ),
     )
 
     matched, unmatched_unique = _join_matches(

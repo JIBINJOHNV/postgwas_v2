@@ -639,6 +639,10 @@ mismatch rate to open a paginated table of affected variants with GWAS and VCF
 alleles, effect size, SE, AF, Z, and P. The `{dataset_id}_variant_details/`
 folder holds the offline popup pages and the full compressed mismatch TSV.
 Keep that folder beside the comparison report when moving the HTML.
+The duplicate count opens groups ordered by chromosome, comparison position,
+and allele pair. Each group stays on one page and shows the removed copies and
+the comparison representative when one was kept. Representatives shown here
+are additional context and are excluded from the duplicate-removal count.
 The comparison identifies the GWAS value and VCF field for each statistic.
 The selected GWAS EAF can come from an inline column, an external EAF file
 configured in the sample sheet, or the selected MAF replacement file. All

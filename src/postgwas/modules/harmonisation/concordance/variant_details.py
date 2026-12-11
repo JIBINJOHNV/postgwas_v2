@@ -12,7 +12,7 @@ from postgwas.modules.harmonisation.html_report import _data_table, _href
 
 PAGE_ROWS = 200
 FIELDS = (
-    ("Input row", "input_row"), ("VCF ID", "vcf_id"),
+    ("Input row", "input_row"), ("VCF row", "vcf_row"), ("VCF ID", "vcf_id"),
     ("GWAS chromosome", "input_chrom"), ("GWAS position", "input_pos"),
     ("GWAS effect allele", "input_effect_allele"), ("GWAS other allele", "input_other_allele"),
     ("VCF chromosome", "vcf_chrom"), ("VCF position", "vcf_pos"),
@@ -23,6 +23,7 @@ FIELDS = (
     ("GWAS Z", "input_z"), ("GWAS Z source", "input_z_source"), ("Expected Z", "expected_z_score"), ("VCF Z", "vcf_z"),
     ("Reported GWAS P", "input_p_source"), ("GWAS P", "input_p"), ("GWAS −log₁₀(P)", "input_lp"), ("VCF −log₁₀(P)", "vcf_lp"),
     ("Match orientation", "match_type"), ("Failed checks", "failure_reasons"),
+    ("Duplicate classification", "duplicate_class"), ("Recorded duplicate action", "duplicate_decision"),
     ("GWAS record reason", "not_retained_reason"), ("VCF record reason", "vcf_only_reason"),
     ("VCF duplicate reason", "vcf_duplicate_reason"), ("Position diagnosis", "position_comparison"),
 )
@@ -34,7 +35,8 @@ SOURCE_LABELS = {
     "mismatches": "Variants with statistic mismatches",
     "input_only": "Original GWAS only",
     "vcf_only": "Harmonised VCF only",
-    "vcf_duplicates": "Duplicate VCF records",
+    "input_duplicates": "Original GWAS duplicate groups",
+    "vcf_duplicates": "Harmonised VCF duplicate groups",
     "same_position_matches": "Position-only diagnostic pairs",
 }
 
@@ -65,7 +67,7 @@ def _categories(source, row, metric_names):
         yield f"{side}_invalid"
 
 
-def _page(directory, key, number, rows, fields, source_path, has_next):
+def _page(directory, key, number, table, source_path, has_next):
     path = directory / f"{key}.{number}.html"
     title = SOURCE_LABELS.get(key, key.replace(".", " · ").replace("_", " ").capitalize())
     parts = [f"<strong>Page {number:,}</strong>"]
@@ -76,7 +78,6 @@ def _page(directory, key, number, rows, fields, source_path, has_next):
     href = escape(_href(source_path, path), quote=True)
     parts.append(f'<a href="{href}" download>Download complete source TSV</a>')
     controls = '<nav aria-label="Variant table pages">' + " &nbsp; ".join(parts) + "</nav>"
-    table = _data_table(tuple(label for label, _ in fields), rows)
     header = f'<header class="page-header"><h1>{escape(title)}</h1></header>'
     write_text_lines_report((
         '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -87,6 +88,46 @@ def _page(directory, key, number, rows, fields, source_path, has_next):
     return path
 
 
+def _duplicate_pages(directory, key, groups, fields, source_path):
+    """Write consecutive pages with complete groups and their representative."""
+    page_number = 1
+    page = []
+    row_count = 0
+    first_page = None
+    headings = ("Decision", *(label for label, _ in fields))
+    row_field = "vcf_row" if key == "vcf_duplicates" else "input_row"
+    def genomic_order(group_key):
+        chrom, position, alleles = group_key.split(":", 2)
+        return (not chrom.isdecimal(), int(chrom) if chrom.isdecimal() else chrom, int(position), alleles)
+
+    for group_key in sorted(groups, key=genomic_order):
+        records = groups[group_key]
+        representative = next((row for row in records if row.get(f"kept_{row_field}")), None)
+        rows = []
+        if representative:
+            rows.append(("Kept for comparison", *(representative.get(f"kept_{column}") for _, column in fields)))
+        rows.extend(("Removed from comparison", *(row.get(column) for _, column in fields)) for row in records)
+        if page and row_count + len(rows) > PAGE_ROWS:
+            path = _page(directory, key, page_number, "".join(page), source_path, True)
+            first_page = first_page or path
+            page_number += 1
+            page.clear()
+            row_count = 0
+        if representative:
+            outcome = "One representative kept"
+        elif f"kept_{row_field}" in records[0]:
+            outcome = "All rows removed"
+        else:
+            outcome = "Kept representative unavailable in this export"
+        title = escape(f"{group_key} · {outcome} · {len(records):,} removed")
+        page.append(f"<section><h2>{title}</h2>" + _data_table(headings, rows) + "</section>")
+        row_count += len(rows)
+    if page:
+        final_page = _page(directory, key, page_number, "".join(page), source_path, False)
+        return first_page or final_page
+    return None
+
+
 def write_variant_details(directory, reports, delimiter, metric_names):
     """Stream existing exports, buffering a single page per diagnostic category."""
     directory = Path(directory)
@@ -95,11 +136,13 @@ def write_variant_details(directory, reports, delimiter, metric_names):
         if source not in reports:
             continue
         pending = defaultdict(list)
+        duplicate_groups = defaultdict(list)
         page_numbers = defaultdict(lambda: 1)
         source_path = Path(reports[source])
 
         def flush(key, has_next):
-            path = _page(directory, key, page_numbers[key], pending[key], fields, source_path, has_next)
+            table = _data_table(tuple(label for label, _ in fields), pending[key])
+            path = _page(directory, key, page_numbers[key], table, source_path, has_next)
             first_pages.setdefault(key, path)
             pending[key].clear()
             page_numbers[key] += 1
@@ -107,15 +150,26 @@ def write_variant_details(directory, reports, delimiter, metric_names):
         with open_text(source_path) as stream:
             reader = DictReader(stream, delimiter=delimiter)
             fields = tuple((label, column) for label, column in FIELDS if column in (reader.fieldnames or ()))
+            group_columns = [
+                key for _, column in fields for key in (column, f"kept_{column}")
+                if key in (reader.fieldnames or ())
+            ]
             for row in reader:
                 compact = tuple(row[column] for _, column in fields)
                 for key in _categories(source, row, metric_names):
+                    if key in {"input_duplicates", "vcf_duplicates"}:
+                        group_field = "direct_key" if key == "input_duplicates" else "vcf_key"
+                        duplicate_groups[row[group_field]].append({column: row[column] for column in group_columns})
+                        continue
                     if len(pending[key]) == PAGE_ROWS:
                         flush(key, has_next=True)
                     pending[key].append(compact)
         for key in pending:
             if pending[key]:
                 flush(key, has_next=False)
+        if duplicate_groups:
+            key = "input_duplicates" if source == "input_only" else "vcf_duplicates"
+            first_pages[key] = _duplicate_pages(directory, key, duplicate_groups, fields, source_path)
     if first_pages:
         write_text_lines_report(DETAIL_STYLES.strip().splitlines(), directory / "variant-details.css")
     return first_pages
@@ -124,6 +178,7 @@ def write_variant_details(directory, reports, delimiter, metric_names):
 DETAIL_STYLES = """
 body{font:15px system-ui,sans-serif;color:#172b3a;background:#f5f8fa;margin:1rem}
 h1{font-size:1.25rem;margin:.25rem 0 .75rem}
+h2{font-size:1rem;margin:1rem 0 .4rem}
 nav{display:flex;flex-wrap:wrap;gap:.65rem;margin:.65rem 0}
 a{color:#125782}
 .table-wrap{overflow:auto;max-height:62vh;border:1px solid #cad5df;background:white}

@@ -227,6 +227,9 @@ def render_comparison_report(analysis, context, reports, report_path, policies=N
         "remain unresolved. "
         "A dash indicates an unavailable count.</p>"
         + linked_table(SOURCE_HEADERS, count_rows, record_detail_cells)
+        + ("<p>Select a duplicate count to see each group, its removed rows, "
+           "and the representative used for comparison when available.</p>"
+           if "input_duplicates" in detail_pages or "vcf_duplicates" in detail_pages else "")
         + _key_value_table([
             ("Shared allele-aware variants", summary["matched_variants"]),
             ("Shared variants with different position or allele representation", summary.get("representation_changes")),

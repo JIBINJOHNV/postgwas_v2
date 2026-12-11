@@ -109,3 +109,26 @@ def test_statistic_sources_show_the_selected_frequency_and_actual_vcf_fields():
             assert file.split("/")[-1] in frequency and file not in frequency
         assert sources["Effect size"] == ("OR · Odds ratio converted to log odds", "FORMAT/ES")
         assert sources["Z score"][0].startswith("Z · ") and sources["Z score"][1] == "FORMAT/EZ"
+
+
+def test_duplicate_pages_keep_groups_and_representatives_together(tmp_path, monkeypatch):
+    from postgwas.modules.harmonisation.concordance import variant_details
+
+    monkeypatch.setattr(variant_details, "PAGE_ROWS", 2)
+    source = tmp_path / "input_only.tsv"
+    source.write_text(
+        "input_row\tdirect_key\tinput_beta\tkept_input_row\tkept_input_beta\tnot_retained_reason\n"
+        "2\t1:10:A:G\t0.2\t\t\tduplicate_input_variant\n"
+        "3\t1:11:C:T\t0.3\t1\t0.8\tduplicate_input_variant\n"
+        "8\t1:10:A:G\t0.4\t\t\tduplicate_input_variant\n",
+        encoding="utf-8",
+    )
+    first_path = variant_details.write_variant_details(
+        tmp_path / "details", {"input_only": str(source)}, "\t", (),
+    )["input_duplicates"]
+    first = first_path.read_text()
+    second = first_path.with_name("input_duplicates.2.html").read_text()
+    assert "1:10:A:G · All rows removed" in first
+    assert "0.2" in first and "0.4" in first and "0.3" not in first
+    assert "1:11:C:T · One representative kept" in second
+    assert "Kept for comparison" in second and "0.8" in second
