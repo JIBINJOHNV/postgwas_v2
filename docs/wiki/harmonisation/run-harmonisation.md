@@ -20,6 +20,7 @@ harmonisation results.
   - [Tune zero-P recovery and raw-P output](#tune-zero-p-recovery-and-raw-p-output)
   - [Exclude chromosome X from a run](#exclude-chromosome-x-from-a-run)
   - [Exclude indels from a run](#exclude-indels-from-a-run)
+  - [Exclude multiallelic sites from a run](#exclude-multiallelic-sites-from-a-run)
   - [Exclude a genomic region](#exclude-a-genomic-region)
   - [Exclude palindromic SNPs from a run](#exclude-palindromic-snps-from-a-run)
   - [Overwrite previous results and run unattended](#overwrite-previous-results-and-run-unattended)
@@ -27,13 +28,16 @@ harmonisation results.
   - [Use a replacement frequency table when the input may be MAF](#use-a-replacement-frequency-table-when-the-input-may-be-maf)
 - [Allele-frequency references](#allele-frequency-references)
 - [CLI options](#cli-options)
-  - [Inputs, outputs, and run control](#inputs-outputs-and-run-control)
+  - [Inputs and dataset selection](#inputs-and-dataset-selection)
+  - [Liftover](#liftover)
   - [Variant scope](#variant-scope)
-  - [Computing resources](#computing-resources)
-  - [Strand alignment and allele matching](#strand-alignment-and-allele-matching)
-  - [Allele-frequency settings and cutoffs](#allele-frequency-settings-and-cutoffs)
-  - [Imputation quality (INFO)](#imputation-quality-info)
-  - [Reported zero P values and raw P-value output](#reported-zero-p-values-and-raw-p-value-output)
+  - [Run controls](#run-controls)
+  - [Allele-frequency reference panels](#allele-frequency-reference-panels)
+  - [Strand alignment and allele-frequency checks](#strand-alignment-and-allele-frequency-checks)
+  - [Effect-allele frequency handling](#effect-allele-frequency-handling)
+  - [Imputation quality](#imputation-quality)
+  - [P-value recovery and output](#p-value-recovery-and-output)
+  - [Outputs and validation](#outputs-and-validation)
 - [Outputs](#outputs)
 - [Next steps](#next-steps)
 
@@ -148,11 +152,28 @@ Omit `--dataset-id height` to apply these settings to every study. If you
 have no replacement table, omit both replacement-table options.
 The default INFO policy preserves finite out-of-range scores and logs them.
 
-See the other examples for when to add [`--exclude-chr-x`](#exclude-chromosome-x-from-a-run),
-[`--remove-indels`](#exclude-indels-from-a-run), [`--fixed-info`](#assign-a-fixed-info-value-when-none-is-available), or
-[`--hide-screen`](#overwrite-previous-results-and-run-unattended), and when
-to use `--overwrite` in place of `--resume`. See [CLI options](#cli-options)
-for the available values and defaults, or run `postgwas harmonisation --help`.
+**Related options**
+
+Add these options when you want to change the variants assessed, the VCFs
+published, or how the run is executed.
+
+| Goal | What to add |
+| --- | --- |
+| Restrict the input variants | Use [`--exclude-chr-x`](#exclude-chromosome-x-from-a-run) for chromosome X or [`--remove-indels`](#exclude-indels-from-a-run) for insertions and deletions. |
+| Filter reported multiallelic sites | Use [`--remove-multiallelic [VALUE]`](#exclude-multiallelic-sites-from-a-run). The flag alone selects `any`. Use `snp-only` or `indel-only` for a narrower filter. The default is `off`. |
+| Filter palindromic SNPs | Use [`--remove-palindromic` and `--palindromic-maf-min FLOAT`](#exclude-palindromic-snps-from-a-run). With removal enabled, missing EAF also triggers removal. The default MAF cutoff is 0.40. Use 0 to remove all palindromic SNPs. |
+| Exclude an input-build interval | Use [`--remove-mhc`](#exclude-a-genomic-region). Add `--mhc-chrom`, `--mhc-start`, and `--mhc-end` to change the chromosome and inclusive bounds. |
+| Choose what liftover publishes | Use [`--liftover-swap exclude`](#liftover) to exclude successfully lifted records with swapped or added reference alleles. The default is `keep`. Use [`--no-liftover`](#liftover) to publish only the input build. |
+| Choose the VCF build and annotations | Use [`--output-builds BUILD`](#liftover) with `GRCh37`, `GRCh38`, or `both`. Add [`--no-consequence-annotation`](#liftover) to omit `INFO/BCSQ`. When using `--validate`, include the study's input build among the published VCFs. |
+| Assign INFO when the study has no INFO source | Use [`--fixed-info VALUE`](#assign-a-fixed-info-value-when-none-is-available) when the sample sheet supplies neither an inline INFO column nor an external INFO file and column. |
+| Restart or run quietly | Use [`--overwrite`](#overwrite-previous-results-and-run-unattended) in place of `--resume` to restart covered outputs. Add `--hide-screen` to suppress terminal progress while keeping the saved log. |
+
+The orientation panel supports allele matching and EAF checks. The comparison
+panel supplies the population frequencies used in the VCF comparison.
+`--validate` answers a separate question by checking whether values in the
+original GWAS agree with those in the same-build harmonised VCF after
+accounting for allele orientation. The [CLI options](#cli-options) list the
+accepted values and defaults.
 
 ### Tune zero-P recovery and raw-P output
 
