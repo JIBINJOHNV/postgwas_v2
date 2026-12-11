@@ -1560,6 +1560,8 @@ def _write_html_reports(
                 "Cannot write the required dataset harmonisation HTML report "
                 "%s: %s" % (path, exc)
             ) from exc
+    statuses = {record.get("status") for record in records.values()}
+    publish_details = "INTERRUPTED" in statuses or not statuses.intersection({"NOT_RUN", "RUNNING"})
     csv_evidence = {} if csv_path is not None else None
     try:
         write_run_html_report(
@@ -1568,6 +1570,7 @@ def _write_html_reports(
             manifests,
             summary_fields=_RUN_SUMMARY_FIELDS,
             csv_evidence=csv_evidence,
+            publish_details=publish_details,
         )
     except (OSError, TypeError, ValueError) as exc:
         raise HtmlReportError(

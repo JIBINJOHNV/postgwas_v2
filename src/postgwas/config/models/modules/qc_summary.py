@@ -163,6 +163,7 @@ class QCSummaryTableConfig(StrictModel):
     null_output: str
     temporary_suffix: str
     io_buffer_bytes: int = Field(gt=0)
+    evidence_batch_rows: int = Field(gt=0)
 
     @field_validator("delimiter")
     @classmethod

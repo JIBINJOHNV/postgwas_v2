@@ -60,6 +60,7 @@ table:
   null_output: ''
   temporary_suffix: '.tsv'
   io_buffer_bytes: 1048576
+  evidence_batch_rows: 100000
 
 output_layout:
   metric_report: 'qc_summary/{dataset_id}_{build}_vcf_qc_metrics.tsv'

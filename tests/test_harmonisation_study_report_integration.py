@@ -1395,11 +1395,13 @@ def test_regenerated_qc_counts_appear_in_outcomes_and_pvalue_audit(tmp_path):
     }
     record = {"dataset_id": "study", "manifest": str(tmp_path / "run_manifest.json")}
     html = render_run_report([record], {"study": manifest})
-    top, audit = html.split('id="pvalue-stage-audit"', 1)
-    assert "121 (96.80%)" in top and "0 (0.00%)" in top
-    assert 'GRCh38 VCF · passed QC' in audit
-    assert "SNPs · Genome-wide significant</td><td>17" in audit
-    assert "Indels · Nominally significant</td><td>0" in audit
+    top = html.split('<h3>P-value counts by stage</h3>', 1)
+    assert "121 (96.80%)" in top[0] and "0 (0.00%)" in top[0]
+    table = top[1].split("</table>", 1)[0]
+    assert "VCF variants passed QC" in table
+    assert '<td class="numeric">17</td>' in table
+    assert '<td class="numeric">23</td>' in table
+    assert ">99<" not in table and "P &lt; 0.05" not in table
     assert "report_context" not in manifest
 
 
@@ -1434,10 +1436,10 @@ def test_outcome_shares_population_cells_and_links_verified_significant_rows(tmp
     report = tmp_path / "report.html"
     html = render_run_report([{"dataset_id": "study"}], {"study": manifest}, report_path=report)
     assert '<td rowspan="2">EUR (95.00%)</td><td rowspan="2">SAS (90.00%)</td>' in html
-    assert 'href="evidence/tables/input/snp.genome_wide.1.html"' in html
-    assert 'href="evidence/tables/input/snp.suggestive.1.html"' in html
-    assert 'href="evidence/tables/input/indel.suggestive.1.html"' in html
-    source = detail.parent / "tables/input/snp.suggestive.tsv"
+    assert 'href="report/pvalue/study/input/snp.genome_wide.1.html"' in html
+    assert 'href="report/pvalue/study/input/snp.suggestive.1.html"' in html
+    assert 'href="report/pvalue/study/input/indel.suggestive.1.html"' in html
+    source = report.with_suffix("") / "pvalue/study/input/snp.suggestive.tsv"
     assert source.read_text().splitlines() == [
         "ID\tEA\tOA\tP", "threshold\tA\tG\t5e-8", "underflow\tA\tG\t1e-400", "suggestive\tT\tG\t1e-6",
     ]
@@ -1537,8 +1539,15 @@ def test_run_report_orders_processing_production_and_final_qc():
     effect = html.index("10 · Effect estimates and P-value consistency", se)
     assert "Missing SE at final validation" in html[se:effect]
     assert "Missing SE at final validation" not in html[effect:production]
-    assert "Records rejected during liftover" in html[production:qc]
-    assert "Genome build assessed" in html[qc:]
+    assert 'id="vcf-production" data-postgwas-no-table-filters' in html
+    assert 'id="vcf-qc" data-postgwas-no-table-filters' in html
+    assert "Active QC conditions and rule results" in html[qc:]
+    assert "Liftover · records rejected by the plugin" in html[production:qc]
+    assert "Liftover · successfully lifted records removed by swap policy" in html[production:qc]
+    assert html[production:qc].count("<table>") == 1
+    assert "Processing stage and record status" in html[production:qc]
+    assert "Source VCF normalisation · records retained" in html[production:qc]
+    assert "VCF genome build assessed" in html[qc:]
 
 
 def test_aligned_indels_with_different_original_alleles_are_retained():
@@ -1567,3 +1576,290 @@ def test_aligned_indels_with_different_original_alleles_are_retained():
     assert retained.height == 2
     assert report.is_empty()
     assert counts["distinct_original_allele_rows_retained"] == 2
+
+
+def test_removed_rows_drilldown_only_links_matching_evidence(tmp_path):
+    from postgwas.modules.harmonisation.removal_drilldown import write_removal_drilldowns
+
+    source = tmp_path / "rejected.tsv"
+    source.write_text(
+        "EA\tOA\tP\treject_step\treject_reason\n"
+        "A\tAT\t0.01\t02 fix_chr_pos_allele\tconflicting_duplicate\n"
+        "G\tGA\t0.02\t04 strand_orientation\tconflicting_duplicate\n",
+        encoding="utf-8",
+    )
+    directory = tmp_path / "details"
+    links = write_removal_drilldowns([source], directory, {
+        0: ("input-duplicates", 2, ("conflicting_duplicate",), 1),
+        1: ("all-removed", None, (), 2),
+        2: ("bad-count", 4, (), 2),
+    })
+    assert set(links) == {0, 1}
+    assert "0.01" in links[0].read_text()
+    assert "0.02" not in links[0].read_text()
+    assert "0.02" in links[1].read_text()
+    assert "Download CSV" in links[0].read_text()
+    assert (directory / "input-duplicates.csv").read_text().splitlines() == [
+        "EA,OA,P,reject_step,reject_reason",
+        "A,AT,0.01,02 fix_chr_pos_allele,conflicting_duplicate",
+    ]
+    assert not (directory / "bad-count.csv").exists()
+    assert not (directory / "bad-count.1.html").exists()
+
+
+def test_pre_vcf_removal_reasons_have_no_display_limit():
+    from postgwas.modules.harmonisation.html_report import render_run_report
+
+    reasons = {
+        "conflicting_duplicate": 1, "non_standard_allele": 2, "info_missing": 3,
+        "info_out_of_range": 4, "pval_null": 5, "zero_p_rejected": 0,
+    }
+    manifest = {"dataset": {"reject_counts": reasons}, "pvalue_stage_counts": {
+        "thresholds": {"genome_wide": 5e-8, "suggestive": 1e-5, "nominal": 0.05},
+    }}
+    html = render_run_report([{"dataset_id": "study"}], {"study": manifest})
+    detail = html.split("Removal reasons across pre-VCF steps", 1)[1].split("</details>", 1)[0]
+    assert all(key.replace("_", " ").capitalize() in detail for key, value in reasons.items() if value)
+    assert "Zero p rejected" not in detail
+    assert html.count("<h3>P-value counts by stage</h3>") == 1
+    assert "Additional P-value diagnostics" not in html
+
+
+def test_normalisation_removal_evidence_preserves_removed_vcf_statistics(tmp_path):
+    import csv
+    import sys
+
+    from postgwas.modules.harmonisation.normalisation_evidence import write_normalisation_removals
+
+    header = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSTUDY\n"
+    first = "1\t50\tkept\tA\tAT\t.\tPASS\t.\tES:SE:LP\t0.1:0.02:5\n"
+    second = "1\t50\tremoved\tA\tAT\t.\tPASS\t.\tES:SE:LP\t0.3:0.04:7\n"
+    all_records = [sys.executable, "-c", f"print({header + first + second!r}, end='')"]
+    retained = [sys.executable, "-c", f"print({header + first!r}, end='')"]
+    output = tmp_path / "removed.tsv"
+    write_normalisation_removals(all_records, retained, output, 2, 1)
+    with output.open() as stream:
+        rows = list(csv.DictReader(stream, delimiter="\t"))
+    assert [row["decision"] for row in rows] == ["Retained", "Removed"]
+    assert [row["ID"] for row in rows] == ["kept", "removed"]
+    assert [row["STUDY"] for row in rows] == ["0.1:0.02:5", "0.3:0.04:7"]
+    assert all(row["reject_reason"] == "normalisation_exact_duplicate" for row in rows)
+
+    from postgwas.modules.harmonisation.removal_drilldown import write_removal_drilldowns
+    links = write_removal_drilldowns([output], tmp_path / "details", {
+        0: ("normalisation", 16, ("normalisation_exact_duplicate",), 1),
+    })
+    assert "Retained" in links[0].read_text()
+    assert "Removed" in links[0].read_text()
+    assert (tmp_path / "details" / "normalisation.csv").read_text().count("\n") == 3
+
+
+def test_liftover_rejection_drilldown_preserves_vcf_fields(tmp_path):
+    from postgwas.modules.harmonisation.removal_drilldown import write_liftover_rejection_drilldown
+
+    source = tmp_path / "rejected.vcf"
+    source.write_text(
+        "##fileformat=VCFv4.2\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tStudy\n"
+        "1\t12\trs1\tA\tG\t.\tPASS\tAF=0.2\tES:SE\t0.1:0.02\n",
+        encoding="utf-8",
+    )
+    assert write_liftover_rejection_drilldown(source, tmp_path / "bad-count", 2) is None
+    page = write_liftover_rejection_drilldown(source, tmp_path / "details", 1)
+    assert page is not None and "Download CSV" in page.read_text()
+    csv_path = page.with_name("liftover-rejected.csv")
+    assert "AF=0.2,ES:SE,0.1:0.02" in csv_path.read_text()
+
+
+def test_outcome_qc_conditions_group_shared_rules_and_label_partial_evidence():
+    from postgwas.modules.harmonisation.html_report import _outcome_qc_conditions
+
+    def dataset(name, *conditions):
+        return ({"dataset_id": name}, {"report_context": {"qc_assessment": {
+            "genome_build": "GRCh37",
+            "rules": [{"criterion": condition} for condition in conditions],
+        }}})
+
+    first, second = dataset("first", "INFO ≥ 0.7"), dataset("second", "INFO ≥ 0.7")
+    common = _outcome_qc_conditions([first, second])
+    assert common.count("<small>") == 1
+    assert "VCF QC conditions (GRCh37)" in common
+    varied = _outcome_qc_conditions([first, dataset("third", "INFO ≥ 0.8"), dataset("missing")])
+    assert varied.count("<small>") == 2
+    assert "GRCh37 · first" in varied and "GRCh37 · third" in varied
+    assert "missing" not in varied
+
+
+def test_final_vcf_qc_links_all_failed_rules_from_report_folder(tmp_path):
+    import csv
+
+    from postgwas.modules.harmonisation.html_report import render_run_report
+
+    evidence = tmp_path / "assessment.csv"
+    evidence.write_text(
+        'CHROM,POS,REF,ALT,failed_qc_rules\n1,10,A,G,Allele frequency | Imputation quality\n',
+        encoding="utf-8",
+    )
+    manifest = {"report_context": {"qc_assessment": {
+        "genome_build": "GRCh37", "raw": {"num_records": 2, "num_snps": 2},
+        "qc_passed": {"num_records": 1, "num_snps": 1},
+        "excluded_total": 1, "unique_rule_only_total": 0, "overlap_variants": 1,
+        "qc_failure_evidence": {"path": str(evidence), "rows": 1},
+    }}}
+    report = tmp_path / "report.html"
+    html = render_run_report([{"dataset_id": "study"}], {"study": manifest}, report_path=report)
+    relative = "report/final-vcf-qc/study/final-vcf-qc-exclusions.1.html"
+    assert f'href="{relative}"' in html
+    assert 'id="variant-details"' in html
+    assert "Allele frequency | Imputation quality" in (tmp_path / relative).read_text()
+    with (tmp_path / relative).with_name(evidence.name).open() as stream:
+        assert next(csv.DictReader(stream))["failed_qc_rules"] == "Allele frequency | Imputation quality"
+
+
+def test_nominal_stage_loss_counts_do_not_use_net_change(tmp_path):
+    import csv
+
+    import polars as pl
+
+    from postgwas.modules.harmonisation.pvalue_stage_counts import count_pvalues
+    from postgwas.modules.harmonisation.pvalue_transition import stage_losses
+
+    thresholds = {"genome_wide": 5e-8, "suggestive": 1e-5, "nominal": 0.05}
+    config = {"chr_col": "CHR", "pos_col": "POS", "ea_col": "EA", "oa_col": "OA",
+              "snp_id_col": "ID", "pval_col": "P"}
+
+    def evidence(name, positions):
+        values = pl.DataFrame({"CHR": ["1"] * len(positions), "POS": positions,
+                               "EA": ["A"] * len(positions), "OA": ["G"] * len(positions),
+                               "P": ["0.01"] * len(positions)})
+        return count_pvalues(values, "P", thresholds, allele_columns=("EA", "OA"),
+                             detail_paths={"raw": tmp_path / f"{name}.tsv"})["raw"]
+
+    rejected = tmp_path / "rejected.tsv"
+    rejected.write_text("CHR\tPOS\tEA\tOA\tP\treject_reason\n1\t10\tA\tG\t0.01\tconflicting_duplicate\n")
+    manifest = {"config": config, "dataset": {"rejected_variants_file": str(rejected)}, "pvalue_stage_counts": {
+        "thresholds": thresholds, "stages": {"input": evidence("input", [10, 11]),
+                                            "adapter_input": evidence("sent", [11, 12, 13])}}}
+    counts = stage_losses(manifest, {}, tmp_path / "details")
+    confirmed, unresolved, page = counts[0, "snp", "nominal"]
+    assert (confirmed, unresolved) == (1, 0)
+    assert counts[0, "snp", "suggestive"] == (0, 0, None)
+    assert "Download CSV" in page.read_text()
+    with page.with_name("stage-1-to-2.snp.nominal.csv").open() as stream:
+        row = next(csv.DictReader(stream))
+    assert row["Position"] == "10"
+    assert row["Recorded removal reason or QC failure rules"] == "conflicting_duplicate"
+
+
+def test_nominal_stage_losses_do_not_use_the_net_count_difference(tmp_path):
+    from postgwas.modules.harmonisation.html_report import render_run_report
+    from postgwas.core.io.significance_evidence import DETAIL_FLAGS, DETAIL_TYPE
+    from postgwas.modules.harmonisation.pvalue_transition import stage_losses
+
+    def evidence(name, records):
+        path = tmp_path / f"{name}.tsv"
+        header = ["CHROM", "POS", "REF", "ALT", "P", DETAIL_TYPE, *DETAIL_FLAGS.values()]
+        lines = ["\t".join(header)]
+        lines.extend(
+            f"1\t{position}\tA\tG\t{pvalue}\tsnp\tfalse\t{str(float(pvalue) < 1e-5).lower()}\ttrue"
+            for position, pvalue in records
+        )
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        counts = {"nominal": len(records), "suggestive": sum(float(p) < 1e-5 for _, p in records)}
+        return {"field": "P", "detail_files": [str(path)], "by_variant_type": {"snp": counts}}
+
+    rejected = tmp_path / "rejected.tsv"
+    rejected.write_text(
+        "CHROM\tPOS\tREF\tALT\tP\treject_reason\n"
+        "1\t10\tA\tG\t0.02\tconflicting_duplicate\n"
+        "1\t10\tA\tG\t0.03\tconflicting_duplicate\n"
+        "1\t11\tA\tG\t0.02\tduplicate_variant\n"
+    )
+    manifest = {
+        "config": {"chr_col": "CHROM", "pos_col": "POS", "ea_col": "REF", "oa_col": "ALT", "pval_col": "P"},
+        "dataset": {"rejected_variants_file": str(rejected)},
+        "pvalue_stage_counts": {"thresholds": {"genome_wide": 5e-8, "suggestive": 1e-5, "nominal": 0.05}, "stages": {
+            "input": evidence("input", [(10, "0.02"), (10, "0.03"), (11, "0.02"), (11, "0.02"), (20, "1e-6")]),
+            "adapter_input": evidence("adapter", [(position, "0.02") for position in (20, 30, 40, 50, 60, 70)]),
+        }},
+    }
+    losses = stage_losses(manifest, {}, tmp_path / "losses")
+    confirmed, unresolved, page = losses[0, "snp", "nominal"]
+    assert (confirmed, unresolved) == (2, 2)
+    assert page and "Download CSV" in page.read_text()
+    assert "duplicate_variant" in page.with_name("stage-1-to-2.snp.nominal.csv").read_text()
+    assert losses[0, "snp", "suggestive"][:2] == (1, 0)
+    assert "Matching record no longer qualifies" in (
+        tmp_path / "losses" / "stage-1-to-2.snp.suggestive.csv"
+    ).read_text()
+    assert losses[0, "snp", "genome_wide"] == (0, 0, None)
+
+    pending_path = tmp_path / "pending.html"
+    pending = render_run_report(
+        [{"dataset_id": "study"}], {"study": manifest}, report_path=pending_path, publish_details=False,
+    )
+    assert "Variant-detail tables are generated when the run finishes" in pending
+    assert not pending_path.with_suffix("").exists()
+    report = render_run_report([{"dataset_id": "study"}], {"study": manifest}, report_path=tmp_path / "combined.html")
+    table = report.split('id="pvalue-stage-losses"', 1)[1].split("</table>", 1)[0]
+    assert "P &lt; 0.05" in table
+    assert "combined/pvalue-losses/study/stage-1-to-2.snp.nominal.1.html" in table
+    assert 'id="variant-details"' in report
+
+
+def test_population_review_shows_declared_and_closest_populations(tmp_path):
+    from postgwas.modules.harmonisation.html_report import render_run_report
+    from postgwas.modules.harmonisation.sample_sheet import (
+        HarmonisationSampleSheetRow, to_harmonisation_input,
+    )
+
+    row = HarmonisationSampleSheetRow(
+        dataset_id="study", input_file=tmp_path / "input.tsv", study_population="EUR",
+        chromosome_column="CHR", position_column="POS", effect_allele_column="EA",
+        other_allele_column="OA", effect_column="BETA", p_value_column="P",
+        imputation_info_column="INFO", effect_allele_frequency_column="EAF", control_count=1000,
+    )
+    config = to_harmonisation_input(
+        row, resource_directory=tmp_path, output_directory=tmp_path,
+        output_layout={"dataset_directory": "{dataset_id}"},
+    )
+    assert config["study_population"] == "EUR"
+    records = [{
+        "dataset_id": "study", "strand_reference_panel": "ALFA", "strand_reference_population": "EUR",
+        "comparison_af_panel": "1000G", "comparison_af_population": "AFR",
+    }, {"dataset_id": "undeclared", "closest_population": "AFR"}]
+    metrics = {
+        population: {
+            "pearson_correlation": correlation, "mean_absolute_difference": 0.02,
+            "inverted_mean_absolute_difference": 0.65,
+        }
+        for population, correlation in (("AFR", 0.8), ("EAS", 0.98), ("EUR", 0.95))
+    }
+    manifests = {"study": {
+        "config": config,
+        "population_frequency_qc": {
+            "closest_population": "EAS", "comparable_variants": 2000,
+            "decision_thresholds": {"minimum_comparable_variants": 2000}, "populations": metrics,
+        },
+        "vcf_provenance": {
+            "strand_reference_files": "/reference/GRCh37_ALFA_freq_chr1.tsv.gz",
+            "population_af_reference_files": (
+                "/reference/GRCh37_1000G_freq_chr1.vcf.gz | /reference/GRCh37_1000G_freq_chr2.vcf.gz"
+            ),
+        },
+    }}
+    html = render_run_report(records, manifests)
+    review = html.split('id="population-reference-review"', 1)[1].split("</section>", 1)[0]
+    assert '<th scope="col">Closest reference population</th>' in review
+    assert '<td>EUR</td><td>EUR</td><td>AFR</td><td>1000G (GRCh37)</td>' in review
+    assert "<td>Not declared</td>" in review
+    assert "Declared vs." not in review and "Supplied study EAF" not in review
+    assert 'href="#population-ranking-0"' in review and 'href="#population-ranking-1"' not in review
+    assert "EAS (r = 0.9800)" in review
+    popup = review.split('<template id="population-ranking-0">', 1)[1].split("</template>", 1)[0]
+    assert "2,000 shared variants" in popup
+    assert popup.index("<td>EAS</td>") < popup.index("<td>EUR</td>") < popup.index("<td>AFR</td>")
+    assert "GRCh37_ALFA_freq_chr1.tsv.gz" in popup
+    assert "GRCh37_1000G_freq_chr{chromosome}.vcf.gz" in popup and "/reference/" not in popup
+    assert html.count('id="study-decision-popup"') == 1
+    assert html.index('id="population-reference-review"') < html.index('id="pre-vcf-audit"')

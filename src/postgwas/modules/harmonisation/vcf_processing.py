@@ -33,6 +33,7 @@ from .policies import (
     consequence_annotation_enabled, default_policies, published_output_builds,
     requires_liftover,
 )
+from .normalisation_evidence import write_normalisation_removals
 from .pvalue_stage_counts import count_merged_vcf
 from .scheduling import is_worker_resource_failure
 from .shared.csq_contigs import resolve_csq_prefixes, csq_prefix_arguments, csq_target_contig
@@ -535,6 +536,23 @@ def annotate_and_liftover_vcf(
             "NORM", counts["NORM"], counts["ORIGINAL"], chromosome,
             drop_warn_fraction=drop_warn_fraction, logger=logger,
         )
+
+        removal_layout = output_layout.get("source_normalisation_removals")
+        before, after = counts["ORIGINAL"], counts["NORM"]
+        if qc_info is not None and removal_layout and before is not None and after is not None and before > after:
+            detail = configured_output_path(outdir, removal_layout, **values)
+            retained_replay = norm_commands[0].copy()
+            retained_replay[retained_replay.index("-Ou")] = "-Ov"
+            replay = retained_replay.copy()
+            dedup = replay.index("-d")
+            del replay[dedup:dedup + 2]
+            try:
+                write_normalisation_removals(replay, retained_replay, detail, before, after)
+            except (OSError, ValueError) as exc:
+                _emit(f"Source normalisation removal details unavailable for chr{chromosome}: {exc}",
+                      logger=logger, level="warn")
+            else:
+                qc_info["source_normalisation_removed_file"] = str(detail)
 
         # =======================================================
         # STEP 1: ID ANNOTATION

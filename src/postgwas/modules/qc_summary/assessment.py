@@ -19,7 +19,7 @@ from typing import Any, Callable, Mapping, Sequence
 import polars as pl
 
 from postgwas.config.models.modules.qc_summary import QCSummaryConfig
-from postgwas.core.dataframes import collect_streaming, streaming_collect_options
+from postgwas.core.dataframes import collect_streaming, iter_csv_batches, streaming_collect_options
 from postgwas.core.io.artifacts import publish_artifact_set
 from postgwas.core.io.reports import (
     write_delimited_report,
@@ -1260,6 +1260,7 @@ def assess_variant_table(
     expected_threads: int | None = None,
     reporting_pvalue_thresholds: Mapping[str, float] | None = None,
     reporting_pvalue_evidence_path: str | Path | None = None,
+    reporting_qc_failure_path: str | Path | None = None,
     logger=None,
 ) -> dict[str, Any]:
     """Calculate raw-rule and combined QC metrics in two streaming table scans."""
@@ -1536,6 +1537,33 @@ def assess_variant_table(
             reporting_pvalue_evidence_path, variant_type, significance_masks,
         ))
 
+    failure_report = {}
+    if reporting_qc_failure_path is not None and excluded_total:
+        destination = Path(reporting_qc_failure_path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        reasons = pl.concat_str([
+            pl.when(failure).then(pl.lit(rule["label"])).otherwise(None)
+            for rule, failure in zip(rules, rule_failures)
+        ], separator=" | ", ignore_nulls=True).alias("failed_qc_rules")
+        with tempfile.TemporaryDirectory(dir=destination.parent) as temporary_directory:
+            pending = Path(temporary_directory) / destination.name
+            observed = 0
+            with pending.open("wb") as stream:
+                for batch in iter_csv_batches(
+                    table, batch_rows=configuration.table.evidence_batch_rows,
+                    separator=delimiter, null_values=null_values, schema_overrides=schema,
+                    infer_schema_length=0,
+                ):
+                    excluded = (batch.with_columns(pl.col("POS").cast(pl.Int64, strict=False))
+                                .filter(_safe(combined_failure)).select(*_TABLE_COLUMNS, reasons))
+                    if excluded.height:
+                        excluded.write_csv(stream, include_header=observed == 0)
+                        observed += excluded.height
+            if observed != excluded_total:
+                raise VcfAssessmentError("VCF QC failure evidence does not match the assessed failure count.")
+            pending.replace(destination)
+        failure_report["qc_failure_evidence"] = {"path": str(destination), "rows": excluded_total}
+
     # Aggregate match multiplicity is retained only for these integrity checks.
     # Public reports use distinct variant counts, which cannot be mistaken for
     # additional excluded variants.
@@ -1558,6 +1586,7 @@ def assess_variant_table(
             "counts": {kind: {key: int(values[name]) for key, name in metrics.items()}
                        for kind, metrics in significance_metrics.items()},
         }} if significance_metrics else {}),
+        **failure_report,
         "excluded_total": excluded_total,
         "unique_rule_only_total": unique_rule_only_total,
         "palindromic_qc_failures": {
@@ -1740,6 +1769,7 @@ def run_vcf_qc_assessment(
     rule_contract: Mapping[str, Any] | None = None,
     reporting_pvalue_thresholds: Mapping[str, float] | None = None,
     reporting_pvalue_evidence_path: str | Path | None = None,
+    reporting_qc_failure_path: str | Path | None = None,
     metrics_completed: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Extract once, assess raw rules, persist summaries, and remove the TSV."""
@@ -1843,6 +1873,7 @@ def run_vcf_qc_assessment(
                     "expected_threads": threads,
                     "reporting_pvalue_thresholds": reporting_pvalue_thresholds,
                     "reporting_pvalue_evidence_path": reporting_pvalue_evidence_path,
+                    "reporting_qc_failure_path": reporting_qc_failure_path,
                 },
             )
         if logger is not None:

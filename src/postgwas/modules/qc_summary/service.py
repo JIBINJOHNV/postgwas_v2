@@ -153,6 +153,7 @@ def run_qc_assessment(
     rule_contract: dict[str, Any] | None = None,
     reporting_pvalue_thresholds: dict[str, float] | None = None,
     reporting_pvalue_evidence_path: str | Path | None = None,
+    reporting_qc_failure_path: str | Path | None = None,
     metrics_completed: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Run the shared two-pass assessment used by pipelines and harmonisation."""
@@ -174,6 +175,7 @@ def run_qc_assessment(
         rule_contract=rule_contract,
         reporting_pvalue_thresholds=reporting_pvalue_thresholds,
         reporting_pvalue_evidence_path=reporting_pvalue_evidence_path,
+        reporting_qc_failure_path=reporting_qc_failure_path,
         metrics_completed=metrics_completed,
     )
 

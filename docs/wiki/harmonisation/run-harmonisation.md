@@ -449,7 +449,9 @@ chromosome 1 files to these paths:
 
 Keep the index alongside each comparison VCF. Choose panels with the build,
 alleles, and population coverage appropriate for the GWAS. The sample sheet
-still supplies the study's initial allele-frequency source. For ALFA downloads
+still supplies the study's initial allele-frequency source. The optional
+`study_population` column records a user declaration for the HTML population
+review and does not select reference resources. For ALFA downloads
 and preparation, see [Acquire harmonisation source data](../getting-started/resource-setup.md#acquire-harmonisation-source-data).
 For custom file locations under the resource root, see
 [Configure reference file paths](../../modules/harmonisation/configuration.md#configure-reference-file-paths).

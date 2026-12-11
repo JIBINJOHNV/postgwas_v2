@@ -8,7 +8,7 @@ import polars as pl
 from postgwas.core.dataframes import collect_streaming
 
 
-DETAIL_BANDS = ("genome_wide", "suggestive")
+DETAIL_BANDS = ("genome_wide", "suggestive", "nominal")
 DETAIL_TYPE = "__postgwas_variant_type"
 DETAIL_FLAGS = {band: f"__postgwas_{band}" for band in DETAIL_BANDS}
 

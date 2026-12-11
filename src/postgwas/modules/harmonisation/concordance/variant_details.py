@@ -67,7 +67,7 @@ def _categories(source, row, metric_names):
         yield f"{side}_invalid"
 
 
-def _page(directory, key, number, table, source_path, has_next):
+def _page(directory, key, number, table, source_path, has_next, *, csv_path=None):
     path = directory / f"{key}.{number}.html"
     title = SOURCE_LABELS.get(key, key.replace(".", " · ").replace("_", " ").capitalize())
     parts = [f"<strong>Page {number:,}</strong>"]
@@ -75,8 +75,12 @@ def _page(directory, key, number, table, source_path, has_next):
         if enabled:
             href = escape(quote(f"{key}.{page}.html"), quote=True)
             parts.append(f'<a href="{href}">{label}</a>')
-    href = escape(_href(source_path, path), quote=True)
-    parts.append(f'<a href="{href}" download>Download complete source TSV</a>')
+    if source_path is not None:
+        href = escape(_href(source_path, path), quote=True)
+        parts.append(f'<a href="{href}" download>Download complete source TSV</a>')
+    if csv_path is not None:
+        csv_href = escape(_href(csv_path, path), quote=True)
+        parts.append(f'<a href="{csv_href}" download>Download CSV</a>')
     controls = '<nav aria-label="Variant table pages">' + " &nbsp; ".join(parts) + "</nav>"
     header = f'<header class="page-header"><h1>{escape(title)}</h1></header>'
     write_text_lines_report((

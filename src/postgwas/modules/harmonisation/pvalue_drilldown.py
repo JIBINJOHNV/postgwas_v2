@@ -15,7 +15,7 @@ from postgwas.modules.harmonisation.html_report import _data_table
 from postgwas.core.io.significance_evidence import DETAIL_BANDS, DETAIL_FLAGS, DETAIL_TYPE
 
 
-def write_stage_drilldowns(stage, evidence, expected_counts):
+def write_stage_drilldowns(stage, evidence, expected_counts, *, directory=None, report_bands=DETAIL_BANDS):
     """Write one TSV and bounded HTML pages per available variant type and cutoff."""
     paths = [Path(path) for path in evidence]
     if not paths or any(not path.is_file() for path in paths):
@@ -24,11 +24,11 @@ def write_stage_drilldowns(stage, evidence, expected_counts):
     wanted = {
         (kind, band): count
         for kind, counts in expected_counts.items()
-        for band in DETAIL_BANDS if (count := counts.get(band))
+        for band in report_bands if (count := counts.get(band))
     }
     if not wanted:
         return {}
-    directory = paths[0].parent / "tables" / stage
+    directory = (Path(directory) if directory is not None else paths[0].parent / "tables") / stage
     names = {key: ".".join(key) for key in wanted}
     index = directory / "evidence-index.json"
     signature = {
@@ -80,7 +80,7 @@ def write_stage_drilldowns(stage, evidence, expected_counts):
             for path in paths:
                 with path.open(encoding="utf-8", newline="") as stream:
                     for row in DictReader(stream, delimiter="\t"):
-                        for band in DETAIL_BANDS:
+                        for band in report_bands:
                             key = row[DETAIL_TYPE], band
                             if key not in wanted or row[DETAIL_FLAGS[band]] != "true":
                                 continue
@@ -100,7 +100,7 @@ def write_stage_drilldowns(stage, evidence, expected_counts):
     return first
 
 
-def stage_drilldowns(dataset, manifest, assessment):
+def stage_drilldowns(dataset, manifest, assessment, *, directory=None):
     """Resolve exact detail links using the same saved counts as the outcome."""
     audit = manifest.get("pvalue_stage_counts") or {}
     build = assessment.get("genome_build") or manifest.get("qc_genome_build")
@@ -118,6 +118,6 @@ def stage_drilldowns(dataset, manifest, assessment):
         if evidence and counts:
             result = write_stage_drilldowns(stage, evidence, {
                 kind: counts.get(kind, {}) for kind in ("snp", "indel")
-            })
+            }, directory=directory, report_bands=DETAIL_BANDS[:2])
             results.update({(dataset, label, kind, band): path for (kind, band), path in result.items()})
     return results

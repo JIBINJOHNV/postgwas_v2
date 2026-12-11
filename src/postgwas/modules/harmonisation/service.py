@@ -5312,6 +5312,9 @@ def _run_post_merge_stages(
             threads=threads,
             provenance_headers=dict(vcf_config["provenance"]["headers"]),
             reporting_pvalue_thresholds=pvalue_counts["thresholds"],
+            reporting_qc_failure_path=configured_output_path(
+                outdir, output_layout["final_vcf_qc_failures"], dataset_id=sample_id,
+            ),
             reporting_pvalue_evidence_path=configured_output_path(
                 outdir, output_layout["pvalue_variant_evidence"], dataset_id=sample_id, stage="qc-passed",
             ),

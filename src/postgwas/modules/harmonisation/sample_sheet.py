@@ -164,6 +164,7 @@ class HarmonisationSampleSheetRow(BaseModel):
 
     dataset_id: str
     input_file: Path
+    study_population: str | None = None
     trait_type: Literal["auto", "quantitative", "case_control"] = "auto"
     chromosome_column: str | None = None
     position_column: str | None = None
@@ -509,6 +510,7 @@ def to_harmonisation_input(
     return {
         "sumstat_file": str(row.input_file),
         "gwas_outputname": row.dataset_id,
+        "study_population": row.study_population,
         "trait_type": row.trait_type,
         "declared_effect_type": row.effect_type,
         "declared_pvalue_type": row.p_value_type,

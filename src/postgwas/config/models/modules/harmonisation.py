@@ -382,6 +382,7 @@ class HarmonisationOutputLayout(RootModel[dict[str, str]]):
             "external_eaf_partition", "external_info_partition",
             "concordance_temporary",
             "adapter_merged_mapping", "adapter_input_archive", "pvalue_variant_evidence",
+            "final_vcf_qc_failures",
         }
         missing = sorted(required - set(self.root))
         if missing:
@@ -419,6 +420,11 @@ class HarmonisationOutputLayout(RootModel[dict[str, str]]):
                 "post_orientation_duplicates must contain {dataset_id} and "
                 "{chromosome} and end with .tsv"
             )
+        failure_pattern = self.root["final_vcf_qc_failures"]
+        if "{dataset_id}" not in failure_pattern or not failure_pattern.lower().endswith(".csv"):
+            raise ValueError("final_vcf_qc_failures must contain {dataset_id} and end with .csv")
+        if any(key != "final_vcf_qc_failures" and value == failure_pattern for key, value in self.root.items()):
+            raise ValueError("final_vcf_qc_failures must use its own output path")
         return self
 
 

@@ -278,7 +278,8 @@ _INTERACTIVE_TABLE_SCRIPT = r"""<script id="postgwas-table-interactivity">
       }), 0, ascending).map(function(item) { return item[1]; });
       ordered.forEach(function(row) { row.parentNode.appendChild(row); }); apply();
     }
-    makeHeaders(header, columns, sort); filters = makeFilters(table, columns, apply);
+    makeHeaders(header, columns, sort);
+    if (!table.closest('[data-postgwas-no-table-filters]')) filters = makeFilters(table, columns, apply);
     table.dataset.postgwasInteractive = 'static';
   }
 

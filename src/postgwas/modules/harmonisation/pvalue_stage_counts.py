@@ -87,25 +87,29 @@ def count_pvalues(
                 printed = float(f"{limit:.6g}")
                 metrics.append(total(log_usable & (number == printed), "ties_" + name))
 
-    aggregates = collect_streaming(values.group_by("variant_type").agg(metrics))
-    edges = collect_streaming(values.filter(
-        raw_edges if "raw" in scales else finite & (number == 0)
-    ).group_by("variant_type", "token").len())
+    # Group ordinary values together and keep the original spelling only at
+    # Float64 boundaries where the exact decimal can affect classification.
+    boundary = raw_edges if "raw" in scales else finite & (number == 0)
+    buckets = collect_streaming(values.group_by(
+        "variant_type", pl.when(boundary).then(pl.col("token")).alias("boundary_token"),
+    ).agg(metrics))
     all_counts = Counter()
+    counts_by_type = {}
     all_edges = []
     edges_by_type = {}
-    for variant, spelling, rows in edges.iter_rows():
-        observation = (spelling, _decimal_value(spelling), rows)
-        all_edges.append(observation)
-        edges_by_type.setdefault(variant, []).append(observation)
-    by_type = {}
-    for row in aggregates.iter_rows(named=True):
+    for row in buckets.iter_rows(named=True):
         variant = row.pop("variant_type")
+        spelling = row.pop("boundary_token")
         all_counts.update(row)
-        if allele_columns:
-            by_type[variant] = _count_from_aggregates(
-                row, edges_by_type.get(variant, ()), column, cutoffs, scales, vcf,
-            )
+        counts_by_type.setdefault(variant, Counter()).update(row)
+        if spelling is not None:
+            observation = (spelling, _decimal_value(spelling), row["records"])
+            all_edges.append(observation)
+            edges_by_type.setdefault(variant, []).append(observation)
+    by_type = {
+        variant: _count_from_aggregates(row, edges_by_type.get(variant, ()), column, cutoffs, scales, vcf)
+        for variant, row in counts_by_type.items()
+    } if allele_columns else {}
     result = _count_from_aggregates(all_counts, all_edges, column, cutoffs, scales, vcf)
     if allele_columns:
         for scale, counts in result.items():

@@ -71,8 +71,28 @@ The combined HTML opens with the dataset outcomes and P-value tables. The detail
 report follows three parts in order:
 
 1. Summary-statistics processing, from reading the input through export to GWAS-to-VCF.
-2. VCF production, from conversion and normalisation through liftover, annotation and delivered VCF counts.
+2. VCF production and record accounting, with separate counts for rows not emitted by GWAS-to-VCF, source normalisation removals, and liftover rejections. The same table shows annotation, liftover and delivered VCF counts. A linked
+liftover rejection count opens the matching source-build VCF records and offers
+CSV and TSV downloads. When exact normalisation removals
+reconcile with the saved counts, select the count to see the VCF records and
+download the matching CSV or TSV. Each exact duplicate group shows the retained
+representative and the removed records. The summary count includes removed
+records only.
 3. Final VCF quality control on the recorded assessment build.
+
+The final QC section begins with assessed, passing and excluded record counts.
+The exclusion popup previews the records and provides a complete CSV containing
+the QC input fields and all failed rules per row. Rules and cutoffs come from the
+resolved QC configuration. These exclusions describe the assessed subset.
+
+The combined HTML's P-value, removal, liftover and final QC drill-downs are
+published in one data folder alongside the report, named after the report file.
+The source evidence path is set by `modules.harmonisation.output_layout.final_vcf_qc_failures`.
+`modules.qc_summary.table.evidence_batch_rows` controls the export batch size.
+
+
+The Imputation quality table shows missing INFO before and after range handling,
+rounding adjustments, and retained, nullified, and removed records on separate rows.
 
 The Standard error table brings together SE recovery and the final SE validity checks.
 The effect estimates and P-value consistency table shows BETA and Z checks and
@@ -91,10 +111,15 @@ fixed INFO value when used. File-join diagnostics belong in the audit. The QC
 tables summarise the assigned study values. Post-alignment EAF coverage uses
 rows leaving the alignment step.
 
-The summary-statistics input to GWAS-to-VCF table shows original input and
-conversion counts by variant type when recorded, along with unique removals
-and rows unprocessed after chromosome failure. Input-stage counts and recorded
-removal reasons are available beneath the totals. The allele alignment and
+The variant flow table starts with summary-statistics rows read, then lists input
+exclusions and recorded removals in chromosome processing order. It finishes
+with conversion input counts by variant type and the total sent to GWAS-to-VCF.
+The removal-reasons detail shows every recorded reason with a nonzero count in at
+least one dataset. Each rejected row is counted under its recorded reason.
+Select a linked nonzero removal count to open the matching rejected rows and
+download their CSV or TSV with the recorded input fields and rejection reason, step
+and detail. A link is shown when saved rejection evidence reconciles
+with the displayed count. The allele alignment and
 frequency QC section shows one combined removal total and lists the recorded
 reasons and actions. A reference-frequency disagreement kept under a warning
 policy is reported as an observation on a retained variant.
@@ -238,13 +263,25 @@ of `OK` means the required operation completed; it does not mean every variant
 passed every QC rule or that all warnings can be ignored.
 
 The combined HTML report opens with paired SNP and indel rows for each
-dataset, followed by P-value counts by stage. The pre-VCF section compares
-input sources, inferred builds and supporting reference evidence, study-wide
+dataset, followed by P-value counts by stage. The table uses one column per
+stage and separate rows for the configured genome-wide and suggestive cutoffs.
+The adjacent-stage loss table includes the configured genome-wide, suggestive,
+and nominal cutoffs. It compares full allele keys within the assessed build
+and validates each stage against its saved cutoff totals. A confirmed loss
+requires a matched downstream record that no longer qualifies or matching
+recorded rejection evidence. Unmatched keys and ambiguous duplicate groups
+are labelled unresolved. Linked cells offer a complete CSV and an HTML preview.
+During a batch run the combined report shows the current dataset outcomes. Variant
+detail tables are generated when the batch finishes or an interruption is recorded.
+A short note below the table lists the active VCF QC conditions and assessed build.
+The population review shows the optional study-population declaration, the configured
+orientation and comparison populations, and the closest reference population.
+Select the closest population to see the Pearson correlations, shared variant count,
+and recorded orientation and comparison reference filenames.
+The pre-VCF section compares input sources, inferred builds and supporting reference evidence, study-wide
 decisions, and chromosome checks across datasets. Each processing table
-includes the statistical or frequency evidence relevant to its step. Expand
-**Additional P-value audit** for invalid values, conversion details and
-variant classes outside the opening comparisons. VCF QC and output files
-are grouped across datasets on the same page.
+includes the statistical or frequency evidence relevant to its step. VCF QC and
+output files are grouped across datasets on the same page.
 
 The standalone report uses this section order:
 **Dataset outcome and outputs**, **Study preparation**, **Genome build and
