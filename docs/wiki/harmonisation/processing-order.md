@@ -349,6 +349,8 @@ raw values for rejection provenance. It then, in order:
   default is chromosome 6 positions 25,000,000 to 35,000,000. The chromosome
   and both bounds can be overridden. The audit records these rows as
   `region_excluded_by_user`. Study-wide decisions use the rows that remain;
+- records GWAS-reported multiallelic sites and applies `--remove-multiallelic`
+  before indel removal, using validated chromosome, position and allele pairs;
 - when `--remove-indels` is enabled, excludes rows whose validated effect
   and other alleles differ in length. Exclusions are recorded as
   `indel_excluded_by_user` before duplicate checks and apply to both VCF builds;

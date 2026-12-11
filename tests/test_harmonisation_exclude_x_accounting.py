@@ -615,3 +615,99 @@ def test_x_only_preparation_fails_before_scientific_decisions_and_flushes_audit(
     rejects = pl.read_csv(reject_files[0], separator="\t")
     assert rejects.height == 1
     assert rejects["reject_reason"].to_list() == ["chromosome_excluded_by_user"]
+
+
+def test_applied_eaf_identifies_the_selected_replacement_column():
+    decisions = {"eaf_selected_source": "replacement_reference", "eaf_input_interpretation": "maf",
+                 "eaf_replacement": {"file": "/references/replacement.tsv.gz", "column": "EUR"}}
+    manifests = {
+        "with-replacement": {"dataset": {"study_decisions": decisions,
+            "field_completeness": {"fields": [{"field": "eaf", "input_column": "MAF"}]}}},
+        "inline": {"dataset": {"field_completeness": {"fields": [{"field": "eaf", "input_column": "AF"}]}}},
+    }
+    rendered = _run_input_study_table([{"dataset_id": name} for name in manifests], manifests)
+    assert "<td>Applied EAF</td><td>Replacement after MAF confirmation · replacement.tsv.gz · EUR</td><td>Internal · AF</td>" in rendered
+    assert "<td>Original frequency before EAF replacement</td><td>Internal · MAF · MAF</td>" in rendered
+
+
+def test_inline_eaf_wins_over_an_unavailable_external_file(tmp_path):
+    import csv
+
+    from postgwas.modules.harmonisation.concordance.service import _selected_eaf_row
+    from postgwas.modules.harmonisation.sample_sheet import load_harmonisation_sample_sheet, to_harmonisation_input
+
+    source = tmp_path / "study.tsv"
+    source.write_text("CHR\tPOS\tEA\tOA\tAF\n1\t10\tA\tG\t0.1\n")
+    unused = tmp_path / "unused.tsv"
+    sheet = tmp_path / "samples.csv"
+    record = {
+        "input_file": str(source), "dataset_id": "study", "chromosome_column": "CHR",
+        "position_column": "POS", "effect_allele_column": "EA", "other_allele_column": "OA",
+        "effect_column": "BETA", "p_value_column": "P", "imputation_info_column": "INFO",
+        "effect_allele_frequency_column": "AF", "external_eaf_file": str(unused),
+        "external_eaf_column": "EUR", "control_count": "1000",
+    }
+    with sheet.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(record))
+        writer.writeheader()
+        writer.writerow(record)
+    row = load_harmonisation_sample_sheet(sheet)[0]
+    engine = to_harmonisation_input(
+        row, resource_directory=tmp_path, output_directory=tmp_path,
+        output_layout={"dataset_directory": "{dataset_id}"},
+    )
+    assert engine["eaf_col"] == "AF"
+    assert engine["eaffile"] is None and engine["eafcolumn"] is None
+    assert engine["provided_external_eaf_file"] == str(unused)
+    assert _selected_eaf_row(row, {}).external_eaf_file is None
+    assert row.external_eaf_file == unused
+
+
+@pytest.mark.parametrize(("mode", "removed", "remaining"), [
+    ("off", 0, [10, 20, 30, 40, 50]),
+    ("snp-only", 2, [20, 30, 40, 50]),
+    ("indel-only", 2, [10, 30, 40, 50]),
+    ("any", 6, [40, 50]),
+])
+def test_multiallelic_filter_reads_study_pairs_and_reconciles_rejects(tmp_path, mode, removed, remaining):
+    arguments = _preparation_arguments(tmp_path)
+    pairs = [(10, "A", "G"), (10, "A", "C"), (20, "A", "AT"), (20, "A", "ATT"),
+             (30, "A", "G"), (30, "A", "AT"), (40, "A", "G"), (40, "G", "A"), (50, "A", "G")]
+    source = tmp_path / "study.tsv"
+    source.write_text("SNP\tCHR\tPOS\tEA\tOA\tBETA\tSE\tP\tAF\tINFO\n" + "".join(
+        f"v{i}\t1\t{pos}\t{ea}\t{oa}\t.2\t.1\t.05\t.25\t.9\n"
+        for i, (pos, ea, oa) in enumerate(pairs)
+    ))
+    policies = arguments["policies"].with_overrides({"allele.remove_multiallelic": mode})
+    result = service.read_summary_statistics(
+        str(source), str(arguments["output_dir_path"]), arguments["sample_column_dict"],
+        arguments["output_layout"], "\t", policies=policies, input_line_count=len(pairs),
+    )
+    frame, completeness = result[0], result[-1]
+    assert frame["POS"].unique().sort().to_list() == remaining
+    assert completeness["excluded_multiallelic_rows"] == removed
+    counts = completeness["multiallelic"]["by_type"]
+    assert {key: value["sites"] for key, value in counts.items()} == {
+        "snp-only": 1, "indel-only": 1, "mixed": 1, "other": 0,
+    }
+    assert sum(value["removed_rows"] for value in counts.values()) == removed
+    assert "Reported multiallelic sites" in _pre_vcf_audit_report(
+        [{"dataset_id": "study"}], {"study": {"dataset": {"field_completeness": completeness}}},
+    )
+
+
+def test_multiallelic_cli_uses_shared_choice_colors_and_yaml_default():
+    from postgwas.modules.harmonisation.cli import get_harmonisation_parser, resolve_harmonisation_configuration
+
+    parser = get_harmonisation_parser(add_help=True)
+    option = next(action for action in parser._actions if "--remove-multiallelic" in action.option_strings)
+    assert "[bold green]Default:[/bold green] [green]off[/green]" in option.help
+    assert all(f"[bright_yellow]{choice}[/bright_yellow]" in option.help for choice in option.choices)
+    for args, expected in (([], "off"), (["--remove-multiallelic"], "any"),
+                           (["--remove-multiallelic", "snp-only"], "snp-only"),
+                           (["--remove-multiallelic", "indel-only"], "indel-only"),
+                           (["--remove-multiallelic", "off"], "off")):
+        config = resolve_harmonisation_configuration(args)
+        assert load_policies(config.modules.harmonisation.policies).get("allele.remove_multiallelic") == expected
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--remove-multiallelic", "mixed"])

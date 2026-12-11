@@ -918,6 +918,7 @@ common:
   - chromosome.mhc_start
   - chromosome.mhc_end
   - allele.remove_indels
+  - allele.remove_multiallelic
   - allele.remove_palindromic
   - allele.palindromic_maf_min
   - position.min_value
@@ -1210,6 +1211,7 @@ group_order:
     keys:
       - pattern
       - remove_indels
+      - remove_multiallelic
       - remove_palindromic
       - palindromic_maf_min
   - group: duplicates
@@ -1413,6 +1415,8 @@ group_order:
     order: 18
     stage: chromosome 15-16 / post-merge 01 — VCF conversion, liftover and merge
     keys:
+      - output_builds
+      - consequence_annotation_enabled
       - liftover_enabled
       - liftover_swap
       - liftover_warn_fraction
@@ -2227,6 +2231,17 @@ policies:
       type: bool
       validator:
         kind: flag
+    remove_multiallelic:
+      default: 'off'
+      help: |-
+        What it does: Filters sites with three or more distinct GWAS-reported alleles at the same chromosome and position.
+        When it applies: After coordinate, allele and region validation, before indel and duplicate filters.
+      origin: multiallelic.py:multiallelic_removal
+      recommendation: null
+      type: enum
+      validator:
+        kind: enum
+        members: ['off', snp-only, indel-only, any]
     pattern:
       default: ^[ACGT]+$
       help: |-

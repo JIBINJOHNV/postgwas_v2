@@ -108,6 +108,7 @@ _RUN_SUMMARY_FIELDS = (
     "input_ready_indels_or_other_variants",
     "excluded_chromosome_variants",
     "excluded_indel_variants",
+    "excluded_multiallelic_variants",
     "excluded_region_variants",
     "excluded_palindromic_variants",
     "parsed_variants",
@@ -260,6 +261,7 @@ CLI_OVERRIDE_PATHS = {
     "liftover_enabled": "modules.harmonisation.policies.vcf.liftover_enabled",
     "liftover_swap": "modules.harmonisation.policies.vcf.liftover_swap",
     "remove_indels": "modules.harmonisation.policies.allele.remove_indels",
+    "remove_multiallelic": "modules.harmonisation.policies.allele.remove_multiallelic",
     "remove_mhc": "modules.harmonisation.policies.chromosome.remove_mhc",
     "mhc_chrom": "modules.harmonisation.policies.chromosome.mhc_chromosome",
     "mhc_start": "modules.harmonisation.policies.chromosome.mhc_start",
@@ -678,6 +680,26 @@ def _add_harmonisation_options(
         help=help_with_default(
             "Remove insertion and deletion variants",
             policy_defaults.get("allele.remove_indels"),
+        ),
+    )
+    multiallelic_choices = POLICIES["allele.remove_multiallelic"].validator.members
+    add(
+        scope, "--remove-multiallelic",
+        nargs="?", const="any", default=argparse.SUPPRESS,
+        metavar="VALUE", choices=multiallelic_choices,
+        help=help_with_choices(
+            help_with_default(
+                "Filter sites where the GWAS reports three or more distinct alleles at "
+                "the same chromosome and position. Use the flag alone to select any",
+                policy_defaults.get("allele.remove_multiallelic"),
+            ),
+            multiallelic_choices,
+            descriptions={
+                "off": "keeps all multiallelic sites.",
+                "snp-only": "removes sites where every reported pair is a SNP.",
+                "indel-only": "removes sites where every reported pair is an indel.",
+                "any": "removes all multiallelic sites, including mixed sites.",
+            },
         ),
     )
     add(
@@ -1506,6 +1528,7 @@ def _run_summary_record(
             "total_variant_removed_excluded_chromosomes"
         ),
         "excluded_indel_variants": pre_vcf.get("total_variant_removed_excluded_indels"),
+        "excluded_multiallelic_variants": pre_vcf.get("total_variant_removed_excluded_multiallelic"),
         "excluded_region_variants": pre_vcf.get("total_variant_removed_excluded_region"),
         "excluded_palindromic_variants": pre_vcf.get("total_variant_removed_palindromic_by_user"),
         "parsed_variants": reconciliation.get("rows_read"),
@@ -1751,7 +1774,9 @@ def _expanded_source_paths(sources, *, exclusions=()):
 def _study_source_paths(rows, *, exclusions=()):
     return _expanded_source_paths(
         (value for row in rows for value in (
-            row.input_file, row.external_eaf_file, row.external_info_file,
+            row.input_file,
+            row.external_eaf_file if row.effect_allele_frequency_column is None else None,
+            row.external_info_file,
         )),
         exclusions=exclusions,
     )

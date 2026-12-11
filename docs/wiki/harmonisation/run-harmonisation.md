@@ -42,7 +42,7 @@ harmonisation results.
 ## Input requirements
 
 - A [reviewed sample sheet](sample-sheet.md) and the GWAS files it lists.
-  Each dataset needs exactly one EAF source and an INFO source.
+  Each dataset needs an initial EAF source and an INFO source. Inline EAF takes precedence when both inline and external EAF are configured.
   [Choose the EAF and INFO fields](sample-sheet.md#which-eaf-and-info-fields-to-fill-in).
   When no INFO source is available, supply an
   [explicit fixed INFO value](sample-sheet.md#when-info-is-unavailable).
@@ -262,6 +262,24 @@ postgwas harmonisation \
   --output-directory /project/results/harmonisation \
   --remove-indels
 ```
+
+### Exclude multiallelic sites from a run
+
+`--remove-multiallelic` removes all rows at a chromosome and position where
+the validated GWAS reports three or more distinct effect or other allele
+sequences. A repeated or reversed pair still represents two alleles. The
+filter uses the GWAS allele columns and runs before optional indel removal.
+
+| Value | Sites removed |
+|---|---|
+| `off` (default) | None |
+| `snp-only` | Every reported pair at the site is a SNP |
+| `indel-only` | Every reported pair at the site is an indel |
+| `any` | Every multiallelic site, including mixed and other sequence pairs |
+
+Use `--remove-multiallelic` alone for `any`, or pass a value such as
+`--remove-multiallelic snp-only`. The pre-VCF report shows detected sites
+and removed rows by type, including when the filter is off.
 
 ### Exclude a genomic region
 
@@ -518,6 +536,7 @@ workflow requires delivery of the input build. The YAML keys are
 | Option | What it does |
 | --- | --- |
 | `--exclude-chr-x` | Excludes chromosome X before study-wide QC and decisions. Excluded rows are counted, and X-specific references are no longer required for this run. See [Rejections and duplicate evidence](outputs-and-qc.md#rejections-and-duplicate-evidence). |
+| `--remove-multiallelic [VALUE]` | Excludes sites with three or more GWAS-reported alleles. Default is `off`. The flag alone selects `any`. |
 | `--remove-indels` | Excludes rows with unequal allele lengths in Dataset Step 03. Default is off. |
 | `--remove-mhc` | Enables interval exclusion in Dataset Step 03. Default is off. |
 | `--mhc-chrom CHROM` | Sets the chromosome for interval exclusion. Default is `6`. |

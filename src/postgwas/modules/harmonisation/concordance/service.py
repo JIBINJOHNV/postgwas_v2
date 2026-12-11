@@ -649,11 +649,11 @@ def _stage_duplicate_report(
 def _selected_eaf_row(row, decisions):
     """Keep original input mappings while selecting the resolved reference source."""
     replacement = selected_eaf_replacement(decisions)
-    if replacement is None:
+    if replacement is None and (not row.effect_allele_frequency_column or not row.external_eaf_file):
         return row
     selected = copy(row)
-    selected.external_eaf_file = Path(replacement["file"])
-    selected.external_eaf_column = replacement["column"]
+    selected.external_eaf_file = Path(replacement["file"]) if replacement else None
+    selected.external_eaf_column = replacement["column"] if replacement else None
     return selected
 
 
@@ -1478,6 +1478,12 @@ def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dic
         lines.append(screen_field(
             "loss", "Rows in the user-excluded region",
             fraction_text(excluded_region, summary["input_rows"]),
+            indent=8, label_width=width,
+        ))
+    if excluded_multiallelic := summary.get("input_excluded_multiallelic_rows"):
+        lines.append(screen_field(
+            "loss", "User-excluded multiallelic rows",
+            fraction_text(excluded_multiallelic, summary["input_rows"]),
             indent=8, label_width=width,
         ))
     if excluded_indels := summary.get("input_excluded_indel_rows"):

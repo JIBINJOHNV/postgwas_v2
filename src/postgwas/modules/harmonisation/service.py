@@ -123,6 +123,7 @@ from postgwas.modules.harmonisation.study_properties import (
     finalise_eaf_decision_from_chromosomes,
     resolve_study_properties,
     resolve_attached_study_frequency,
+    selected_eaf_replacement,
     StudyPropertyError,
 )
 from postgwas.modules.harmonisation.allele_frequency import (
@@ -853,6 +854,15 @@ def _field_completeness_block(report, *, validation_summary=None, sample_columns
             "%s variants removed for missing required inputs" % _count(report.get("rows_removed_at_read_mandatory_gate")),
             indent=8, label_width=24,
         ).splitlines())
+    multiallelic = report.get("multiallelic") or {}
+    if any(counts["sites"] for counts in multiallelic.get("by_type", {}).values()):
+        lines.extend(["", screen_line("analysis", "Reported multiallelic sites", indent=4)])
+        lines.append(screen_field("info", "Filter mode", multiallelic["mode"], indent=8, label_width=24))
+        for kind, counts in multiallelic["by_type"].items():
+            lines.append(screen_field(
+                "count", kind, f'{_count(counts["sites"])} sites / {_count(counts["removed_rows"])} rows removed',
+                indent=8, label_width=24,
+            ))
     lines.extend(screen_field(
         "info", "Further checks",
         "Present values and successful numeric conversion do not confirm valid ranges "
@@ -969,6 +979,7 @@ def _input_validation_summary_block(
     ready_indels_or_other,
     excluded_chromosomes=0,
     excluded_indels=0,
+    excluded_multiallelic=0,
     excluded_region=0,
     include_heading=True,
 ):
@@ -1009,6 +1020,10 @@ def _input_validation_summary_block(
         ),
         screen_field(
             "loss", "User-excluded indels", _count(excluded_indels),
+            indent=8, label_width=30,
+        ),
+        screen_field(
+            "loss", "User-excluded multiallelic rows", _count(excluded_multiallelic),
             indent=8, label_width=30,
         ),
         screen_field(
@@ -2991,6 +3006,7 @@ def _prepare_dataset_for_chromosome_processing(
             "columns.mandatory",
             "chromosome.allowed", "chromosome.exclude_x", "allele.pattern",
             "allele.remove_indels",
+            "allele.remove_multiallelic",
             "chromosome.remove_mhc", "chromosome.mhc_chromosome",
             "chromosome.mhc_start", "chromosome.mhc_end",
             "info.multi_value_delimiter",
@@ -3030,6 +3046,8 @@ def _prepare_dataset_for_chromosome_processing(
         ctx.rows_in = polars_rows
         removed_excluded_indels = field_completeness["excluded_indel_rows"]
         ctx.extra["excluded_indel_rows"] = removed_excluded_indels
+        ctx.extra["multiallelic"] = field_completeness.get("multiallelic", {})
+        ctx.extra["excluded_multiallelic_rows"] = field_completeness.get("excluded_multiallelic_rows", 0)
         removed_excluded_region = field_completeness["excluded_region_rows"]
         ctx.extra["excluded_region_rows"] = removed_excluded_region
         input_snvs = _ready_variant_type_counts(source_snapshot, sample_column_dict)["snps"]
@@ -3065,6 +3083,7 @@ def _prepare_dataset_for_chromosome_processing(
                 variants_read=polars_rows,
                 excluded_chromosomes=removed_excluded_chromosomes,
                 excluded_indels=removed_excluded_indels,
+                excluded_multiallelic=field_completeness.get("excluded_multiallelic_rows", 0),
                 excluded_region=removed_excluded_region,
                 missing_required=removed_missing_count,
                 invalid_coordinates=removed_coords,
@@ -4520,6 +4539,7 @@ def harmonise_chromosomes(
         prepared.removed_excluded_chromosomes
     )
     per_chr_qc["total_variant_removed_excluded_indels"] = prepared.removed_excluded_indels
+    per_chr_qc["total_variant_removed_excluded_multiallelic"] = prepared.field_completeness.get("excluded_multiallelic_rows", 0)
     per_chr_qc["total_variant_removed_excluded_region"] = prepared.removed_excluded_region
     per_chr_qc["total_variant_removed_null_coords"] = (
         prepared.removed_invalid_coordinates
@@ -4732,6 +4752,7 @@ def _fallback_qc_frame(qc_results):
         "total_variant_read",
         "total_variant_removed_excluded_chromosomes",
         "total_variant_removed_excluded_indels",
+        "total_variant_removed_excluded_multiallelic",
         "total_variant_removed_excluded_region",
         "total_variant_removed_null_coords",
         "total_variant_removed_unsupported_chromosomes",
@@ -4850,6 +4871,9 @@ def _run_post_merge_stages(
     retains exactly the same partial provenance and terminal status.
     """
     postgwas_qc_df2 = chromosome_qc_frame
+    study_decisions = dataset_extra.get("study_decisions") or {}
+    replacement_eaf = selected_eaf_replacement(study_decisions)
+    applied_eaf_file = replacement_eaf["file"] if replacement_eaf else sample_column_dict.get("eaffile")
     expected_adapter_rows = _completed_adapter_row_expectations(dataset_extra)
     if not expected_adapter_rows:
         raise PipelineError(
@@ -4858,7 +4882,7 @@ def _run_post_merge_stages(
         )
     vcf_provenance = build_harmonisation_vcf_provenance(
         sample=sample_column_dict,
-        study_decisions=dataset_extra.get("study_decisions") or {},
+        study_decisions=study_decisions,
         resource_preflight=dataset_extra.get("resource_preflight") or {},
         completed_chromosomes=list(expected_adapter_rows),
         policies=policies,
@@ -4968,9 +4992,7 @@ def _run_post_merge_stages(
                     bcftools_bin=bcftools_bin,
                     selected_population=comparison_cols,
                     external_files={
-                        "external EAF": sample_column_dict.get(
-                            "provided_external_eaf_file"
-                        ),
+                        "Applied EAF file": applied_eaf_file,
                         "external INFO": sample_column_dict.get(
                             "provided_external_info_file"
                         ),
@@ -5147,6 +5169,7 @@ def _run_post_merge_stages(
             "total_variant_removed_excluded_chromosomes"
         ),
         "total_variant_removed_excluded_indels": qc_results.get("total_variant_removed_excluded_indels"),
+        "total_variant_removed_excluded_multiallelic": qc_results.get("total_variant_removed_excluded_multiallelic"),
         "total_variant_removed_excluded_region": qc_results.get("total_variant_removed_excluded_region"),
         "total_variant_in_vcf_input": total_variants_in_gwas2vcf_input,
         "total_variant_removed_missing_values": qc_results.get(

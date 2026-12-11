@@ -223,7 +223,7 @@ class HarmonisationSampleSheetRow(BaseModel):
 
         internal_eaf = self.effect_allele_frequency_column is not None
         external_eaf = self.external_eaf_file is not None or self.external_eaf_column is not None
-        if external_eaf and not (self.external_eaf_file and self.external_eaf_column):
+        if not internal_eaf and external_eaf and not (self.external_eaf_file and self.external_eaf_column):
             missing = (
                 "external_eaf_file"
                 if self.external_eaf_file is None
@@ -238,14 +238,6 @@ class HarmonisationSampleSheetRow(BaseModel):
         draft_allows_missing_eaf = bool(
             info.context and info.context.get("allow_missing_eaf")
         )
-        if internal_eaf and external_eaf:
-            problems.append(
-                "Dataset %r provides two allele-frequency sources: internal "
-                "effect_allele_frequency_column=%r and external_eaf_file plus "
-                "external_eaf_column. Keep exactly one source and set the other "
-                "alternative to NA."
-                % (self.dataset_id, self.effect_allele_frequency_column)
-            )
         if not internal_eaf and not external_eaf and not draft_allows_missing_eaf:
             problems.append(
                 "Dataset %r has no allele-frequency source. Complete the sample "
@@ -417,7 +409,11 @@ def load_harmonisation_sample_sheet(
         # Batch execution defers only availability to the owning dataset.
         for field in ("input_file", "external_eaf_file", "external_info_file"):
             value = record.get(field)
-            if value is None or (field == "external_info_file" and not _missing(record.get("imputation_info_column"))):
+            if value is None or (
+                field == "external_eaf_file" and not _missing(record.get("effect_allele_frequency_column"))
+            ) or (
+                field == "external_info_file" and not _missing(record.get("imputation_info_column"))
+            ):
                 continue
             try:
                 if field == "input_file":
@@ -475,6 +471,7 @@ def to_harmonisation_input(
 ) -> dict[str, Any]:
     """Translate a validated sample-sheet row into the engine input contract."""
     value = lambda item: None if item is None else str(item)
+    use_external_eaf = row.effect_allele_frequency_column is None
     internal_info = row.imputation_info_column is not None
     external_info = bool(row.external_info_file and row.external_info_column)
     if internal_info:
@@ -541,8 +538,8 @@ def to_harmonisation_input(
         "info_source": info_source,
         "info_source_detail": info_source_detail,
         "provided_external_info_file": value(row.external_info_file),
-        "eaffile": value(row.external_eaf_file),
-        "eafcolumn": value(row.external_eaf_column),
+        "eaffile": value(row.external_eaf_file) if use_external_eaf else None,
+        "eafcolumn": value(row.external_eaf_column) if use_external_eaf else None,
         "provided_external_eaf_file": value(row.external_eaf_file),
         "resource_folder": str(Path(resource_directory).expanduser().resolve()),
         "output_root": str(Path(output_directory).expanduser().resolve()),

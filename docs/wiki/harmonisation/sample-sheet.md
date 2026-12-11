@@ -332,7 +332,7 @@ provide one of `case_count_column` or `case_count`.
 | `imputation_info_column` | When the GWAS file supplies a documented imputation-quality score | Header such as `INFO` or `RSQ`. Internal INFO takes priority when both are listed; see below. |
 | `external_info_file` | When you use a separate INFO table | Path to the table containing the variant-level quality scores. Fill in `external_info_column` on the same row. If the dataset also has `imputation_info_column` set, PostGWAS uses that internal column instead and ignores this external source. |
 | `external_info_column` | When `external_info_file` is set | Header for the quality score in that table, such as `INFO` in `GRCh37_fingen_infoscore_chr1.tsv.gz`. |
-| `external_eaf_file` | When you use a separate frequency table | Path to the table containing the variant-level frequencies. Fill in `external_eaf_column` and leave `effect_allele_frequency_column` blank. Unlike INFO, setting both an internal and an external EAF source on the same row is rejected as a validation error, not silently resolved. |
+| `external_eaf_file` | When you use a separate frequency table | Path to the table containing the variant-level frequencies. Fill in `external_eaf_column` when using this source. If `effect_allele_frequency_column` is set, the inline column takes priority. |
 | `external_eaf_column` | When `external_eaf_file` is set | Header for the frequency in that table, such as `EUR` in `GRCh37_fingen_freq_chr1.tsv.gz`. The default column mapping treats the values as frequencies for the table's `ALT` allele. |
 
 When a sample-sheet row selects separate EAF or INFO files, PostGWAS resolves the
@@ -344,6 +344,13 @@ The joined columns enter the same study-wide and chromosome checks as inline
 columns. Unmatched or unusable values are handled by the configured missing and
 range policies. The report records the original filename and column, matched
 and unmatched rows, and conflicting source keys.
+
+**Applied EAF priority.** Start with the inline EAF column when configured.
+Otherwise, use the external EAF file and column from the sample sheet. If
+the selected input is confirmed as MAF and a replacement file and column
+were configured, the validated replacement supplies the applied EAF. A
+configured inline column with missing cells still uses the ordinary missing
+EAF policy. The population comparison panel remains a QC input.
 
 ### GWAS file separator
 

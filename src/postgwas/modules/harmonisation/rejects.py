@@ -88,6 +88,8 @@ _REASONS = {
     "indel_excluded_by_user":
         "The effect and other alleles have different lengths and the resolved "
         "allele.remove_indels policy (--remove-indels) excludes indels.",
+    "multiallelic_excluded_by_user":
+        "The GWAS reported three or more alleles at the site and the selected multiallelic mode excluded the site.",
     "palindromic_excluded_by_user":
         "A palindromic SNP meets the configured user-selected removal policy.",
     "non_standard_allele":

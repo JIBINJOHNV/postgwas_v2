@@ -18,6 +18,7 @@ import polars as pl
 
 from postgwas.core.statistics import normal_z_magnitude_from_ln_p
 
+from ..multiallelic import multiallelic_removal
 from ..effect_type import OR_STANDARD_ERROR_SCALES, decode_exponentiated_standard_error
 from ..p_values import P_VALUE_LOG_KEY, harmonise_p_values
 from ..shared.allele_join import allele_oriented_left_join, unused_column_name
@@ -1658,6 +1659,15 @@ def compare_input_partition(
         )
         excluded_region = input_valid.filter(region_mask)
         input_valid = input_valid.filter(~region_mask)
+    excluded_multiallelic = input_valid.clear()
+    multiallelic_mode = policies.get("allele.remove_multiallelic")
+    if multiallelic_mode != "off":
+        removal, _ = multiallelic_removal(
+            input_valid, "input_chrom", "input_pos", "input_effect_allele", "input_other_allele",
+            multiallelic_mode,
+        )
+        excluded_multiallelic = input_valid.filter(removal)
+        input_valid = input_valid.filter(~removal)
     excluded_indels = input_valid.clear()
     if policies.get("allele.remove_indels"):
         excluded_indels = input_valid.filter(pl.col("input_is_indel"))
@@ -1912,6 +1922,9 @@ def compare_input_partition(
             excluded_region.with_columns(
                 pl.lit("region_excluded_by_user").alias("not_retained_reason")
             ),
+            excluded_multiallelic.with_columns(
+                pl.lit("multiallelic_excluded_by_user").alias("not_retained_reason")
+            ),
             excluded_indels.with_columns(
                 pl.lit("indel_excluded_by_user").alias("not_retained_reason")
             ),
@@ -1986,6 +1999,7 @@ def compare_input_partition(
         "input_duplicate_rows": duplicate_input.height,
         "input_invalid_rows": input_invalid.height,
         "input_excluded_indel_rows": excluded_indels.height,
+        "input_excluded_multiallelic_rows": excluded_multiallelic.height,
         "input_excluded_region_rows": excluded_region.height,
         "vcf_records": vcf_table.height,
         "vcf_unique_variants": vcf_unique.height,
@@ -2116,6 +2130,7 @@ def combine_concordance_partitions(
         "input_duplicate_rows",
         "input_invalid_rows",
         "input_excluded_indel_rows",
+        "input_excluded_multiallelic_rows",
         "input_excluded_region_rows",
         "vcf_records",
         "vcf_unique_variants",

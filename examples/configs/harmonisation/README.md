@@ -94,14 +94,14 @@ In these tables, **Example entry** is what you type into the sample sheet. For e
 
 | Sample-sheet column | What to enter and when | Example entry |
 | --- | --- | --- |
-| `effect_allele_frequency_column` | **Conditionally required.** If you use study frequency, enter the GWAS header for the effect-allele frequency and leave both external EAF fields unused. Otherwise supply the complete external EAF pair. | `EAF` |
-| `external_eaf_file` | **Conditionally required.** If you use an external EAF source, enter its file path or per-chromosome template and supply `external_eaf_column`. Leave the study frequency mapping unused. | `reference/eaf.tsv.gz` |
+| `effect_allele_frequency_column` | **Conditionally required.** Enter the GWAS EAF header when it is available. This column takes priority if external EAF is also listed. | `EAF` |
+| `external_eaf_file` | **Conditionally required.** If the sheet has no inline EAF mapping, enter the external file path or per-chromosome template and supply `external_eaf_column`. | `reference/eaf.tsv.gz` |
 | `external_eaf_column` | **Conditionally required.** If you use an external EAF source, enter the external header for the counted-allele frequency and supply `external_eaf_file`. | `AF` |
 | `imputation_info_column` | **Conditionally required.** Enter the GWAS imputation-quality header if you have neither a complete external INFO pair nor `--fixed-info`. When supplied, the study column takes priority. | `INFO` |
-| `external_info_file` | **Conditionally required.** If using external INFO, enter its file path or per-chromosome template and supply `external_info_column`. The values are a reference proxy. | `reference/info.tsv.gz` |
+| `external_info_file` | **Conditionally required.** If using external INFO, enter its file path or per-chromosome template and supply `external_info_column`. Matched values enter the same imputation-quality checks as inline INFO. | `reference/info.tsv.gz` |
 | `external_info_column` | **Conditionally required.** If using external INFO, enter the imputation-quality header in that table and supply `external_info_file`. | `INFO` |
 
-Choose exactly one EAF source. For INFO, PostGWAS uses the study column first, then the external file and column. If both sources are unavailable and a constant is appropriate, supply the CLI option `--fixed-info VALUE`. The run records this as user-assigned INFO. See the [external-source reference](../../../docs/wiki/harmonisation/sample-sheet.md#external-frequency-and-info-files) for file templates.
+For both EAF and INFO, PostGWAS uses the mapped study column first, then the external file and column. If the selected EAF input is confirmed as MAF, provide `--eaf-replacement-file` and `--eaf-replacement-column` to supply a validated replacement EAF. If neither INFO source is available and a constant is appropriate, supply the CLI option `--fixed-info VALUE`. The run records this as user-assigned INFO. See the [external-source reference](../../../docs/wiki/harmonisation/sample-sheet.md#external-frequency-and-info-files) for file templates.
 
 ## 3. Verify every row before running harmonisation
 
@@ -130,7 +130,9 @@ postgwas harmonisation \
 
 To try one study first, add `--dataset-id height` and replace `height` with that row's `dataset_id`. Add `--validate` if you also want PostGWAS to compare the source study with its same-build harmonised VCF. This comparison runs as part of harmonisation.
 
-Open `results/harmonisation/run_metadata/harmonisation_run_report.html` and check for `OK` beside each dataset you plan to use. For an initial validation failure, open `harmonisation_preflight.csv` in the same folder and check the listed row, field, or resource. If an individual study fails during processing, use the failure reason and dataset log shown in the run summary.
+Add `--remove-multiallelic` to exclude all GWAS-reported multiallelic sites, or use `--remove-multiallelic snp-only` or `--remove-multiallelic indel-only` for a narrower filter. The default is `off`. [Variant filtering guide](../../../docs/wiki/harmonisation/run-harmonisation.md#exclude-multiallelic-sites-from-a-run)
+
+Open `results/harmonisation/run_metadata/harmonisation_run_report.html` to compare dataset outcomes and QC. Confirm `OK` in the run summary CSV for each dataset you plan to use. For an initial validation failure, open `harmonisation_preflight.csv` in the same folder and check the listed row, field, or resource. If an individual study fails during processing, use the failure reason and dataset log shown in the run summary.
 
 
 See the [harmonisation output controls](../../../docs/wiki/harmonisation/run-harmonisation.md#liftover)

@@ -124,15 +124,21 @@ Harmonisation runs in two blocks for each study:
 
 1. **Study-wide decisions.** Check and clean the input, resolve the genome
    build, strand evidence, statistic scales and frequency source, then prepare
-   one file per chromosome. In Dataset Step 03, `--remove-mhc` can exclude
+   one file per chromosome. Separate EAF and INFO files are joined by
+   chromosome, position, and alleles before their study-wide checks.
+   In Dataset Step 03, `--remove-mhc` can exclude
    chromosome 6 at 25–35 Mb in the input genome build. Use `--mhc-chrom`,
    `--mhc-start`, and `--mhc-end` to select a different interval.
    [Region exclusion](docs/wiki/harmonisation/run-harmonisation.md#exclude-a-genomic-region)
 2. **Chromosome-wise analysis.** Run the same 16 steps on each chromosome.
-   Step 04 assigns the working effect-allele frequency. Use
-   `--remove-palindromic` to exclude palindromic SNPs with a minor allele
-   frequency of at least 0.40. Set `--palindromic-maf-min` to change the
-   cutoff, or set it to `0` to remove all remaining palindromic SNPs.
+   Step 04 aligns effects and frequencies for each reported allele pair.
+   For an allele swap, PostGWAS uses the exact frequency of the new effect
+   allele when supplied, or inverts EAF when the two-allele contrast supports
+   it. Under the default retain policy, rows with a supported effect orientation
+   and unresolved EAF can continue with missing EAF.
+   Use `--remove-palindromic` to exclude palindromic SNPs with missing EAF or
+   minor allele frequency (MAF) at or above 0.40. Set `--palindromic-maf-min` to
+   change the cutoff, or set it to `0` to remove all remaining palindromic SNPs.
    [Palindromic SNP filtering](docs/wiki/harmonisation/run-harmonisation.md#exclude-palindromic-snps-from-a-run)
    Step 14 exports the adapter input. Step 15 runs the bundled `gwas2vcf`
    adapter against the source-build FASTA. Step 16 normalizes, annotates, lifts
@@ -143,6 +149,15 @@ Harmonisation runs in two blocks for each study:
    input build. Use `--no-consequence-annotation` to skip BCFtools consequence
    annotation. [Harmonisation output controls](docs/wiki/harmonisation/run-harmonisation.md#liftover)
    [Step 15 — GWAS-to-VCF conversion](docs/wiki/harmonisation/processing-order.md#chromosome-step-15--gwas-to-vcf-conversion)
+
+The optional `--remove-multiallelic [VALUE]` filter uses only the validated
+GWAS chromosome, position, effect allele, and other allele. A site is
+multiallelic when the GWAS reports at least three distinct allele sequences.
+The default is `off`. The flag alone selects `any`, which removes all rows at
+qualifying sites, including mixed SNP and indel sites. Use `snp-only` or
+`indel-only` to limit removal to sites where every reported pair is of that
+type. This filter runs before `--remove-indels`.
+[Multiallelic filtering](docs/wiki/harmonisation/run-harmonisation.md#exclude-multiallelic-sites-from-a-run)
 
 After chromosome processing, PostGWAS merges the VCFs and writes the QC
 reports. [Full processing order and decisions](docs/wiki/harmonisation/processing-order.md)
@@ -212,6 +227,14 @@ and [Effector Genes](docs/wiki/modules/effector-genes.md#input-requirements).
    effect and other alleles, effect estimate or signed Z, P-value, frequency
    source, INFO source or documented alternative, and sample size.
 
+   For **effect-allele frequency (EAF)**, PostGWAS uses
+   `effect_allele_frequency_column` first. If that mapping is absent, it uses
+   `external_eaf_file` with `external_eaf_column`. If the selected values are
+   confirmed as MAF, a validated file and column supplied with
+   `--eaf-replacement-file` and `--eaf-replacement-column` provide the applied
+   EAF. For **INFO**, an inline column takes priority over a separate file and
+   column. The report records the source used for each value.
+
    For quantitative traits, use the total number of participants analysed. For
    case-control traits, provide the documented numbers of cases and controls,
    either as columns in the input file or as fixed counts. Use only ASCII
@@ -231,15 +254,22 @@ and [Effector Genes](docs/wiki/modules/effector-genes.md#input-requirements).
      --output-directory results/harmonisation
    ```
 
-   By default, both frequency panels use ALFA EUR. PostGWAS checks eligible variants against the genome FASTA when the orientation panel gives no match or leaves more than one possible orientation. The rejection audit records rows whose effect orientation remains unresolved. Variants that pass the other checks can be exported with missing EAF or INFO. Finite out-of-range INFO values are kept and logged. See the [default settings and example commands](docs/wiki/harmonisation/run-harmonisation.md#run-every-study-using-the-defaults).
+   The orientation and comparison panels both default to ALFA EUR. The
+   applied EAF comes from the selected study input or validated replacement.
+   PostGWAS checks eligible variants against the genome FASTA when reference
+   orientation is unresolved. The rejection audit records rows that fail
+   those checks. Variants that pass the other checks can be exported with
+   missing EAF or INFO. Finite out-of-range INFO values are kept and logged.
+   [Default settings and example commands](docs/wiki/harmonisation/run-harmonisation.md#run-every-study-using-the-defaults)
 
 4. **Review the harmonisation outputs.** Start with
    `run_metadata/harmonisation_run_report.html`. It brings all selected datasets
-   together in one report. Check each dataset’s status, genome-build and allele
-   decisions, variant exclusions, liftover results, and final VCF quality checks.
-   Open **Dataset audit details** in the same report for the full breakdown.
-   If you used `--validate`, also review the variants with mismatches from the
-   optional input-to-VCF comparison.
+   together in one report. **Dataset outcomes** and **P-value counts by stage**
+   show SNPs and indels separately. **Study-wide decisions before GWAS-to-VCF**
+   shows the applied EAF, the INFO source, and genome-build and strand evidence.
+   **Pre-VCF checks and outcomes** includes the detected multiallelic sites and
+   removed rows by type. Review **VCF quality control** and, if you used
+   `--validate`, the input-to-VCF concordance results.
 
    - **Analysis files:** A successfully harmonised dataset has
      `<dataset>_GRCh37_merged.vcf.gz` and `<dataset>_GRCh38_merged.vcf.gz`,

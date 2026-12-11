@@ -20,6 +20,7 @@ from urllib.parse import quote, urlsplit
 from postgwas.core.values import chromosome_sort_key
 from postgwas.core.io.reports import WORKFLOW_REPORT_STYLES, write_html_report
 from postgwas.core.pipeline_logging import _elapsed
+from postgwas.modules.harmonisation.multiallelic import MULTIALLELIC_SITE_TYPES
 from postgwas.modules.harmonisation.pvalue_stage_counts import (
     COUNT_FIELDS, VARIANT_TYPES, significance_headers, stage_labels,
 )
@@ -2305,18 +2306,22 @@ def _input_study_fields(record, manifest):
     frequency_kind = decisions.get("eaf_input_interpretation")
     frequency_label = {"eaf": "EAF", "maf": "MAF"}.get(frequency_kind)
     native_af = input_column("eaf", "af_native_input_column")
-    af_file = _external_filename((decisions.get("eaf_replacement") or {}).get("file")) or _external_input_file(manifest, "eaf")
     attachments = decisions.get("sample_annotations") or {}
-    if "eaf" in attachments and decisions.get("eaf_selected_source") != "replacement_reference":
-        source = attachments["eaf"]
-        frequency = parts("Sample-sheet file", _external_filename(source["file"]), source["column"], frequency_label)
-    elif decisions.get("eaf_selected_source") in {"external_eaf", "replacement_reference"}:
-        frequency = parts("External reference", af_file, provenance.get("af_input_column"),
-                          f"Supplied column {native_af}" if native_af not in (None, "not_provided") else None)
+    initial_eaf = attachments.get("eaf") or (decisions.get("eaf_initial_frequency") or {}).get("source") or {}
+    replacement = (decisions.get("eaf_replacement") or {}) if decisions.get("eaf_selected_source") == "replacement_reference" else {}
+    if initial_eaf:
+        initial_frequency = parts("Sample-sheet file", _external_filename(initial_eaf["file"]), initial_eaf["column"], frequency_label)
     elif native_af not in (None, "not_provided"):
-        frequency = parts("Internal", native_af, frequency_label, field_count("eaf"))
+        initial_frequency = parts("Internal", native_af, frequency_label, field_count("eaf"))
     else:
-        frequency = parts(provenance.get("af_source"), af_file, provenance.get("af_input_column"))
+        initial_frequency = parts("External reference" if decisions.get("eaf_selected_source") == "external_eaf"
+                                  else provenance.get("af_source"),
+                                  _external_input_file(manifest, "eaf"), provenance.get("af_input_column"))
+    applied_frequency = (
+        parts("Replacement after MAF confirmation", _external_filename(replacement.get("file")),
+              replacement.get("column") or provenance.get("af_reference_column"))
+        if replacement else initial_frequency
+    )
 
     info_column = input_column("info", "info_input_column")
     info_type = {"standard_info": "Standard INFO", "mach_rsq": "MaCH Rsq"}.get(decisions.get("info_score_type"))
@@ -2376,7 +2381,8 @@ def _input_study_fields(record, manifest):
         "Supplied Z-score": z,
         "Input P-value": parts(provenance.get("pvalue_input_scale") or decisions.get("pvalue_type"),
                               input_column("pval", "pvalue_input_column"), decision_label("pvalue_type")),
-        "Effect allele frequency": frequency,
+        "Applied EAF": applied_frequency,
+        **({"Original frequency before EAF replacement": initial_frequency} if replacement else {}),
         "Imputation quality": info,
         "Sample-size input": sample_size or provenance.get("sample_size_source"),
         **{
@@ -2401,7 +2407,7 @@ def _run_input_study_table(records, manifests, diagnostics=()):
         return ""
     return '<h3 id="input-study-decisions">Study-wide decisions before GWAS-to-VCF</h3>' + _data_table(
         ("Input field or decision", *datasets),
-        [(label, *(item[label] for item in decisions)) for label in labels] + list(diagnostics),
+        [(label, *(item.get(label) for item in decisions)) for label in labels] + list(diagnostics),
     ) + ('<p class="section-note">Percentages use original input rows unless a smaller assessed set is shown. Input field coverage counts nonmissing supplied values. '
          'External reference matching has a separate denominator.</p>')
 
@@ -2501,6 +2507,7 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
             ("Original input rows", "total_variant_infile"), ("Rows read", "total_variant_read"),
             ("User-excluded chromosomes", "total_variant_removed_excluded_chromosomes"),
             ("User-excluded indels", "total_variant_removed_excluded_indels"),
+            ("User-excluded multiallelic rows", "total_variant_removed_excluded_multiallelic"),
             ("User-excluded region", "total_variant_removed_excluded_region"),
             ("Missing mandatory input values", "total_variant_removed_missing_values"),
             ("Invalid coordinates", "total_variant_removed_null_coords"),
@@ -2515,6 +2522,16 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
             ("Row accounting balanced", "row_accounting_balanced"),
         )
     ])
+    multiallelic = [(dataset.get("field_completeness") or {}).get("multiallelic") or {} for dataset in datasets]
+    if any(multiallelic):
+        accounting += table("Reported multiallelic sites", [
+            ("Filter mode", *(values.get("mode") for values in multiallelic)),
+            *((f"{kind} · sites / rows removed", *(
+                f"{_text(counts['sites'])} / {_text(counts['removed_rows'])}"
+                if (counts := (values.get("by_type") or {}).get(kind)) else None
+                for values in multiallelic
+            )) for kind in MULTIALLELIC_SITE_TYPES),
+        ])
     reasons = [dataset.get("reject_counts") or {} for dataset in datasets]
     recorded_reasons = dict.fromkeys(key for counts in reasons for key, value in counts.items() if value)
     if recorded_reasons:

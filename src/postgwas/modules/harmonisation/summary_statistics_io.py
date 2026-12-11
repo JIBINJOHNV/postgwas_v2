@@ -20,6 +20,7 @@ from postgwas.core.values import missing_tokens, optional_text
 from .coordinates import filter_excluded_chromosomes, harmonise_coordinates_and_alleles
 from .errors import SUMMARY_STATISTICS_READ_ERRORS, SummaryStatisticsReadError
 from .policies import FIELD_LIFECYCLE
+from .multiallelic import multiallelic_removal
 from .p_values import preserve_pvalue_source_text
 from .pvalue_stage_counts import count_pvalues, significance_thresholds
 from .rejects import (
@@ -2035,6 +2036,25 @@ def read_summary_statistics(
                 )
         field_completeness["excluded_region_rows"] = removed_region
 
+        multiallelic_mode = policies.get("allele.remove_multiallelic")
+        multiallelic_mask, multiallelic_counts = multiallelic_removal(
+            df, chr_col, pos_col, ea_col, oa_col, multiallelic_mode,
+        )
+        df, removed_multiallelic = reject_rows(
+            df, multiallelic_mask, step_label="02 fix_chr_pos_allele",
+            reason="multiallelic_excluded_by_user", collector=rejects,
+            detail=f"Site selected by --remove-multiallelic {multiallelic_mode}",
+        )
+        field_completeness["multiallelic"] = {
+            "mode": multiallelic_mode, "by_type": multiallelic_counts,
+        }
+        field_completeness["excluded_multiallelic_rows"] = removed_multiallelic
+        if removed_multiallelic and df.is_empty():
+            raise ValueError(
+                "No variants remain after --remove-multiallelic. "
+                "Select a narrower mode or set --remove-multiallelic off."
+            )
+
         removed_indels = 0
         if policies.get("allele.remove_indels"):
             df, removed_indels = reject_rows(
@@ -2118,6 +2138,7 @@ def read_summary_statistics(
             "unsupported_chromosomes": int(removed_unsupported_chromosomes),
             "non_standard_alleles": int(non_standard_allele_count),
             "excluded_indel_rows": removed_indels,
+            "excluded_multiallelic_rows": removed_multiallelic,
             "excluded_region_rows": removed_region,
             "duplicate_variants": int(removed_duplicates_count),
         }
@@ -2147,6 +2168,7 @@ def read_summary_statistics(
                     + stage_reject_counts.get("non_standard_allele", 0)
                 ),
                 "excluded_indel_rows": int(stage_reject_counts.get("indel_excluded_by_user", 0)),
+                "excluded_multiallelic_rows": int(stage_reject_counts.get("multiallelic_excluded_by_user", 0)),
                 "excluded_region_rows": int(stage_reject_counts.get("region_excluded_by_user", 0)),
                 "duplicate_variants": int(
                     stage_reject_counts.get("duplicate_variant", 0)
