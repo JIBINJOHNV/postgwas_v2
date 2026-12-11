@@ -359,10 +359,8 @@ raw values for rejection provenance. It then, in order:
   `median` or `mean` aggregation—or stops under `fail`—and records
   invalid-token handling before duplicate ranking; cohort-size weighting is
   never guessed because the input has no aligned cohort-level N vector;
-- identifies variants by chromosome, minimally represented position, and
-  normalized unordered allele pair; shared trailing and leading VCF padding
-  is removed only in private key columns, while original coordinates and
-  alleles remain unchanged and no reference-based left-alignment is done;
+- identifies variants by chromosome, unchanged position, and full unordered
+  allele sequences;
   records groups containing both effect/other-allele orders as deferred
   until step 04 and applies the configured deterministic quality ranking,
   including the resulting scalar INFO, only to scientifically consistent
@@ -783,9 +781,7 @@ relative tolerance prevents transformation roundoff from creating a false
 numeric disagreement. Conflicting aligned statistics remove the complete
 group. The original rows, step-04 reason and
 per-chromosome duplicate report are retained. With the canonical duplicate
-key, different ALT alleles remain separate. Shared VCF padding is ignored in
-the key, but unnormalised indels are not left-aligned or merged through a
-reverse-complement key.
+key, different ALT alleles remain separate. The key uses full allele sequences at the unchanged position.
 
 After orientation and EAF selection, PostGWAS compares the final aligned
 EAF with the frequency of the same allele in the orientation reference.

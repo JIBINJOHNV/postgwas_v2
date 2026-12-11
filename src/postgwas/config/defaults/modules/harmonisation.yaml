@@ -2284,10 +2284,7 @@ policies:
       - oa
       help: |-
         What it does: Names the fields whose combined value makes two rows the same variant.
-          When pos, ea and oa are present, PostGWAS removes shared trailing and then leading VCF
-          padding in private key columns, adjusts only the private key position for removed leading
-          bases, and uses the resulting normalized unordered allele pair. Original study values are
-          never rewritten by duplicate detection.
+          Duplicate matching uses the full allele sequences and unchanged positions.
         When it applies: first at dataset step 03 after chromosome, position and allele checks, then
           again after reference orientation and final effect-frequency alignment within chromosome
           step 04. Every listed field must resolve to its own column in both passes.
@@ -2300,14 +2297,11 @@ policies:
         Example: with the default [chr, pos, ea, oa], 1:1000 A/G and 1:1000 A/T are different
           variants and both continue. Rows 1:1000 A/G and 1:1000 G/A share the normalized A/G
           pair, are reported as a swapped_orientation group, and both reach reference orientation.
-          Likewise 1:1000 ATT/AT and 1:1000 A/AT reduce to the same unordered A/AT pair but use
-          opposite effect-allele orders, so both are deferred for reference orientation.
+          Padded pairs such as TAA/TA and TAAA/TAA remain distinct at this stage.
         Note: every field must resolve to a distinct input column. A missing or ambiguous mapping is
           an actionable configuration error; duplicate checking is never silently skipped. An
-          unordered pair is used only when both ea and oa participate in the configured key. Minimal
-          padding removal requires pos, ea and oa together. It is the representation-only VCF rule,
-          not FASTA-backed left-alignment, and therefore does not merge repeat-shifted indels. The
-          second pass catches opposite-strand representations such as A/G and T/C only after the
+          unordered pair is used only when both ea and oa participate in the configured key.
+          The second pass catches opposite-strand representations such as A/G and T/C only after the
           reference has proven that they are the same REF/ALT variant; it never canonicalizes an
           unnormalised indel by reverse complement.
       origin: summary_statistics_io.py:resolve_duplicate_variants

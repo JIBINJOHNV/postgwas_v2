@@ -1386,19 +1386,10 @@ GWAS-to-VCF adapter remains isolated under `harmonisation/adapters/`.
 Duplicate handling has two passes. The first runs during dataset-level input
 validation before chromosome partitioning. `duplicates.key` identifies groups;
 its default is chromosome, position, effect allele, and other allele. Allele
-letter case is ignored. When position and both alleles participate, PostGWAS
-first removes shared trailing and then leading VCF padding in private key
-columns, adjusting only the private key position for a removed leading base,
-and normalizes the result to `min(EA,OA), max(EA,OA)`. Original study columns are
-unchanged. Therefore A/G and G/A at one coordinate identify the same physical
-allele pair, padded `ATT/AT` and minimal `AT/A` identify the same indel, while
-A/G and A/T remain distinct variants.
-
-This key-only rule follows the sequence-allele padding contract in the
-[VCF specification](https://samtools.github.io/hts-specs/VCFv4.5.pdf) and the
-representation normalization performed by
-[`bcftools norm`](https://samtools.github.io/bcftools/bcftools#norm). It is
-deliberately narrower than reference-backed left-alignment.
+letter case is ignored. When both alleles participate, the key uses the
+full sequences as `min(EA,OA), max(EA,OA)` at the unchanged position.
+A/G and G/A at one coordinate share a key. A/G and A/T have separate keys,
+as do TAA/TA and TAAA/TAA. Both pre-VCF duplicate checks use this rule.
 
 A normalized group containing both EA/OA orders is reported as
 `swapped_orientation` with action `deferred`. All rows proceed to chromosome

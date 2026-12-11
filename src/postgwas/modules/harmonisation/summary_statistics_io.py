@@ -33,7 +33,6 @@ from .sample_size import (
     normalise_sample_count_column,
 )
 from .shared.allele_join import annotate_study_snp_alleles
-from .strand import RESOLVED_STRAND_ACTIONS, STRAND_ACTION_COLUMN
 from .shared.runtime import emit_message, reject_rows, resolve_policies
 from .shared.column_mapping import (
     COLUMN_CONFIG_KEYS,
@@ -45,7 +44,6 @@ from .shared.variant_columns import (
     excluded_chromosome_labels,
     exclusion_region_mask,
     mark_canonical_variant_columns,
-    minimal_allele_representation_series,
     study_string_schema,
 )
 
@@ -1196,13 +1194,9 @@ def resolve_duplicate_variants(
 ):
     """Validate duplicate groups and retain one scientifically consistent row.
 
-    Rows are grouped by ``duplicates.key``. When position, effect allele and
-    other allele participate in that key, shared VCF padding is minimally
-    trimmed in private key columns before the upper-case lexicographically
-    normalized allele pair is formed. Original study coordinates and alleles
-    are never changed, and no reference-based left-alignment occurs. Thus A/G
-    and G/A, as well as equivalent padded indel representations, identify the
-    same physical allele pair. Groups with both ordered representations are
+    Rows are grouped by ``duplicates.key``. When both alleles are present
+    in the key, their full uppercase sequences form an unordered pair at the
+    unchanged position. A/G and G/A share a key. Groups with both orders are
     deferred until reference alignment fixes their effect direction. If allele
     order still differs after alignment, the group is unsafe. Among
     same-orientation rows, non-null values in every available
@@ -1222,8 +1216,6 @@ def resolve_duplicate_variants(
     rules are applied. With the canonical key, both alleles remain key
     components, so distinct alternate alleles at a multiallelic coordinate are
     never collapsed merely because their chromosome and position agree.
-    Reference-unresolved rows keep their full allele pair and position in the
-    post-orientation key because padding alone cannot establish their identity.
 
     Returns ``(retained_frame, duplicate_report, statistics)``.
     """
@@ -1270,64 +1262,22 @@ def resolve_duplicate_variants(
     key_expressions = []
     key_columns_by_field = dict(key_pairs)
     unordered_allele_key = {"ea", "oa"}.issubset(key_columns_by_field)
-    minimally_trimmed_key = {"pos", "ea", "oa"}.issubset(
-        key_columns_by_field
-    )
     ordered_allele_col = None
     allele_key_expressions = {}
     working = df.with_row_index(input_order_col)
     if unordered_allele_key:
-        if minimally_trimmed_key:
-            minimal_position_col = _temporary_column(
-                used_names, "__postgwas_duplicate_minimal_position",
-            )
-            minimal_effect_col = _temporary_column(
-                used_names, "__postgwas_duplicate_minimal_effect_allele",
-            )
-            minimal_other_col = _temporary_column(
-                used_names, "__postgwas_duplicate_minimal_other_allele",
-            )
-            working = working.with_columns(
-                minimal_allele_representation_series(
-                    df,
-                    key_columns_by_field["pos"],
-                    key_columns_by_field["ea"],
-                    key_columns_by_field["oa"],
-                    position_output=minimal_position_col,
-                    first_allele_output=minimal_effect_col,
-                    second_allele_output=minimal_other_col,
-                )
-            )
-            effect_allele = pl.col(minimal_effect_col)
-            other_allele = pl.col(minimal_other_col)
-            key_position = pl.col(minimal_position_col)
-            if reference_aligned and STRAND_ACTION_COLUMN in working.columns:
-                # Padding alone cannot establish identity for unresolved
-                # indels. Keep their full reported pairs in the key.
-                resolved = pl.col(STRAND_ACTION_COLUMN).is_in(RESOLVED_STRAND_ACTIONS).fill_null(False)
-                effect_allele = pl.when(resolved).then(effect_allele).otherwise(pl.col(key_columns_by_field["ea"]))
-                other_allele = pl.when(resolved).then(other_allele).otherwise(pl.col(key_columns_by_field["oa"]))
-                key_position = pl.when(resolved).then(key_position).otherwise(pl.col(key_columns_by_field["pos"]))
-        else:
-            effect_allele = (
-                pl.col(key_columns_by_field["ea"])
-                .cast(pl.String, strict=False)
-                .str.strip_chars()
-                .str.to_uppercase()
-            )
-            other_allele = (
-                pl.col(key_columns_by_field["oa"])
-                .cast(pl.String, strict=False)
-                .str.strip_chars()
-                .str.to_uppercase()
-            )
+        effect_allele, other_allele = (
+            pl.col(key_columns_by_field[field])
+            .cast(pl.String, strict=False)
+            .str.strip_chars()
+            .str.to_uppercase()
+            for field in ("ea", "oa")
+        )
         effect_first = effect_allele <= other_allele
         allele_key_expressions = {
             "ea": pl.when(effect_first).then(effect_allele).otherwise(other_allele),
             "oa": pl.when(effect_first).then(other_allele).otherwise(effect_allele),
         }
-        if minimally_trimmed_key:
-            allele_key_expressions["pos"] = key_position
         ordered_allele_col = _temporary_column(
             used_names, "__postgwas_duplicate_ordered_alleles",
         )
