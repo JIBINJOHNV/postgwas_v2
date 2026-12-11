@@ -1,14 +1,37 @@
 """Shared CLI options for Locus Analysis and its pipeline consumers."""
 
 import argparse
+from typing import get_args
+
+from postgwas.config.models.modules.locus_analysis import LDClumpingMethod
+from postgwas.core.errors import ConfigurationError
+
+
+LOCUS_METHODS = get_args(LDClumpingMethod)
+
+
+def expand_locus_method_selection(methods):
+    """Expand the CLI shorthand before planning or resolving run settings."""
+    selected = tuple(methods)
+    if selected == ("all",):
+        return LOCUS_METHODS
+    if "all" in selected:
+        raise ConfigurationError("Use --methods all on its own.")
+    return selected
+
+
+class _LocusMethodSelection(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        try:
+            methods = expand_locus_method_selection(values)
+        except ConfigurationError as exc:
+            raise argparse.ArgumentError(self, str(exc)) from exc
+        setattr(namespace, self.dest, list(methods))
 
 
 def get_locus_analysis_parser(add_help=False, *, configuration=None, filtering_selected=False):
     """Return YAML-backed locus analysis options without argparse defaults."""
-    from typing import get_args
-
     from postgwas.config import load_configuration
-    from postgwas.config.models.modules.locus_analysis import LDClumpingMethod
     from postgwas.core.ui import help_with_default
     from postgwas.modules.gcta_cojo.cli import get_gcta_cojo_selection_parser
 
@@ -19,25 +42,28 @@ def get_locus_analysis_parser(add_help=False, *, configuration=None, filtering_s
         parents=[get_gcta_cojo_selection_parser(
             include_genome_build=False,
             include_reference_population=False,
+            include_executable=False,
             reference_requirement=None,
         )],
     )
-    general = parser.add_argument_group("Locus Analysis")
-    general.add_argument(
+    selection = parser.add_argument_group("Method selection")
+    selection.add_argument(
         "--methods",
         dest="clumping_methods",
         nargs="+",
-        choices=get_args(LDClumpingMethod),
+        choices=(*LOCUS_METHODS, "all"),
+        action=_LocusMethodSelection,
         metavar="METHOD",
         default=argparse.SUPPRESS,
         help=help_with_default(
             "Analyses to run: region selects one association per annotated LD "
             "block; standard performs two-stage r² clumping against the tabix "
             "LD reference; cojo-slct runs GCTA stepwise selection and groups "
-            "the selected signals into physical loci",
+            "the selected signals into physical loci. Use all on its own to run all three",
             " ".join(defaults.methods),
         ),
     )
+    general = parser.add_argument_group("Locus Analysis")
     general.add_argument(
         "--lead-p", metavar="P", type=float, default=argparse.SUPPRESS,
         help=help_with_default(

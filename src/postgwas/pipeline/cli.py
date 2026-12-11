@@ -447,14 +447,17 @@ class HelpOnErrorArgumentParser(argparse.ArgumentParser):
         raise ValueError(message)
 
 
-def _add_pipeline_selection_arguments(container):
+def _add_pipeline_selection_arguments(container, *, show_modules=True):
     """Add the canonical workflow selectors to a parser or argument group."""
     container.add_argument(
         "--modules",
         nargs="*",
         choices=REGISTRY.names(),
         metavar="MODULE",
-        help="One or more final analyses to run, for example finemap magma pops.",
+        help=(
+            "One or more final analyses to run, for example finemap magma pops."
+            if show_modules else argparse.SUPPRESS
+        ),
     )
     container.add_argument(
         "--apply-filter",
@@ -931,7 +934,9 @@ def main():
 
     # Re-add CLI Flags
     workflow = parser.add_argument_group("Choose analyses")
-    _add_pipeline_selection_arguments(workflow)
+    _add_pipeline_selection_arguments(
+        workflow, show_modules=plan.requested_modules != ("locus_analysis",),
+    )
     mark_cli_required_help(parser, ("modules",))
 
     selection_only = getattr(

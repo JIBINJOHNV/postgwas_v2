@@ -113,3 +113,76 @@ def test_shared_projection_matches_single_method_tables(tmp_path, monkeypatch):
         (shared_standard, single_standard),
     ):
         assert Path(shared_file).read_bytes() == Path(single_file).read_bytes()
+
+
+def test_locus_help_puts_method_first_and_scopes_annotation_options():
+    import re
+    import subprocess
+    import sys
+
+    for method in ("region", "standard", "cojo-slct"):
+        help_text = subprocess.check_output(
+            [sys.executable, "-m", "postgwas", "pipeline", "--methods", method,
+             "--modules", "locus_analysis", "--help"],
+            text=True,
+        )
+        options = help_text.partition("Workflow examples")[0]
+        entries = re.findall(r"^  (--?[\w-]+)", options, re.M)
+        assert entries[0] == "--methods"
+        assert "--modules" not in entries
+        assert "--gcta" not in entries
+        assert ("--ld-region-dir" in entries) == (method == "region")
+        assert ("--ld-block-populations" in entries) == (method == "region")
+        if method == "region":
+            assert re.search(r"--ld-block-populations POPULATION \[POPULATION \.\.\.\]\s+Required:", options)
+
+
+def test_locus_parser_uses_configured_gcta_and_preserves_standalone_override():
+    import pytest
+
+    from postgwas.modules.gcta_cojo.cli import get_gcta_cojo_selection_parser
+    from postgwas.modules.locus_analysis.arguments import get_locus_analysis_parser
+
+    assert get_gcta_cojo_selection_parser().parse_args(["--gcta", "/example/gcta64"]).gcta == "/example/gcta64"
+    with pytest.raises(SystemExit):
+        get_locus_analysis_parser().parse_args(["--gcta", "/example/gcta64"])
+
+
+def test_all_methods_expand_before_planning_and_parsing():
+    from postgwas.modules.locus_analysis.arguments import get_locus_analysis_parser
+    from postgwas.pipeline.planner import build_pipeline_plan, resolve_pipeline_dependency_overrides
+
+    args = get_locus_analysis_parser().parse_args(["--methods", "all"])
+    assert args.clumping_methods == ["region", "standard", "cojo-slct"]
+    overrides = resolve_pipeline_dependency_overrides(("--methods", "all"), load_configuration())
+    plan = build_pipeline_plan(("locus_analysis",), dependency_overrides=overrides)
+    assert plan.steps == ("annot_ldblock", "formatter", "locus_analysis")
+
+
+def test_all_methods_cannot_be_combined_with_an_individual_method():
+    import pytest
+
+    from postgwas.core.errors import ConfigurationError
+    from postgwas.modules.locus_analysis.arguments import get_locus_analysis_parser
+    from postgwas.pipeline.planner import resolve_pipeline_dependency_overrides
+
+    flags = ("--methods", "all", "region")
+    with pytest.raises(SystemExit):
+        get_locus_analysis_parser().parse_args(flags)
+    with pytest.raises(ConfigurationError, match="Use --methods all on its own"):
+        resolve_pipeline_dependency_overrides(flags, load_configuration())
+
+
+def test_finemap_help_accepts_all_locus_methods():
+    import subprocess
+    import sys
+
+    help_text = subprocess.check_output(
+        [sys.executable, "-m", "postgwas", "pipeline", "--modules", "finemap",
+         "--methods", "all", "--finemap-method", "susie", "--help"],
+        text=True,
+    )
+    options = help_text.partition("Workflow examples")[0]
+    assert "--ld-region-dir" in options
+    assert "--cojo-reference-prefix" in options
+    assert "--ld-folder" in options

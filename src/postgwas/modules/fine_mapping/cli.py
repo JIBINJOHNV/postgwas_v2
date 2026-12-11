@@ -231,7 +231,9 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
     configuration = load_configuration(run_config)
     configured_clumping = tuple(configuration.modules.locus_analysis.methods)
     configured_engine = configuration.modules.fine_mapping.engine
-    explicit_clumping = cli_option_values(arguments, "--methods")
+    from postgwas.modules.locus_analysis.arguments import expand_locus_method_selection
+
+    explicit_clumping = expand_locus_method_selection(cli_option_values(arguments, "--methods"))
     explicit_engine = cli_option_value(arguments, "--finemap-method")
     selected_clumping = explicit_clumping or configured_clumping
     selected_engine = explicit_engine or configured_engine
@@ -241,7 +243,8 @@ def organize_finemap_pipeline_help(parser: argparse.ArgumentParser) -> None:
     engine_action = actions["finemap_method"]
     clumping_description = (
         "Choose one or more analyses. standard defines the loci passed to "
-        "fine-mapping; region and cojo-slct add parallel locus summaries"
+        "fine-mapping. Region and cojo-slct add parallel locus summaries. "
+        "Use all on its own to run all three"
     )
     engine_description = "Choose the Bayesian fine-mapping engine"
     clumping_action.help = help_with_default(

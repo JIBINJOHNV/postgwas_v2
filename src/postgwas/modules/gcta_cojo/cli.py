@@ -92,7 +92,7 @@ def _add_selection_compatibility_arguments(
     )
 
 
-def _add_stepwise_selection_settings(group, configuration, module) -> None:
+def _add_stepwise_selection_settings(group, configuration, module, *, include_executable=True) -> None:
     group.add_argument(
         "--cojo-p",
         type=float,
@@ -174,15 +174,16 @@ def _add_stepwise_selection_settings(group, configuration, module) -> None:
             module.analysis.chromosome,
         ),
     )
-    group.add_argument(
-        "--gcta",
-        metavar="PATH",
-        default=argparse.SUPPRESS,
-        help=_default(
-            "GCTA executable path or command name",
-            configuration.resources.executables.gcta,
-        ),
-    )
+    if include_executable:
+        group.add_argument(
+            "--gcta",
+            metavar="PATH",
+            default=argparse.SUPPRESS,
+            help=_default(
+                "GCTA executable path or command name",
+                configuration.resources.executables.gcta,
+            ),
+        )
 
 
 def get_gcta_cojo_selection_parser(
@@ -190,6 +191,7 @@ def get_gcta_cojo_selection_parser(
     *,
     include_genome_build: bool = True,
     include_reference_population: bool = True,
+    include_executable: bool = True,
     reference_requirement: str | None = None,
 ):
     """Return the shared reference and GCTA stepwise-selection options."""
@@ -209,7 +211,9 @@ def get_gcta_cojo_selection_parser(
         include_genome_build=include_genome_build,
         include_reference_population=include_reference_population,
     )
-    _add_stepwise_selection_settings(settings, configuration, module)
+    _add_stepwise_selection_settings(
+        settings, configuration, module, include_executable=include_executable,
+    )
     return parser
 
 

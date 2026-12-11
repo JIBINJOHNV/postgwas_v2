@@ -346,13 +346,12 @@ Thread and memory defaults are resolved for the machine running PostGWAS.
 | `--cojo-gc` | Enable GCTA genomic control for summary-statistic p-values; omit this flag to leave genomic control disabled (Default: false). |
 | `--cojo-gc-lambda LAMBDA` | Explicit genomic-inflation factor; supplying it enables --cojo-gc (Default: unset). |
 | `--cojo-chromosome NUMBER` | Numeric chromosome code from 1 through 100 passed to GCTA --chr (Default: unset). |
-| `--gcta PATH` | GCTA executable path or command name (Default: gcta64). |
 
 ### Locus Analysis
 
 | Option | Description |
 | --- | --- |
-| `--methods METHOD [METHOD ...]` | Analyses to run: region selects one association per annotated LD block; standard performs two-stage r² clumping against the tabix LD reference; cojo-slct runs GCTA stepwise selection and groups the selected signals into physical loci (Default: region standard). Available options: region, standard, cojo-slct. |
+| `--methods METHOD [METHOD ...]` | Analyses to run: region selects one association per annotated LD block; standard performs two-stage r² clumping against the tabix LD reference; cojo-slct runs GCTA stepwise selection and groups the selected signals into physical loci. Use all on its own to run all three (Default: region standard). Available options: region, standard, cojo-slct, all. |
 | `--lead-p P` | P-value threshold for lead SNPs (Default: 5e-08). |
 | `--candidate-p P` | Maximum P-value for GWAS variants included as candidate SNPs (Default: 0.05). |
 | `--remove-mhc, --no-remove-mhc` | Exclude the build-specific MHC interval before each selected analysis (Default: true). |

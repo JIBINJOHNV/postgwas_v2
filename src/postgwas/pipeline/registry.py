@@ -93,6 +93,9 @@ PIPELINE_REQUIRED_OPTIONS = _options("vcf", "dataset_id", "output_directory")
 def locus_reference_options(methods) -> tuple[RequiredOption, ...]:
     """Return the external reference inputs selected by each locus method."""
     options = {
+        "region": RequiredOption(
+            "ld_block_populations", "--ld-block-populations", "modules.ld_annotation.populations",
+        ),
         "standard": RequiredOption(
             "ld_folder", "--ld-folder", "modules.locus_analysis.reference.directory",
         ),
@@ -344,6 +347,9 @@ MODULES = (
         "locus_analysis",
         "Identify GWAS association signals and genomic loci.",
         pipeline_example_factory="postgwas.modules.locus_analysis.cli:get_ld_clumping_pipeline_examples",
+        single_target_help_customizer=(
+            "postgwas.modules.locus_analysis.cli:organize_locus_analysis_help"
+        ),
         dependencies=("annot_ldblock",),
         parser_factories=COMMON + (
             "postgwas.cli.common:get_pipeline_genome_build_parser",

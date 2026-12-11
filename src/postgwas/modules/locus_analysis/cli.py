@@ -24,11 +24,14 @@ from postgwas.core.ui import (
 )
 
 
-from postgwas.modules.locus_analysis.arguments import get_locus_analysis_parser
+from postgwas.modules.locus_analysis.arguments import (
+    expand_locus_method_selection,
+    get_locus_analysis_parser,
+)
 
 
 def resolve_locus_methods(arguments: Sequence[str], configuration) -> tuple[str, ...]:
-    return cli_option_values(arguments, "--methods") or tuple(
+    return expand_locus_method_selection(cli_option_values(arguments, "--methods")) or tuple(
         configuration.modules.locus_analysis.methods
     )
 
@@ -49,6 +52,11 @@ def get_ld_clumping_pipeline_dependency_overrides(
     if "cojo-slct" in methods:
         dependencies.append("formatter")
     return {"locus_analysis": tuple(dependencies)}
+
+
+def organize_locus_analysis_help(parser: argparse.ArgumentParser) -> None:
+    """Put the method selector ahead of general run options."""
+    parser._action_groups.sort(key=lambda group: group.title != "Method selection")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -144,6 +152,7 @@ def build_parser() -> argparse.ArgumentParser:
     mark_cli_required_help(
         parser, ("vcf", "dataset_id", "output_directory"),
     )
+    organize_locus_analysis_help(parser)
     return parser
 
 
@@ -184,8 +193,8 @@ def get_ld_clumping_pipeline_examples():
             label,
             "postgwas pipeline",
             (
-                "--modules locus_analysis",
                 f"--methods {methods}",
+                "--modules locus_analysis",
                 "--vcf study.vcf.gz",
                 *references,
                 "--genome-build GRCh37",
@@ -201,7 +210,7 @@ def get_ld_clumping_pipeline_examples():
             ("Run region and standard clumping:", "region standard", (*region_reference, *standard_reference)),
             (
                 "Run all three locus analysis methods:",
-                "region standard cojo-slct",
+                "all",
                 (*region_reference, *standard_reference, *cojo_reference),
             ),
         )
