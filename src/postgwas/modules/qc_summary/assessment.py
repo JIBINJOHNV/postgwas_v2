@@ -31,6 +31,7 @@ from postgwas.core.polars_runtime import (
     run_in_bounded_polars_process,
 )
 from postgwas.core.ui import StageProgress
+from postgwas.core.multiallelic import MULTIALLELIC_CRITERION, vcf_multiallelic_sites
 from postgwas.core.variant_qc import (
     VariantQCPolicy,
     complementary_allele_frequency,
@@ -564,6 +565,7 @@ def _resolved_qc_policy(
         missing_info_action=rules.missing_info_action,
         maximum_af_difference=rules.maximum_af_difference,
         include_indels=rules.include_indels,
+        remove_multiallelic=rules.remove_multiallelic,
         remove_palindromic=rules.remove_palindromic,
         palindromic_lower=rules.palindromic_lower,
         palindromic_upper=rules.palindromic_upper,
@@ -616,6 +618,7 @@ def build_qc_rules(
     external_af_name: str,
     field_labels: dict[str, str],
     policy: VariantQCPolicy | None = None,
+    multiallelic_failure: pl.Expr | None = None,
 ) -> list[dict[str, Any]]:
     """Build independent rules from the resolved QC configuration."""
     if not VCF_TAG.fullmatch(str(external_af_name)):
@@ -879,6 +882,21 @@ def build_qc_rules(
                 {"key": "non_snp", "label": "Indels and other non-SNP variants", "mask": non_snp,
                  "removes": True},
             ],
+        })
+
+    if policy.remove_multiallelic != "off":
+        failure = pl.lit(False) if multiallelic_failure is None else multiallelic_failure
+        label = f"Multiallelic sites ({policy.remove_multiallelic})"
+        rules.append({
+            "key": "multiallelic_sites",
+            "label": label,
+            "category": "Allele compatibility",
+            "purpose": "Flags every record at a site selected by the multiallelic policy.",
+            "criterion": MULTIALLELIC_CRITERION,
+            **rule_display_groups["multiallelic_sites"],
+            "plan_items": [{"label": label, "removes": True}],
+            "failure": failure,
+            "details": [],
         })
 
     if policy.remove_palindromic:
@@ -1256,8 +1274,21 @@ def assess_variant_table(
     ).with_columns(pl.col("POS").cast(pl.Int64, strict=False))
     field_labels = resolve_qc_field_labels(vcf_fields, external_af_name)
     policy = _resolved_qc_policy(configuration, genome_build)
+    multiallelic_failure = None
+    if policy.remove_multiallelic != "off":
+        sites = vcf_multiallelic_sites(frame, policy.remove_multiallelic)
+        if logger is not None:
+            logger.record(
+                "PARAM", "multiallelic_sites",
+                mode=policy.remove_multiallelic, selected_sites=sites.height,
+            )
+        coordinates = sites.select(
+            pl.struct(pl.col("chromosome").alias("CHROM"), pl.col("position").alias("POS"))
+        ).to_series()
+        multiallelic_failure = pl.struct("CHROM", "POS").is_in(coordinates)
     rules = build_qc_rules(
         configuration, genome_build, external_af_name, field_labels, policy,
+        multiallelic_failure,
     )
     difference_cutoff = float(policy.maximum_af_difference)
     sample_size_sd_multiplier = float(

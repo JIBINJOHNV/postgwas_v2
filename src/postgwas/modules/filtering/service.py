@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from postgwas.cli.compute import memory_limit
 from postgwas.config import load_run_configuration_for_module
@@ -124,7 +125,10 @@ def run_sumstat_filter(
         enabled=configuration.logging.show_progress,
         outcome_label_width=configuration.logging.terminal_label_width,
     )
+    site_workspace = None
     try:
+        if module.remove_multiallelic != "off":
+            site_workspace = TemporaryDirectory(prefix="postgwas-filter-sites-")
         outputs = filter_gwas_vcf_bcftools(
             vcf_path=str(vcf),
             output_folder=str(output_directory),
@@ -147,6 +151,8 @@ def run_sumstat_filter(
             external_af_name=module.reference_population_tag,
             include_indels=module.include_indels,
             exclude_palindromic=module.remove_palindromic,
+            remove_multiallelic=module.remove_multiallelic,
+            site_workspace=Path(site_workspace.name) if site_workspace else None,
             palindromic_af_lower=module.palindromic_lower,
             palindromic_af_upper=module.palindromic_upper,
             remove_mhc=module.remove_mhc,
@@ -196,4 +202,6 @@ def run_sumstat_filter(
         )
     finally:
         progress.close()
+        if site_workspace is not None:
+            site_workspace.cleanup()
     return outputs

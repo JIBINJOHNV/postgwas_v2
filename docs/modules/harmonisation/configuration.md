@@ -408,6 +408,17 @@ under the same policy group to override chromosome 6 and the inclusive
 build. The filter runs after allele validation in Dataset Step 03 and before
 build inference, strand consensus, and chromosome splitting.
 
+### Multiallelic site exclusion
+
+Use `--remove-multiallelic [VALUE]` or set
+`modules.harmonisation.policies.allele.remove_multiallelic`. The default is
+`off`. Use `snp-only`, `indel-only`, or `any` to remove sites with three or
+more distinct alleles at the same chromosome and position. A bare
+`--remove-multiallelic` selects `any`, which includes mixed SNP and indel sites.
+Harmonisation classifies the validated input allele pairs before optional
+indel and duplicate filtering. The pre-VCF audit reports the site type and
+the number of rows excluded.
+
 ### Palindromic SNP exclusion
 
 Set `modules.harmonisation.policies.allele.remove_palindromic: true` or use

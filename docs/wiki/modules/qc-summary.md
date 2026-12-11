@@ -121,6 +121,32 @@ when you want to test SNP-only QC with the unedited export. Repeat the same
 command to test resume. Replace `--resume` with `--overwrite` to test a fresh
 run in the same directory. Add `--hide-screen` for a run that logs to disk.
 
+### Apply the multiallelic site policy
+
+A site qualifies when its VCF records have three or more distinct alleles at
+the same chromosome and POS. Separate rows and comma-separated ALT alleles
+both contribute. Repeated copies of the same allele pair add no alleles.
+Variants at different positions are evaluated independently.
+
+Use `snp-only` for sites with only SNPs, `indel-only` for sites with only indels,
+or `any` for all multiallelic sites, including mixed and other allele types.
+The flag alone selects `any`. The default is `off`.
+The rule examines the input to this step before the other QC rules are applied.
+Use `--include-indels` if other indels should remain eligible under those rules.
+Set `modules.qc_summary.rules.remove_multiallelic` to save the policy in YAML.
+
+QC Summary counts all records at selected sites as failures and excludes
+them from the reported passing subset. The input VCF stays intact.
+
+```console
+postgwas pipeline \
+  --modules qc_summary \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results \
+  --remove-multiallelic any
+```
+
 ## CLI options
 
 Run `postgwas pipeline --modules qc_summary --help` to see the options
@@ -143,6 +169,7 @@ in your installed version.
 | `--maximum-info VALUE` | Sets the highest imputation quality score allowed. When set, QC reports how many variants score above it. | Off |
 | `--missing-info-action ACTION` | Use `remove` to fail variants with missing imputation quality scores or `keep` to let them pass this check. QC still reports how many scores are missing. | `remove` |
 | `--include-indels` | Turns off the SNP-only rule. Indels and other non-SNP records can appear in the QC-passed counts if they pass the remaining rules. | Off |
+| `--remove-multiallelic [VALUE]` | Flags multiallelic sites under `off`, `snp-only`, `indel-only`, or `any`. Use the flag alone for `any`. | `off` |
 | `--remove-palindromic` | Counts A/T and C/G SNPs whose study allele frequencies fall within the bounds below and excludes them from the reported passing subset. | Off |
 | `--palindromic-af-lower VALUE` | Sets the inclusive lower frequency bound used to count variants when the palindromic rule is on. | 0.40 |
 | `--palindromic-af-upper VALUE` | Sets the inclusive upper frequency bound used to count variants when the palindromic rule is on. | 0.60 |

@@ -9,6 +9,8 @@ from typing import Any, Mapping
 
 import polars as pl
 
+from postgwas.core.multiallelic import MultiallelicMode
+
 
 _MISSING_ACTIONS = frozenset(("keep", "remove"))
 
@@ -97,6 +99,10 @@ def variant_qc_rule_display_groups(
             fields["study_af"],
             kind="genetic",
         ),
+        "multiallelic_sites": group(
+            "Multiallelic sites", fields["chromosome"], fields["position"],
+            allele_fields, kind="genetic",
+        ),
         "mhc_region": group(
             "Genomic region",
             "%s/%s" % (fields["chromosome"], fields["position"]),
@@ -119,6 +125,7 @@ class VariantQCPolicy:
     missing_info_action: str
     maximum_af_difference: float | None
     include_indels: bool
+    remove_multiallelic: MultiallelicMode
     remove_palindromic: bool
     palindromic_lower: float
     palindromic_upper: float
@@ -197,6 +204,8 @@ class VariantQCPolicy:
             keys.append("variant_type")
         if self.remove_palindromic:
             keys.append("palindromic_variants")
+        if self.remove_multiallelic != "off":
+            keys.append("multiallelic_sites")
         if self.remove_mhc:
             keys.append("mhc_region")
         return tuple(keys)

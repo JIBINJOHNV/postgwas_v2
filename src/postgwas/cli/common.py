@@ -1,11 +1,12 @@
 import argparse
 from functools import partial
 from typing import get_args
-from postgwas.core.ui import AlignedRichHelpFormatter
 
 from postgwas.core.execution.runtime import (
     validate_alphanumeric, validate_dataset_identifier, validate_path, validate_prefix_files,
 )
+from postgwas.core.multiallelic import MULTIALLELIC_MODES
+from postgwas.core.ui import AlignedRichHelpFormatter
 
 
 # get_inputvcf_parser()
@@ -13,6 +14,32 @@ from postgwas.core.execution.runtime import (
 # get_common_out_parser()
 # get_flames_common_parser(add_help=False)
 # get_common_imputation_parser
+
+
+def add_multiallelic_argument(add_argument, default, *, assessment_only=False):
+    """Expose the same site selection in harmonisation, summary and filtering."""
+    from postgwas.core.ui import help_with_choices, help_with_default
+
+    action = "Flag" if assessment_only else "Remove"
+    add_argument(
+        "--remove-multiallelic",
+        nargs="?", const="any", default=argparse.SUPPRESS,
+        metavar="VALUE", choices=MULTIALLELIC_MODES,
+        help=help_with_choices(
+            help_with_default(
+                f"{action} sites with three or more distinct alleles at the same "
+                "chromosome and position. Use the flag alone for any",
+                default,
+            ),
+            MULTIALLELIC_MODES,
+            descriptions={
+                "off": "disabled.",
+                "snp-only": "sites containing only SNPs.",
+                "indel-only": "sites containing only indels.",
+                "any": "all multiallelic sites, including mixed SNP and indel sites.",
+            },
+        ),
+    )
 
 
 def add_variant_qc_policy_arguments(
@@ -184,6 +211,11 @@ def add_variant_qc_policy_arguments(
                 else "indels are not included"
             )),
         ),
+    )
+    add_multiallelic_argument(
+        group.add_argument,
+        default_for("remove_multiallelic", defaults.remove_multiallelic),
+        assessment_only=assessment_only,
     )
     group.add_argument(
         "--remove-palindromic",

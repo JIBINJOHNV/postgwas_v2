@@ -150,6 +150,33 @@ postgwas pipeline \
   --write-soft-filter-vcf
 ```
 
+### Apply the multiallelic site policy
+
+A site qualifies when its VCF records have three or more distinct alleles at
+the same chromosome and POS. Separate rows and comma-separated ALT alleles
+both contribute. Repeated copies of the same allele pair add no alleles.
+Variants at different positions are evaluated independently.
+
+Use `snp-only` for sites with only SNPs, `indel-only` for sites with only indels,
+or `any` for all multiallelic sites, including mixed and other allele types.
+The flag alone selects `any`. The default is `off`.
+The rule examines the input to this step before the other QC rules are applied.
+Use `--include-indels` if other indels should remain eligible under those rules.
+Set `modules.filtering.remove_multiallelic` to save the policy in YAML.
+
+BCFtools removes every record at each selected position from the hard-filtered
+VCF. With `--write-soft-filter-vcf`, the audit VCF retains these records
+with the configured `PGWAS_MULTIALLELIC` FILTER ID.
+
+```console
+postgwas pipeline \
+  --modules sumstat_filter \
+  --vcf STUDY_GRCh37_merged.vcf.gz \
+  --dataset-id STUDY \
+  --output-directory results \
+  --remove-multiallelic any
+```
+
 ## CLI options
 
 Run `postgwas pipeline --modules sumstat_filter --help` to see the options
@@ -172,6 +199,7 @@ in your installed version.
 | `--maximum-info VALUE` | Variants pass when imputation quality is at or below this maximum. Accepts 0 through 2, inclusive. Use the score provenance to choose a cutoff. | Off |
 | `--missing-info-action ACTION` | Use `remove` to fail variants with a missing imputation quality score, or `keep` to let them pass. | `remove` |
 | `--include-indels` | Lets indels and other non-SNP records pass if they meet the other active rules. Off by default, so only SNPs pass. | Off |
+| `--remove-multiallelic [VALUE]` | Removes multiallelic sites under `off`, `snp-only`, `indel-only`, or `any`. Use the flag alone for `any`. | `off` |
 | `--remove-palindromic` | Fails A/T and C/G SNPs whose study allele frequency falls within the bounds below. | Off |
 | `--palindromic-af-lower VALUE` | Inclusive lower frequency bound used when the palindromic rule is active. | 0.40 |
 | `--palindromic-af-upper VALUE` | Inclusive upper frequency bound used when the palindromic rule is active. | 0.60 |

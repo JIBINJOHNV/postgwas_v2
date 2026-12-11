@@ -19,6 +19,7 @@ from postgwas.core.input_validation import (
 )
 from postgwas.core.io.artifacts import publish_artifact_set
 from postgwas.core.io.reports import write_delimited_report
+from postgwas.core.multiallelic import MultiallelicMode
 from postgwas.core.paths import configured_output_path, validate_filename_component
 from postgwas.core.polars_runtime import (
     current_polars_thread_runtime,
@@ -41,6 +42,7 @@ from postgwas.core.vcf import (
     validate_vcf_header_contract,
 )
 from postgwas.modules.filtering.input_values import validate_filtering_input_values
+from postgwas.modules.filtering.multiallelic import prepare_site_annotation
 from postgwas.modules.filtering.reporting import (
     build_filtering_summary,
     filtering_rule_records,
@@ -254,6 +256,8 @@ def _collect_filter_reason_statistics(
     max_mem: str,
     sort_output: bool,
     soft_vcf_path: Path | None,
+    reader_command: str | None = None,
+    transient_annotation: str | None = None,
 ) -> Optional[Dict[str, Any]]:
     """Tag removal reasons, optionally retain that stream, and aggregate counts."""
     if not checks and soft_vcf_path is None:
@@ -280,7 +284,7 @@ def _collect_filter_reason_statistics(
     quoted_bcftools = shlex.quote(bcftools_bin)
     quoted_tabix = shlex.quote(tabix_bin)
     stages = [
-        "%s view -Ou %s" % (quoted_bcftools, shlex.quote(str(vcf_path)))
+        reader_command or "%s view -Ou %s" % (quoted_bcftools, shlex.quote(str(vcf_path)))
     ]
     for check in checks:
         stages.append(
@@ -293,6 +297,8 @@ def _collect_filter_reason_statistics(
             " | ".join(stages), shlex.quote(str(tag_file)),
         )
     else:
+        if transient_annotation:
+            stages.append(transient_annotation)
         if sort_output:
             stages.append(
                 "%s sort --temp-dir %s --max-mem %s"
@@ -556,6 +562,8 @@ def filter_gwas_vcf_bcftools(
     resolved_configuration: Mapping[str, Any],
     report_missing_counts: bool,
     terminal_label_width: int,
+    remove_multiallelic: MultiallelicMode,
+    site_workspace: Path | None,
     stage_progress: StageProgress | None = None,
 ) -> Dict[str, Any]:
     """Filter a GWAS-VCF and report, honestly, how many variants each rule cost.
@@ -906,6 +914,7 @@ def filter_gwas_vcf_bcftools(
                 missing_info_action=info_missing,
                 maximum_af_difference=allelefreq_diff_cutoff,
                 include_indels=include_indels,
+                remove_multiallelic=remove_multiallelic,
                 remove_palindromic=exclude_palindromic,
                 palindromic_lower=palindromic_af_lower,
                 palindromic_upper=palindromic_af_upper,
@@ -1343,6 +1352,42 @@ def filter_gwas_vcf_bcftools(
             "policy_key": "variant_type",
             **rule_display_groups["variant_type"],
         })
+    annotation_reader = None
+    drop_annotation = None
+    if policy.remove_multiallelic != "off":
+        tag = filter_reason_ids["multiallelic"]
+        try:
+            if tag in declared_vcf_tags(header, "INFO"):
+                raise ValueError(f"Input already declares INFO/{tag}. Set another multiallelic reason ID.")
+            if site_workspace is None:
+                raise ValueError("A temporary workspace is required for multiallelic filtering.")
+            annotation_command = prepare_site_annotation(
+                input_vcf, site_workspace, policy.remove_multiallelic, tag,
+                bcftools_bin, tabix_bin, threads, run_cmd, log_print,
+            )
+        except Exception as exc:
+            log_print(f"ERROR: Multiallelic site preparation failed: {exc}")
+            log_print("STATUS: FAILED")
+            write_log()
+            raise
+        if annotation_command:
+            annotation_reader = shlex.join(annotation_command)
+            drop_annotation = shlex.join(
+                [bcftools_bin, "annotate", "--no-version", "-Ou", "-x", f"INFO/{tag}"],
+            )
+            log_print(annotation_reader)
+        multiallelic_expr = (
+            f"INFO/{tag}=1" if annotation_reader else f"{position_field}!={position_field}"
+        )
+        exclude_parts.append(multiallelic_expr)
+        condition_checks.append({
+            "label": f"Multiallelic sites ({policy.remove_multiallelic})",
+            "expr": multiallelic_expr,
+            "priority": 45,
+            "reason_key": "multiallelic",
+            "policy_key": "multiallelic_sites",
+            **rule_display_groups["multiallelic_sites"],
+        })
     if remove_mhc:
         condition_checks.append({
             "label": "Variants in the MHC region (%s:%s-%s)"
@@ -1427,6 +1472,8 @@ def filter_gwas_vcf_bcftools(
             max_mem=max_mem,
             sort_output=sort_output,
             soft_vcf_path=temporary_soft_vcf,
+            reader_command=annotation_reader,
+            transient_annotation=drop_annotation,
         )
         if reason_statistics is None:
             if temporary_soft_vcf is not None:
@@ -1497,8 +1544,12 @@ def filter_gwas_vcf_bcftools(
     cmd1 = "%s view -Ou" % quoted_bcftools
     if include_expr is not None:
         cmd1 += " -i %s" % shlex.quote(include_expr)
-    cmd1 += f" {quoted_input}"
-    cmd_parts.append(cmd1)
+    if annotation_reader:
+        cmd_parts.append(annotation_reader)
+        if include_expr is not None:
+            cmd_parts.append(cmd1)
+    else:
+        cmd_parts.append(f"{cmd1} {quoted_input}")
     # keep -e separate from -i
     if exclude_expr:
         # speed edit: no --threads on intermediate uncompressed stream step
@@ -1506,6 +1557,8 @@ def filter_gwas_vcf_bcftools(
             "%s view -Ou -e %s"
             % (quoted_bcftools, shlex.quote(exclude_expr))
         )
+    if drop_annotation:
+        cmd_parts.append(drop_annotation)
     if remove_mhc:
         # BED is 0-based half-open; mhc_start is a 1-based inclusive coordinate,
         # so the start field must be one less or the first base of the region

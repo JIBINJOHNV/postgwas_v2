@@ -17,6 +17,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from typing import Any
 
+from postgwas.cli.common import add_multiallelic_argument
 from postgwas.config import (
     load_configuration,
     load_run_configuration_for_module,
@@ -683,25 +684,9 @@ def _add_harmonisation_options(
             policy_defaults.get("allele.remove_indels"),
         ),
     )
-    multiallelic_choices = POLICIES["allele.remove_multiallelic"].validator.members
-    add(
-        scope, "--remove-multiallelic",
-        nargs="?", const="any", default=argparse.SUPPRESS,
-        metavar="VALUE", choices=multiallelic_choices,
-        help=help_with_choices(
-            help_with_default(
-                "Filter sites where the GWAS reports three or more distinct alleles at "
-                "the same chromosome and position. Use the flag alone to select any",
-                policy_defaults.get("allele.remove_multiallelic"),
-            ),
-            multiallelic_choices,
-            descriptions={
-                "off": "keeps all multiallelic sites.",
-                "snp-only": "removes sites where every reported pair is a SNP.",
-                "indel-only": "removes sites where every reported pair is an indel.",
-                "any": "removes all multiallelic sites, including mixed sites.",
-            },
-        ),
+    add_multiallelic_argument(
+        lambda option, **settings: add(scope, option, **settings),
+        policy_defaults.get("allele.remove_multiallelic"),
     )
     add(
         scope, "--remove-palindromic",

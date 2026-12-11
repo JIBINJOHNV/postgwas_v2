@@ -16,6 +16,7 @@ missing_pvalue_action: remove
 reference_population_tag: EUR
 frequency_difference_max: 0.2
 include_indels: false
+remove_multiallelic: 'off'
 remove_palindromic: false
 palindromic_lower: 0.4
 palindromic_upper: 0.6
@@ -51,6 +52,7 @@ filter_reason_ids:
   missing_external_af: PGWAS_MISSING_REFERENCE_AF
   frequency_difference: PGWAS_AF_DIFFERENCE
   non_snp: PGWAS_NON_SNP
+  multiallelic: PGWAS_MULTIALLELIC
   palindromic: PGWAS_PALINDROMIC
   mhc: PGWAS_MHC
 vcf_fields:

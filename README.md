@@ -156,7 +156,10 @@ multiallelic when the GWAS reports at least three distinct allele sequences.
 The default is `off`. The flag alone selects `any`, which removes all rows at
 qualifying sites, including mixed SNP and indel sites. Use `snp-only` or
 `indel-only` to limit removal to sites where every reported pair is of that
-type. This filter runs before `--remove-indels`.
+type. This filter runs before `--remove-indels`. QC Summary and Variant
+Filtering use the same option on GWAS-VCFs, including split rows and
+comma-separated ALT alleles. QC Summary reports failures. Variant Filtering
+removes the selected sites and can tag them in a separate audit VCF.
 [Multiallelic filtering](docs/wiki/harmonisation/run-harmonisation.md#exclude-multiallelic-sites-from-a-run)
 
 After chromosome processing, PostGWAS merges the VCFs and writes the QC

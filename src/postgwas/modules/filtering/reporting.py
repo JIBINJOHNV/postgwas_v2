@@ -841,6 +841,7 @@ def render_filtering_html(summary: Mapping[str, Any]) -> str:
         ("Maximum study/reference AF difference", module.get("frequency_difference_max")),
         ("Reference population tag", module.get("reference_population_tag")),
         ("Include indels and other non-SNPs", module.get("include_indels")),
+        ("Multiallelic site policy", module.get("remove_multiallelic")),
         ("Remove ambiguous palindromic SNPs", module.get("remove_palindromic")),
         ("Remove MHC", module.get("remove_mhc")),
         ("Write soft-filter VCF", module.get("write_soft_filter_vcf")),

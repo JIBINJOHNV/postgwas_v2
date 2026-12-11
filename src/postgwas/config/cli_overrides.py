@@ -30,6 +30,7 @@ VARIANT_QC_POLICY_CLI_FIELDS = {
     "missing_info_action": "missing_info_action",
     "maximum_af_difference": "maximum_af_difference",
     "include_indels": "include_indels",
+    "remove_multiallelic": "remove_multiallelic",
     "remove_palindromic": "remove_palindromic",
     "palindromic_af_lower": "palindromic_lower",
     "palindromic_af_upper": "palindromic_upper",

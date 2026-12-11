@@ -10,11 +10,11 @@ import polars as pl
 
 from postgwas.core.dataframes import collect_streaming
 from postgwas.core.io.significance_evidence import DETAIL_BANDS, write_significance_evidence
+from postgwas.core.multiallelic import variant_type_expression
 from postgwas.core.ui.screen import screen_field, screen_line, screen_table
 from postgwas.core.vcf import extract_vcf_table
 
 from .p_values import _decimal_value
-from .shared.variant_columns import canonical_allele_expression
 
 
 BANDS = ("genome_wide", "suggestive", "nominal")
@@ -37,18 +37,6 @@ def significance_headers(thresholds):
     )
 
 
-def variant_type_expression(first, second):
-    """Classify sequence allele pairs at their current processing stage."""
-    a, b = (canonical_allele_expression(pl.col(column)) for column in (first, second))
-    sequence = a.str.contains(r"^[ACGT]+$") & b.str.contains(r"^[ACGT]+$")
-    return (
-        pl.when(~sequence.fill_null(False)).then(pl.lit("nonstandard"))
-        .when((a.str.len_chars() == 1) & (b.str.len_chars() == 1) & (a != b)).then(pl.lit("snp"))
-        .when(a.str.len_chars() != b.str.len_chars()).then(pl.lit("indel"))
-        .otherwise(pl.lit("other"))
-    )
-
-
 VARIANT_TYPES = (
     ("snp", "SNPs"), ("indel", "Sequence-resolved indels"),
     ("other", "Other sequence variants"), ("nonstandard", "Non-standard allele notation"),
@@ -65,7 +53,10 @@ def count_pvalues(
     raw tokens with Decimal. The original column retains its type and values.
     """
     token = pl.col(column).cast(pl.String).str.strip_chars()
-    variant_type = variant_type_expression(*allele_columns) if allele_columns else pl.lit("all")
+    variant_type = (
+        variant_type_expression(*(pl.col(column) for column in allele_columns))
+        if allele_columns else pl.lit("all")
+    )
     values = frame.lazy().select(token.alias("token"), variant_type.alias("variant_type")).with_columns(
         pl.col("token").cast(pl.Float64, strict=False).alias("number"),
     )

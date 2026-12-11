@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from postgwas.core.multiallelic import MultiallelicMode
 from postgwas.config.models.common import (
     GenomeBuild,
     GenomicRegion,
@@ -57,6 +58,7 @@ class QCSummaryRulesConfig(StrictModel):
     missing_info_action: Literal["keep", "remove"]
     maximum_af_difference: float = Field(ge=0, le=1, allow_inf_nan=False)
     include_indels: bool
+    remove_multiallelic: MultiallelicMode
     remove_palindromic: bool
     palindromic_lower: float = Field(ge=0, le=0.5, allow_inf_nan=False)
     palindromic_upper: float = Field(ge=0.5, le=1, allow_inf_nan=False)

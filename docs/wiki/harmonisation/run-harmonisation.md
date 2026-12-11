@@ -290,6 +290,8 @@ postgwas harmonisation \
 the validated GWAS reports three or more distinct effect or other allele
 sequences. A repeated or reversed pair still represents two alleles. The
 filter uses the GWAS allele columns and runs before optional indel removal.
+Evaluate each chromosome and position independently. Mixed SNP and indel
+sites are included in `any`.
 
 | Value | Sites removed |
 |---|---|

@@ -1574,6 +1574,7 @@ def render_qc_summary_html(assessment: Mapping[str, Any]) -> str:
         ("Missing imputation quality score decision", _missing_policy_label(policy.get("missing_info_action"))),
         ("Maximum absolute AF difference", policy.get("maximum_af_difference")),
         ("Include indels/non-SNPs", policy.get("include_indels")),
+        ("Multiallelic site policy", policy.get("remove_multiallelic")),
         ("Exclude frequency-ambiguous palindromic SNPs", policy.get("remove_palindromic")),
         ("Palindromic AF interval", "%s–%s" % (policy.get("palindromic_lower"), policy.get("palindromic_upper"))),
         ("Exclude configured MHC region", policy.get("remove_mhc")),

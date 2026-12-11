@@ -758,6 +758,18 @@ def main():
         from postgwas.modules.trait_architecture.cli import get_pipeline_examples
 
         workflow_examples.extend(get_pipeline_examples(plan.steps))
+    if set(plan.requested_modules) <= {"qc_summary", "sumstat_filter"}:
+        workflow_examples.append((
+            "Apply the multiallelic site policy:",
+            "postgwas pipeline",
+            (
+                f"--modules {selected_modules}",
+                "--vcf STUDY_GRCh37_merged.vcf.gz",
+                "--dataset-id STUDY",
+                "--output-directory results",
+                "--remove-multiallelic any",
+            ),
+        ))
     if not workflow_examples:
         workflow_examples.append(
             (
