@@ -2815,15 +2815,12 @@ policies:
           alignment in auto mode. This is a study-contrast assumption, not proof that unreported
           biological alleles are absent. reference_biallelic_only retains the previous native
           reference-site frequency restriction; it cannot disable the shared effect-model guard.
-        Scientific safeguards: study allele evidence is captured for every AF source. After
-          supported strand alignment, three/four-allele study effect swaps are rejected for
-          native, external and replacement AF alike; unverified multiallelic unmatched retention
-          is also rejected. Mixed/unsupported sites are not rescued. Frequencies alone do not
-          establish a multiallelic regression model or another allele's effect.
-          In automatic mode, a true study-multiallelic palindrome requires independent strand
-          consensus, not an invented 1-EAF competitor. Indel rules and unique allele matching are unchanged.
-          Existing palindrome frequency thresholds and AF QC still apply. No study allele-model
-          declaration is required; no panel AF replaces a native measurement.
+        Scientific safeguards: pairwise association effects can be swapped independently
+          of frequency availability. Use the exact supplied frequency for the output
+          allele when it is available. Otherwise, a swap without support for 1-EAF
+          follows strand.ambiguous_action. Under retain, the row is kept with missing
+          EAF. reference_biallelic_only excludes unsupported inversions.
+          Palindromic orientation still requires its own strand evidence.
       origin: strand.py:harmonise_strand_orientation
       recommendation: null
       type: enum
@@ -3039,17 +3036,16 @@ policies:
       default: assume-pairwise
       cli_help: |-
         Handle effect swaps at reported multiallelic SNP sites.
-        • assume-pairwise treats the reported contrast as reversible for uniquely oriented
-          swaps with an approved external ALT-frequency source.
+        • assume-pairwise treats each uniquely oriented reported allele pair as a reversible contrast.
         • reject excludes unsupported swaps.
         • fail stops the chromosome.
       help: |-
         What it does: Controls effect swaps at a reported multiallelic study SNP site.
         When it applies: Chromosome step 04 after reference orientation.
         Values: assume-pairwise assumes a reversible association contrast between the two
-          listed alleles. It requires approved external ALT frequencies and a unique
-          orientation. Native frequencies and unresolved orientations still follow their safeguards.
-          Reject excludes unsupported swaps. Fail stops chromosome processing.
+          listed alleles after a unique match, regardless of frequency source. Unresolved
+          pairs follow the configured retain or reject rules. Reject excludes unsupported
+          swaps. Fail stops chromosome processing.
       origin: strand.py:harmonise_strand_orientation
       type: enum
       validator:

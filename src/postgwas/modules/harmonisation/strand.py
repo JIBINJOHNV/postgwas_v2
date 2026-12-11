@@ -517,7 +517,7 @@ def _reference_match_contract(path, population, mapping, columns, policies):
     return {
         # Protocol identity: older prepared matches did not bind reported
         # study alleles for every AF source. Never replay that proof here.
-        "effect_orientation_contract": "reported_snp_alleles_all_af_sources_v3",
+        "effect_orientation_contract": "pairwise_effect_and_supplied_frequency_v4",
         "reference": identity, "population": population, "mapping": dict(mapping),
         "reference_index": index_identity,
         "study_columns": {key: columns.get(key) for key in
@@ -1422,6 +1422,8 @@ def harmonise_strand_orientation(
     )
 
     unmatched = pl.col("__strand_candidates") == 0
+    multiallelic_action = str(pol.get("strand.multiallelic_action"))
+    allow_pairwise_swap = multiallelic_action == "assume-pairwise"
     unmatched_action = str(pol.get("strand.unmatched_action"))
     # Only defer reference assignment when a converter will check the result.
     if unmatched_action == "retain" and not defer_reference_to_converter:
@@ -1486,7 +1488,7 @@ def harmonise_strand_orientation(
         # The converter chooses REF at Step 15.
         retained_unmatched = (
             unmatched & ~unmatched_palindromic_orientation_unavailable
-            & ~(pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2)
+            & (pl.lit(allow_pairwise_swap) | (pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) <= 2))
         ).fill_null(False)
         study_snv = (
             (pl.col(ea_col).str.len_chars() == 1)
@@ -1587,33 +1589,20 @@ def harmonise_strand_orientation(
         raise StrandOrientationError(
             "Unsupported strand.unmatched_action value %r." % unmatched_action
         )
-    # Population AF supplies a frequency, never a regression model. This guard
-    # therefore precedes the native-EAF-only guard and is source independent.
-    # Known multiallelic rows without a panel orientation must not reach the
-    # adapter's fallback effect swap through unmatched_action=retain either.
-    multiallelic_action = str(pol.get("strand.multiallelic_action"))
     effect_swap = pl.col(unsupported_effect_column).fill_null(False)
-    external_frequency_approved = (
-        eaf_col is None
-        and _study_value(study_decision, "eaf_selected_source") == "external_eaf"
-    )
-    allow_pairwise_swap = multiallelic_action == "assume-pairwise" and external_frequency_approved
     pairwise_swaps = tagged.filter(effect_swap).height if allow_pairwise_swap else 0
     if pairwise_swaps and ctx is not None:
-        ctx.warn(
-            "Applied the configured pairwise effect contrast to %d multiallelic SNP swaps."
-            % pairwise_swaps
-        )
+        ctx.info(f"Reoriented {pairwise_swaps:,} uniquely matched multiallelic pairwise effects.")
     retain_ambiguous = ambiguous_action == "retain" and defer_reference_to_converter
-    unsupported_effect = (effect_swap & pl.lit(not allow_pairwise_swap)) | (
-        (pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2)
-        & ((unmatched & pl.lit(unmatched_action == "retain"))
-           | (ambiguous_reference & pl.lit(retain_ambiguous)))
+    unsupported_effect = pl.lit(not allow_pairwise_swap) & (
+        effect_swap | ((pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2)
+                       & ((unmatched & pl.lit(unmatched_action == "retain"))
+                          | (ambiguous_reference & pl.lit(retain_ambiguous))))
     )
     tagged, n_unsupported_effect = reject_rows(
         tagged, unsupported_effect, step_label=STEP_LABEL,
         reason="multiallelic_effect_orientation_unsupported", context=ctx, collector=rejects,
-        detail="reported study SNP site has more than two alleles and requires an effect swap or lacks a verified reference orientation; external AF cannot establish the association model",
+        detail="configured multiallelic action excludes effect swaps or unverified orientation",
         warn_on_remove=True, warn_without_collector=True,
     )
     if n_unsupported_effect and "fail" in (ambiguous_action, multiallelic_action):
@@ -1623,26 +1612,29 @@ def harmonise_strand_orientation(
             "Original values were preserved; a strand action is 'fail'."
             % (chromosome, n_unsupported_effect)
         )
+    other_eaf_col = optional_text(sample_column_dict.get("sample_eaf_other_allele_col"))
+    other_eaf = (
+        pl.col(other_eaf_col).cast(pl.Float64, strict=False)
+        if other_eaf_col in tagged.columns else pl.lit(None, dtype=pl.Float64)
+    )
+    has_other_eaf = valid_frequency_mask(other_eaf).fill_null(False)
+    uncertain_frequency_swap = (
+        pl.col(native_multiallelic_swap_column).fill_null(False)
+        | (effect_swap & pl.lit(native_frequency_accepted))
+    ) & ~has_other_eaf
     n_native_multiallelic_swaps = 0
-    if native_frequency_accepted:
-        # The source-independent effect guard above has removed unsupported
-        # true study-multiallelic rows. Here only the native-frequency rule
-        # remains: do not complement a mixed/unsupported allele set, or bypass
-        # the configured conservative reference-site restriction.
+    if native_frequency_accepted and (ambiguous_action != "retain" or not reported_snp_policy):
         tagged, n_native_multiallelic_swaps = reject_rows(
-            tagged, pl.col(native_multiallelic_swap_column).fill_null(False),
-            step_label=STEP_LABEL, reason="native_multiallelic_eaf_swap_unsupported",
+            tagged, uncertain_frequency_swap, step_label=STEP_LABEL,
+            reason="native_multiallelic_eaf_swap_unsupported",
             context=ctx, collector=rejects,
-            detail="native study allele set does not support this specific ALT frequency/effect swap; no panel AF was substituted",
+            detail="the output allele has no directly supplied or safely invertible EAF",
             warn_on_remove=True, warn_without_collector=True,
         )
         if n_native_multiallelic_swaps and ambiguous_action == "fail":
             raise StrandOrientationError(
-                "Chromosome %s contains %s native EAF row(s) requiring a multiallelic allele swap. "
-                "The opposite allele frequency cannot be recovered from the supplied native frequency; "
-                "original study values were retained for rejection provenance. "
-                "Processing stopped because strand.ambiguous_action is 'fail'."
-                % (chromosome, n_native_multiallelic_swaps)
+                f"Chromosome {chromosome} contains {n_native_multiallelic_swaps:,} "
+                "native multiallelic swaps with no supported frequency for the output allele."
             )
     if ambiguous_action == "fail" and tagged.filter(
         ambiguous_pal
@@ -1734,6 +1726,18 @@ def harmonise_strand_orientation(
 
     n_reported_biallelic_swaps = int(tagged.select(pl.col(rescued_swap_column).sum()).item() or 0)
     swap = pl.col("__strand_swapped").fill_null(False)
+    direct_frequency_swap = swap & has_other_eaf & pl.lit(native_frequency_accepted)
+    missing_frequency_swap = swap & uncertain_frequency_swap
+    unresolved_multiallelic_eaf = (
+        pl.lit(native_frequency_accepted)
+        & (pl.col(STUDY_SNP_ALLELE_COUNT_COLUMN) > 2)
+        & pl.col(STRAND_ACTION_COLUMN).is_in((*REFERENCE_UNMATCHED_RETAINED_ACTIONS, REFERENCE_AMBIGUOUS_RETAINED_ACTION))
+    ).fill_null(False)
+    frequency_swaps = tagged.select(
+        direct_frequency_swap.sum().alias("direct"),
+        missing_frequency_swap.sum().alias("missing"),
+        unresolved_multiallelic_eaf.sum().alias("unresolved"),
+    ).row(0, named=True)
     updates = [
         pl.col("__strand_output_ea").alias(ea_col),
         pl.col("__strand_output_oa").alias(oa_col),
@@ -1748,9 +1752,15 @@ def harmonise_strand_orientation(
         updates.append(pl.when(swap).then(-z).otherwise(z).alias(z_col))
     if eaf_col and eaf_col in tagged.columns and not eaf_is_maf:
         eaf = pl.col(eaf_col).cast(pl.Float64, strict=False)
-        updates.append(pl.when(swap).then(1.0 - eaf).otherwise(eaf).alias(eaf_col))
+        updates.append(
+            pl.when(direct_frequency_swap).then(other_eaf)
+            .when(missing_frequency_swap | unresolved_multiallelic_eaf).then(None)
+            .when(swap).then(1.0 - eaf).otherwise(eaf).alias(eaf_col)
+        )
 
     output = tagged.with_columns(updates).sort(row_col)
+    if other_eaf_col in output.columns:
+        output = output.drop(other_eaf_col)
     n_ambiguous_forwarded = output.filter(
         pl.col(STRAND_ACTION_COLUMN) == REFERENCE_AMBIGUOUS_RETAINED_ACTION,
     ).height
@@ -1815,6 +1825,9 @@ def harmonise_strand_orientation(
         "multiallelic_effect_orientation_unsupported": n_unsupported_effect,
         "multiallelic_pairwise_effect_swaps": pairwise_swaps,
         "native_multiallelic_eaf_swap_unsupported": n_native_multiallelic_swaps,
+        "swapped_eaf_from_supplied_allele": frequency_swaps["direct"] or 0,
+        "swapped_eaf_retained_missing": frequency_swaps["missing"] or 0,
+        "unresolved_multiallelic_eaf_retained_missing": frequency_swaps["unresolved"] or 0,
         "native_reported_biallelic_snp_swaps": n_reported_biallelic_swaps,
         "native_frequency_swap_policy": pol.get("strand.native_frequency_swap"),
         "reported_study_allele_scope": sample_column_dict.get("_study_snp_allele_scope", "supplied library frame before orientation"),

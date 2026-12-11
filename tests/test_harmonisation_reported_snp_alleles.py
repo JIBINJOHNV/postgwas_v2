@@ -59,8 +59,12 @@ def test_repeated_and_reordered_pair_does_not_invent_a_third_study_allele(tmp_pa
 def test_true_multiallelic_or_mixed_study_does_not_guess_specific_alt_frequency(tmp_path, ea, oa, af):
     result, qc, _ = strand.harmonise_strand_orientation("1", study(ea, oa, af), dict(COLUMNS), panel(tmp_path), "AF",
         MAPPING, study_decision=DECISION, policies=default_policies())
-    assert qc["native_multiallelic_eaf_swap_unsupported"] + qc["multiallelic_effect_orientation_unsupported"] == 1
-    assert "forward_swapped" not in result[strand.STRAND_ACTION_COLUMN].to_list()
+    assert qc["native_multiallelic_eaf_swap_unsupported"] == qc["multiallelic_effect_orientation_unsupported"] == 0
+    assert qc["swapped_eaf_retained_missing"] == 1
+    swapped = result.filter(pl.col(strand.STRAND_ACTION_COLUMN) == "forward_swapped")
+    assert swapped["AF"].to_list() == [None]
+    assert swapped["BETA"].to_list() == [-.2]
+    assert swapped["Z"].to_list() == [-2.]
 
 
 def test_existing_strict_policy_can_reproduce_previous_rejection(tmp_path):
@@ -99,8 +103,9 @@ def test_reported_membership_survives_missing_association_row_at_read_gate(tmp_p
     assert original.height == 2
     oriented, qc, _ = strand.harmonise_strand_orientation("1", frame, result[4], panel(tmp_path), "AF", MAPPING,
         study_decision=DECISION, policies=policies)
-    assert oriented.is_empty()
-    assert qc["multiallelic_effect_orientation_unsupported"] == 1
+    assert oriented["AF"].to_list() == [None]
+    assert oriented["BETA"].to_list() == [-.2]
+    assert qc["swapped_eaf_retained_missing"] == 1
     assert source.read_text().count("\n") == 3
 
 
@@ -245,7 +250,7 @@ def test_missing_study_af_does_not_hide_third_allele_removed_at_read_gate(tmp_pa
     assert qc["multiallelic_effect_orientation_unsupported"] == 1
 
 
-def test_multiallelic_unmatched_retention_cannot_delegate_an_unknown_effect_swap_to_vcf(tmp_path):
+def test_multiallelic_unmatched_retention_preserves_original_association(tmp_path):
     reference = tmp_path / "unmatched.tsv"
     reference.write_text("CHROM\tPOS\tREF\tALT\tAF\n1\t20\tA\tG\t.2\n")
     frame = study(("A", "G", "C"), ("G", "A", "A"), (.6, .25, .15)).drop("AF")
@@ -253,15 +258,18 @@ def test_multiallelic_unmatched_retention_cannot_delegate_an_unknown_effect_swap
     result, qc, _ = strand.harmonise_strand_orientation("1", frame, dict(COLUMNS, eaf_col=None), str(reference), "AF", MAPPING,
         study_decision=dict(DECISION, eaf_is_maf=None, eaf_selected_source="external_eaf"), policies=pol,
         defer_reference_to_converter=True)
-    assert result.is_empty()
-    assert qc["multiallelic_effect_orientation_unsupported"] == 3
+    assert result["EA"].to_list() == frame["EA"].to_list()
+    assert result["OA"].to_list() == frame["OA"].to_list()
+    assert result["BETA"].to_list() == frame["BETA"].to_list()
+    assert result[strand.STRAND_ACTION_COLUMN].to_list() == ["reference_unmatched_retained"] * 3
+    assert qc["multiallelic_effect_orientation_unsupported"] == 0
 
 
 def test_orientation_summary_counts_unsupported_multiallelic_rows(tmp_path):
     from postgwas.modules.harmonisation.qc_reporting import summarise_strand_orientation
     frame = study(("A", "G", "C"), ("G", "A", "A"), (.6, .25, .15))
     _, qc, _ = strand.harmonise_strand_orientation("1", frame, dict(COLUMNS), panel(tmp_path), "AF", MAPPING,
-        study_decision=DECISION, policies=default_policies())
+        study_decision=DECISION, policies=default_policies().with_overrides({"strand.multiallelic_action": "reject"}))
     dataset = {"completed": ["1"], "chromosomes": {"1": {}},
         "chromosome_summaries": {"1": {"stage_qc": {"eaf_qc": {"strand_orientation": qc}}}}}
     summary = summarise_strand_orientation(dataset)
@@ -300,7 +308,7 @@ def test_prepared_external_af_preserves_site_evidence_and_applies_swap_policy(tm
     assert qc["strand_orientation"]["reference_matches_reused"] is True
 
 
-def test_prepared_replacement_af_cannot_authorize_multiallelic_effect_swap(tmp_path):
+def test_prepared_replacement_af_supports_an_already_oriented_pair(tmp_path):
     from postgwas.config import load_configuration
     from postgwas.modules.harmonisation import allele_frequency as af
     from postgwas.modules.harmonisation.shared.runtime import NullStepContext
@@ -330,12 +338,14 @@ def test_prepared_replacement_af_cannot_authorize_multiallelic_effect_swap(tmp_p
         dict(load_configuration().modules.harmonisation.output_layout.root), "\t", eaffile=parts[3]["1"]["user_eaf_file"],
         external_eaf_colmap=MAPPING, default_eaf_file=parts[3]["1"]["default_eaf_file"], default_eaf_column="AF",
         default_eaf_colmap=MAPPING, policies=parts[4], study_decision=decisions)
-    assert result.height == 600
-    assert 0 not in result[SOURCE_INPUT_ROW_COLUMN].to_list()
+    assert result.height == 601
+    swapped = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN) == 0)
+    assert swapped["BETA"].to_list() == [-.2]
+    assert swapped[selected["eaf_col"]].to_list() == pytest.approx([.05])
     extra = result.filter(pl.col(SOURCE_INPUT_ROW_COLUMN) == 1200)
     assert extra["BETA"].to_list() == [.2]
     assert extra[selected["eaf_col"]].to_list() == pytest.approx([.1])
-    assert qc["strand_orientation"]["multiallelic_effect_orientation_unsupported"] == 1
+    assert qc["strand_orientation"]["multiallelic_pairwise_effect_swaps"] == 1
     assert source["INPUT_AF"].to_list()[-1] == .1
 
 
@@ -381,3 +391,44 @@ def test_older_prepared_orientation_contract_requires_restart(tmp_path):
     with pytest.raises(strand.StrandOrientationError, match="settings changed; restart"):
         strand.harmonise_strand_orientation("1", prepared.filter(pl.col("CHR") == "1"), dict(columns),
             parts[3]["1"]["default_eaf_file"], "AF", MAPPING, study_decision=decisions, policies=parts[4])
+
+
+def test_asd_indel_uses_supplied_alt_eaf_instead_of_alfa(tmp_path):
+    from postgwas.modules.harmonisation.sample_annotations import attach_sample_annotations
+    from postgwas.modules.harmonisation.shared.runtime import NullStepContext
+
+    # chr1:66292955 in the ASD run. The ALFA ALT frequency differs
+    # from the 1000 Genomes EUR frequency selected in the sample sheet.
+    supplied = tmp_path / "1000G.tsv"
+    supplied.write_text("CHROM\tPOS\tREF\tALT\tAF\n1\t66292955\tC\tCA\t.1252\n1\t66292955\tC\tCAA\t0\n")
+    reference = tmp_path / "ALFA.tsv"
+    reference.write_text("CHROM\tPOS\tREF\tALT\tAF\n1\t66292955\tC\tCA\t.0711792\n1\t66292955\tC\tCAA\t0\n")
+    source = study(("C",), ("CA",)).drop("AF").with_columns(pl.lit(66292955, dtype=pl.Int64).alias("POS"))
+    columns = dict(COLUMNS, eaf_col=None, eaffile=str(supplied), eafcolumn="AF")
+    policies = default_policies()
+    attached, columns, _ = attach_sample_annotations(
+        source, columns, {"1": {"user_eaf_file": str(supplied)}}, eaf_mapping=MAPPING,
+        info_mapping={}, policies=policies, logger=NullStepContext(),
+    )
+    result, qc, _ = strand.harmonise_strand_orientation(
+        "1", attached, columns, str(reference), "AF", MAPPING, study_decision=DECISION, policies=policies,
+    )
+    assert result.select("EA", "OA", "BETA", "Z").row(0) == ("CA", "C", -.2, -2.)
+    assert result[columns["eaf_col"]].to_list() == pytest.approx([.1252])
+    assert result[strand.REFERENCE_AF_COLUMN].to_list() == pytest.approx([.0711792])
+    assert qc["swapped_eaf_from_supplied_allele"] == 1
+    assert qc["native_multiallelic_eaf_swap_unsupported"] == 0
+
+
+def test_unresolved_asd_indel_pairs_remain_distinct_after_orientation():
+    from postgwas.modules.harmonisation.summary_statistics_io import resolve_duplicate_variants
+
+    frame = pl.DataFrame({
+        "CHR": ["1", "1"], "POS": [3389004, 3389004], "EA": ["G", "GCC"], "OA": ["GC", "GC"],
+        "BETA": [-.035596, .041602], "SE": [.0269, .0468], "P": [.186, .3746],
+        "strand_action": ["reference_ambiguous_retained", "reference_unmatched_retained"],
+    })
+    kept, report, stats = resolve_duplicate_variants(frame, dict(COLUMNS, se_col="SE", pval_col="P"), reference_aligned=True)
+    assert kept.equals(frame)
+    assert report.is_empty()
+    assert stats["rows_removed"] == 0

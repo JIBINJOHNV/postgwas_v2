@@ -176,6 +176,9 @@ def _chromosome_groups(number: int, payload: Mapping, actions: list) -> list[dic
             ("multiallelic_effect_orientation_unsupported", "Unsupported multiallelic effect orientations removed"),
             ("multiallelic_pairwise_effect_swaps", "Multiallelic effects aligned under the pairwise assumption"),
             ("native_multiallelic_eaf_swap_unsupported", "Unsupported native frequency swaps removed"),
+            ("swapped_eaf_from_supplied_allele", "Swaps using the supplied frequency of the output allele"),
+            ("swapped_eaf_retained_missing", "Swapped rows retained with missing EAF"),
+            ("unresolved_multiallelic_eaf_retained_missing", "Unresolved multiallelic rows retained with missing EAF"),
             ("final_variants", "Retained after strand alignment"),
         ), "Palindromic conflicts mean study-wide strand and allele-frequency evidence supported opposite orientations.")
         fields = [("final_eaf_col", "Final EAF column"), ("strand_af_tolerance", "Maximum absolute AF difference"),
@@ -390,6 +393,8 @@ _PRE_VCF_COUNTS = {
         "palindromic_conflicts_retained_consensus", "palindromic_frequency_conflict",
         "palindromic_orientation_unavailable", "palindromic_frequency_discordant", "palindromic_ambiguous",
         "palindromic_at_user_filter", "palindromic_at_user_maf_cutoff", "palindromic_missing_eaf_at_user_filter",
+        "swapped_eaf_from_supplied_allele", "swapped_eaf_retained_missing",
+        "unresolved_multiallelic_eaf_retained_missing", "multiallelic_pairwise_effect_swaps",
         "palindromic_retained_by_user_filter", "palindromic_removed_by_user",
     ),
     5: ("variants_affected", "variants_imputed", "variants_removed"),

@@ -32,6 +32,7 @@ from .sample_size import (
     normalise_sample_count_column,
 )
 from .shared.allele_join import annotate_study_snp_alleles
+from .strand import RESOLVED_STRAND_ACTIONS, STRAND_ACTION_COLUMN
 from .shared.runtime import emit_message, reject_rows, resolve_policies
 from .shared.column_mapping import (
     COLUMN_CONFIG_KEYS,
@@ -1220,6 +1221,8 @@ def resolve_duplicate_variants(
     rules are applied. With the canonical key, both alleles remain key
     components, so distinct alternate alleles at a multiallelic coordinate are
     never collapsed merely because their chromosome and position agree.
+    Reference-unresolved rows keep their full allele pair and position in the
+    post-orientation key because padding alone cannot establish their identity.
 
     Returns ``(retained_frame, duplicate_report, statistics)``.
     """
@@ -1296,6 +1299,14 @@ def resolve_duplicate_variants(
             )
             effect_allele = pl.col(minimal_effect_col)
             other_allele = pl.col(minimal_other_col)
+            key_position = pl.col(minimal_position_col)
+            if reference_aligned and STRAND_ACTION_COLUMN in working.columns:
+                # Padding alone cannot establish identity for unresolved
+                # indels. Keep their full reported pairs in the key.
+                resolved = pl.col(STRAND_ACTION_COLUMN).is_in(RESOLVED_STRAND_ACTIONS).fill_null(False)
+                effect_allele = pl.when(resolved).then(effect_allele).otherwise(pl.col(key_columns_by_field["ea"]))
+                other_allele = pl.when(resolved).then(other_allele).otherwise(pl.col(key_columns_by_field["oa"]))
+                key_position = pl.when(resolved).then(key_position).otherwise(pl.col(key_columns_by_field["pos"]))
         else:
             effect_allele = (
                 pl.col(key_columns_by_field["ea"])
@@ -1315,7 +1326,7 @@ def resolve_duplicate_variants(
             "oa": pl.when(effect_first).then(other_allele).otherwise(effect_allele),
         }
         if minimally_trimmed_key:
-            allele_key_expressions["pos"] = pl.col(minimal_position_col)
+            allele_key_expressions["pos"] = key_position
         ordered_allele_col = _temporary_column(
             used_names, "__postgwas_duplicate_ordered_alleles",
         )

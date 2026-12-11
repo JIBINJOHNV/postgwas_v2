@@ -2545,6 +2545,10 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None):
 
     labels = {
         "rows_in": "Rows entering the step", "rows_out": "Rows leaving the step", "removed": "Rows removed at this step",
+        "swapped_eaf_from_supplied_allele": "Swaps using the supplied frequency of the output allele",
+        "swapped_eaf_retained_missing": "Swapped rows retained with missing EAF",
+        "unresolved_multiallelic_eaf_retained_missing": "Unresolved multiallelic rows retained with missing EAF",
+        "multiallelic_pairwise_effect_swaps": "Multiallelic effects aligned as pairwise contrasts",
         "out_of_bound_eaf_count": "Working EAF outside 0–1", "eaf_degenerate_count": "Working EAF exactly 0 or 1",
         "eaf_degenerate_removed": "EAF endpoints removed", "palindromic_at_user_filter": "Palindromic SNPs reaching the optional MAF filter",
         "palindromic_at_user_maf_cutoff": "Palindromic SNPs at or above the configured MAF cutoff",
