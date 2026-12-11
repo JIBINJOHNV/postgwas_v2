@@ -49,6 +49,7 @@ from .shared.runtime import (
     NullLogger,
     configured_column,
     emit_high_visibility_warning,
+    active_context,
     format_inference_warning,
     log_warning,
     resolve_policies,
@@ -58,6 +59,7 @@ from .study_z_p_qc import STUDY_Z_P_POLICY_KEYS, assess_study_z_p, zero_p_settin
 
 __all__ = [
     "resolve_study_properties",
+    "resolve_attached_study_frequency",
     "finalise_eaf_decision_from_chromosomes",
     "selected_eaf_replacement",
     "StudyPropertyError",
@@ -988,11 +990,10 @@ def _decide_eaf_is_maf(df, sample_column_dict, pol, ctx, decisions, statistics):
         decisions["eaf_is_maf"] = None
         decisions["eaf_is_maf_source"] = "no_study_frequency_column"
         decisions["eaf_evidence"] = {}
-        ctx.skip(
-            "The study provides no frequency column, so there is nothing to test for "
-            "being a minor allele frequency. Frequencies come from the reference panel "
-            "per chromosome."
-        )
+        if sample_column_dict.get("eaffile"):
+            ctx.info("The study frequency check will run after attaching the sample-sheet EAF column.")
+        else:
+            ctx.skip("No study frequency column was supplied.")
         return
 
     evidence = _eaf_evidence(df, column, statistics.get("eaf_evidence"))
@@ -1032,6 +1033,11 @@ def _decide_eaf_is_maf(df, sample_column_dict, pol, ctx, decisions, statistics):
          if suspected else
          "accepted as declared EAF; no additional frequency comparison required."),
     )
+
+
+def resolve_attached_study_frequency(frame, sample_columns, policies, logger, decisions):
+    """Run the ordinary study-frequency screen after the sample-sheet join."""
+    _decide_eaf_is_maf(frame, sample_columns, policies, active_context(logger), decisions, {})
 
 
 # =============================================================================

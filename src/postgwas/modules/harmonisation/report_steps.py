@@ -369,6 +369,124 @@ def _evidence_group(expected: list[str], payloads: Mapping[str, Mapping],
     return result
 
 
+# Count identities saved by the chromosome steps. Thresholds and actions come
+# from the resolved policies, never from report-side defaults.
+_PRE_VCF_COUNTS = {
+    3: (
+        "effect_unparseable_values", "or_zero_count", "or_negative_count", "or_non_positive_count",
+    ),
+    4: (
+        "internal_af_initial_lt_0_rows", "internal_af_initial_gt_1_rows", "internal_af_initial_non_finite_rows",
+        "internal_af_out_of_range_count", "external_af_initial_lt_0_rows", "external_af_initial_gt_1_rows",
+        "external_af_initial_non_finite_rows", "external_af_out_of_range_count", "out_of_bound_eaf_count",
+        "missing_eaf_count", "orientation_eaf_fallback_count", "eaf_replacement_rows", "eaf_degenerate_count",
+        "eaf_degenerate_removed", "final_eaf_eq_0_rows", "final_eaf_eq_1_rows", "final_eaf_null_rows",
+        "strand_non_palindromic_af_comparable", "strand_non_palindromic_af_discordant",
+        "strand_palindromic_af_comparable", "strand_palindromic_af_discordant",
+        "strand_palindromic_af_discordant_retained", "strand_palindromic_af_discordant_removed",
+        "strand_af_comparable", "strand_af_discordant", "reference_unmatched_detected",
+        "reference_unmatched_retained", "reference_unmatched", "reference_ambiguous_forwarded",
+        "reference_ambiguous", "palindromic_conflicts_detected", "palindromic_conflicts_forwarded",
+        "palindromic_conflicts_retained_consensus", "palindromic_frequency_conflict",
+        "palindromic_orientation_unavailable", "palindromic_frequency_discordant", "palindromic_ambiguous",
+        "palindromic_at_user_filter", "palindromic_at_user_maf_cutoff", "palindromic_missing_eaf_at_user_filter",
+        "palindromic_retained_by_user_filter", "palindromic_removed_by_user",
+    ),
+    5: ("variants_affected", "variants_imputed", "variants_removed"),
+    6: (
+        "se_missing_on_entry", "beta_derived_from_z", "se_reconstructed_from_z", "se_recovered_from_z",
+        "se_unavailable_from_z", "beta_z_sign_mismatches", "removed_beta_z_sign_mismatches",
+        "invalid_reconstructed_statistics", "variants_removed_total",
+    ),
+    7: (
+        "initial_variants_with_null_pvalues", "initial_variants_with_zero_pvalues", "initial_variants_with_lt0_pvalues",
+        "initial_variants_with_gt1_pvalues", "initial_variants_with_gt1_05_pvalues", "pvalue_source_non_finite",
+        "variants_with_null_pvalues_removed", "variants_with_lt0_pvalues_removed", "variants_with_non_finite_pvalues_removed",
+        "variants_with_gt1_05_pvalues_removed", "variants_with_pvalues_clipped_low", "variants_with_pvalues_clipped_high",
+        "zero_p_reported", "zero_p_recovered", "zero_p_recovered_capped", "zero_p_force_capped", "zero_p_rejected",
+        "pvalues_preserved_below_float64", "final_variants_with_null_pvalues",
+    ),
+    8: (
+        "se_missing_on_entry", "se_missing_recovered_from_pvalue", "se_from_pvalue", "se_from_clipped_pval",
+        "se_from_zero_p_approximation", "zero_p_missing_se", "zero_p_missing_se_rejected", "se_undefined",
+        "variants_removed_total",
+    ),
+    9: ("z_recovered_rows",),
+    10: (
+        "variants_with_zero_beta", "variants_removed_invalid_beta_se", "removed_total",
+        "BETA/SE versus Z checked", "BETA/SE versus Z discordant", "BETA/SE versus Z removed",
+        "Z versus P checked", "Z versus P discordant", "Z versus P removed",
+    ),
+    11: (
+        "missing_info", "lt_zero", "gt_one", "gt_standard_info_tolerance", "gt_valid_maximum", "invalid", "low_info",
+        "rescaled_within_tolerance", "out_of_range", "rejected_out_of_range", "nullified_out_of_range",
+        "retained_out_of_range", "missing_info_after", "rejected_missing",
+    ),
+    12: ("missing_identifiers", "identifiers_generated", "identifiers_filled", "identifiers_rewritten", "identifiers_still_missing"),
+    13: ("removed_total",),
+    14: ("snv_rows",),
+}
+
+
+def pre_vcf_audit_evidence(manifest: Mapping[str, Any]) -> dict:
+    """Collect recorded checks through chromosome export, excluding converter and VCF QC."""
+    dataset = _mapping(manifest.get("dataset"))
+    summaries = {str(key): summary for key, summary in _mapping(dataset.get("chromosome_summaries")).items()}
+    expected = sorted(set(map(str, _mapping(dataset.get("chromosomes")))) | set(summaries)
+                      | set(map(str, dataset.get("completed") or ())) | set(map(str, dataset.get("failed") or ())))
+    policies = _mapping(manifest.get("policies"))
+    stages = {number: {} for number in range(1, 15)}
+    checks = {number: {} for number in stages}
+    for chromosome, summary in summaries.items():
+        latest = _records(summary, len(_CHROMOSOME))
+        for number, raw in chromosome_stage_evidence(summary).items():
+            if number not in stages:
+                continue
+            step = latest.get(number) or {}
+            values = {key: step[key] for key in ("status", "rows_in", "rows_out", "removed") if key in step}
+            values.update({key: raw[key] for key in _PRE_VCF_COUNTS.get(number, ()) if key in raw})
+            if number == 4:
+                strand = _mapping(raw.get("strand_orientation"))
+                values.update({key: strand[key] for key in _PRE_VCF_COUNTS[number] if key in strand})
+            if number == 5:
+                values.update(_mapping(raw.get("missing_sample_size")))
+            if number == 10:
+                for label, key in (("BETA/SE versus Z", "beta_se_z_concordance"), ("Z versus P", "z_pval_concordance")):
+                    check = _mapping(raw.get(key))
+                    values.update({f"{label} {metric}": check[metric]
+                                   for metric in ("checked", "discordant", "removed") if metric in check})
+            if number == 13:
+                values.update({f"Missing final {field}": count for field, count in _mapping(raw.get("missing_by_field")).items()})
+            stages[number][chromosome] = values
+        occurrences = {}
+        for action in summary.get("qc_actions") or ():
+            if not isinstance(action, Mapping):
+                continue
+            step = str(action.get("step") or "").split(maxsplit=1)
+            if not step or not step[0].isdigit() or int(step[0]) not in stages:
+                continue
+            number = int(step[0])
+            name = (str(action.get("step")), str(action.get("check") or "Check"), action.get("reason"))
+            occurrence = occurrences[name] = occurrences.get(name, 0) + 1
+            checks[number].setdefault((*name, occurrence), {})[chromosome] = action
+
+    stage_evidence = []
+    for number, payloads in stages.items():
+        names = tuple(dict.fromkeys((*_PRE_VCF_COUNTS.get(number, ()), "rows_in", "rows_out", "removed",
+                                    *(key for value in payloads.values() for key in value if key.startswith("Missing final ")))))
+        stage_evidence.append({
+            "number": number, "title": _CHROMOSOME[number - 1][0], "purpose": _CHROMOSOME[number - 1][1],
+            "metrics": _evidence_group(expected, payloads, names, ("status",)),
+            "checks": {identity: _evidence_group(expected, payload, ("before", "after", "matched", "changed", "removed"), ("outcome",))
+                       for identity, payload in checks[number].items()},
+        })
+    prefixes = {prefix for definition in (*_DATASET, *_CHROMOSOME[:14]) for prefix in definition[2]}
+    return {
+        "dataset_stages": dataset_steps(manifest), "chromosome_stages": stage_evidence,
+        "policies": {key: value for key, value in policies.items()
+                     if any(str(key).startswith(prefix) for prefix in prefixes)
+                     and not str(key).startswith(("pvalue.significance_", "pvalue.raw_p_"))},
+    }
 def _effect_evidence(stages: Mapping[int, Mapping]) -> dict:
     effect = stages[6]
     invalid_reconstructed = _recorded_number(effect.get("invalid_reconstructed_statistics"), count=True)

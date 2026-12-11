@@ -356,6 +356,18 @@ def validate_study_allele_frequency(
             "status": "not_required",
             "decision_reason": "study_frequency_not_predominantly_minor",
         }
+        shared_orientation_reference = (
+            (decisions.get("sample_annotations") or {}).get("eaf", {}).get("shared_orientation_reference")
+        )
+        if initial and shared_orientation_reference:
+            decisions["eaf_reference_validation"] = {
+                "status": "inconclusive", "decision_reason": "independent_reference_required",
+            }
+            raise StudyAlleleFrequencyError(
+                "The supplied EAF is MAF-like and uses the same frequency source as allele orientation. "
+                "Select an independent orientation frequency panel to validate the supplied frequencies.",
+                study_decisions=decisions,
+            )
         # A whole-genome reference used by several chromosomes is read once.
         references = {}
         for chromosome, resources in resource_maps.items():
@@ -549,7 +561,7 @@ def validate_study_allele_frequency(
                 )
                 emit.error(message)
                 raise StudyAlleleFrequencyError(message, study_decisions=decisions)
-        if decisions["eaf_selected_source"] == "study_supplied":
+        if decisions["eaf_selected_source"] == "study_supplied" and not shared_orientation_reference:
             alignment = assess_eaf_frequency_pairs(paired, policies=pol)
             alignment["column"] = column
             alignment["panel"] = orientation_source
@@ -567,7 +579,10 @@ def validate_study_allele_frequency(
         else:
             decisions["eaf_alignment"] = {
                 "status": "skipped", "decision": "skipped",
-                "decision_reason": "study EAF is replaced after validated MAF interpretation",
+                "decision_reason": (
+                    "supplied EAF and orientation panel share the same frequency source"
+                    if shared_orientation_reference else "study EAF is replaced after validated MAF interpretation"
+                ),
                 "column": column, "panel": orientation_source,
             }
         # Preparation adds internal evidence only; preserve all source rows

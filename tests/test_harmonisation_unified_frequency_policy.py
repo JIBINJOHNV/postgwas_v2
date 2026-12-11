@@ -350,7 +350,8 @@ def test_service_activates_and_stages_external_maf_replacement_before_workers(
             evidence = decisions["eaf_replacement_validation"]
             _screen(evidence, rows=1200, usable=1200, low=1200, maf_like=True)
             assert evidence["status"] != "passed" and "contract" not in evidence
-            assert decisions["eaf_column"] is None
+            assert decisions["eaf_column"]
+            assert decisions["sample_annotations"]["eaf"]["direct_key_matches"] == 1200
             assert not list((tmp_path / "out").rglob("*.vcf*"))
             assert logger.summary()["steps"][-1]["status"] == "failed"
             return
@@ -362,7 +363,8 @@ def test_service_activates_and_stages_external_maf_replacement_before_workers(
     selected = prepared.study_decisions
     assert selected["eaf_selected_source"] == "replacement_reference"
     assert selected["eaf_replacement_validation"]["status"] == "passed"
-    assert selected["eaf_column"] is None and prepared.sample_columns["eaf_col"] is None
+    assert selected["eaf_column"] == prepared.sample_columns["eaf_col"]
+    assert selected["sample_annotations"]["eaf"]["direct_key_matches"] == 1200
     for key, value in selected.items():
         if key.startswith("eaf_"):
             assert key in prepared.dataset_study_decisions
@@ -376,7 +378,7 @@ def test_service_activates_and_stages_external_maf_replacement_before_workers(
         assert pl.read_parquet(resources["user_eaf_file"])["AF"].cast(pl.Float64).to_list() == pytest.approx(
             candidate_b[offset::2])
         frame = pl.read_parquet(prepared.chromosome_files[chromosome])
-        initial_column = selected["eaf_initial_frequency"]["column"]
+        initial_column = selected["eaf_column"]
         assert frame[initial_column].to_list() == pytest.approx(raw_a[offset::2])
         result, qc, output_columns = af.harmonise_allele_frequency(chromosome, frame,
             dict(prepared.sample_columns), dict(module.output_layout.root), "\t",
@@ -385,7 +387,7 @@ def test_service_activates_and_stages_external_maf_replacement_before_workers(
             default_eaf_colmap=MAPPING, policies=policies, study_decision=selected)
         assert result.height == 600
         assert result[output_columns["eaf_col"]].to_list() == pytest.approx(default_ea[offset::2])
-        assert initial_column not in result.columns
+        assert output_columns["eaf_col"] != initial_column
         assert qc["eaf_selected_source"] == "replacement_reference"
 
 

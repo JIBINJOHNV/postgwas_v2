@@ -152,7 +152,11 @@ def test_all_five_stages_use_recorded_counts_and_render_in_order(tmp_path):
     assert [x["genome_wide"] for x in audit["stages"].values()] == [1, 1, 1, 1, 0]
     screen = render_stage_counts("study", audit)
     html = render_run_report([{"dataset_id": "study"}], {"study": {"pvalue_stage_counts": audit}})
-    pvalue_audit = html.split("<h3>P-value counts by stage</h3>", 1)[1]
+    pvalue_audit = html.split('id="pvalue-stage-audit"', 1)[1].split("</details>", 1)[0]
+    assert "Statistical and frequency diagnostics" not in html
+    original_audit = pvalue_audit.split("Sent to GWAS-to-VCF", 1)[0]
+    assert "SNPs · Genome-wide significant" not in original_audit
+    assert "Missing or invalid P" in original_audit
     for text in (screen, pvalue_audit):
         positions = [text.index(stage) for stage in (
             "Original summary statistics", "Sent to GWAS-to-VCF", "GWAS-to-VCF output, merged",

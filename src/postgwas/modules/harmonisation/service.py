@@ -116,11 +116,13 @@ from postgwas.modules.harmonisation.input_validation import (
     ConfigError,
 )
 from postgwas.modules.harmonisation.chromosome_partition import write_chromosome_partitions
+from postgwas.modules.harmonisation.sample_annotations import attach_sample_annotations
 from postgwas.modules.harmonisation.genome_build import infer_genome_build
 from postgwas.modules.harmonisation.strand import resolve_strand_consensus
 from postgwas.modules.harmonisation.study_properties import (
     finalise_eaf_decision_from_chromosomes,
     resolve_study_properties,
+    resolve_attached_study_frequency,
     StudyPropertyError,
 )
 from postgwas.modules.harmonisation.allele_frequency import (
@@ -128,8 +130,6 @@ from postgwas.modules.harmonisation.allele_frequency import (
     same_frequency_reference_source,
     validate_study_allele_frequency,
     validate_replacement_allele_frequency,
-    validate_external_allele_frequency,
-    capture_external_frequency_sources,
     StudyAlleleFrequencyError,
 )
 from postgwas.modules.harmonisation.study_reporting import (
@@ -3451,6 +3451,82 @@ def _prepare_dataset_for_chromosome_processing(
         ]),
     )
 
+    def stage_frequency_resources(current_maps, specification, frequency_column, *, info_file=None, info_column=None):
+        return stage_shared_external_reference_files(
+            current_maps, chromosomes=observed_chromosomes, dataset_id=sample_id,
+            output_directory=output_dir_path, output_layout=output_layout,
+            user_eaf_specification=specification, user_eaf_column=frequency_column,
+            external_eaf_mapping=external_eaf_colmap,
+            user_info_specification=info_file, user_info_column=info_column,
+            external_info_mapping=external_info_colmap, settings=external_reference_staging,
+            policies=policies, logger=logger,
+        )
+
+    input_staging = None
+    if user_eaf_file is not None or sample_column_dict.get("info_source") == "external":
+        try:
+            original_paths = {
+                str(path): Path(path).resolve()
+                for resources in resource_maps.values()
+                for key in ("user_eaf_file", "user_info_file", "default_eaf_file")
+                if (path := resources.get(key))
+            }
+            original_identities = preflight_resource_identities(resource_preflight)
+            require_unchanged_preflight_files(original_identities,
+                error_type=PipelineError, label="Sample-sheet annotation inputs")
+            known_paths = {identity.path for identity in original_identities}
+            original_identities += capture_preflight_file_identities(
+                (path for path in original_paths.values() if path not in known_paths),
+                error_type=PipelineError, label="Sample-sheet annotation inputs",
+            )
+            annotation_maps, input_staging = stage_frequency_resources(
+                resource_maps, user_eaf_file, user_eaf_column, info_file=user_info_file, info_column=user_info_column,
+            )
+            staged_identities = preflight_resource_identities({"file_identities": [
+                identity for group in input_staging["resources"]
+                for identity in group["partition_identities"].values()
+            ]})
+            def verify_annotation_sources():
+                for path, original in original_paths.items():
+                    if Path(path).resolve() != original:
+                        raise PipelineError(f"Sample-sheet annotation input changed its target: {path}")
+                require_unchanged_preflight_files((*original_identities, *staged_identities),
+                    error_type=PipelineError, label="Sample-sheet annotation inputs")
+
+            verify_annotation_sources()
+            df, sample_column_dict, annotations = attach_sample_annotations(
+                df, sample_column_dict, annotation_maps, eaf_mapping=external_eaf_colmap,
+                info_mapping=external_info_colmap, policies=policies, logger=logger,
+            )
+            verify_annotation_sources()
+            for role, evidence in annotations.items():
+                evidence["chromosomes"] = {
+                    chromosome: paths[f"user_{role}_file"] for chromosome, paths in resource_maps.items()
+                }
+                logger.info(f"Sample-sheet {role.upper()} merge: {json.dumps(evidence, sort_keys=True)}")
+            study_decisions["sample_annotations"] = annotations
+            dataset_study_decisions["sample_annotations"] = annotations
+            independent = df.filter(~pl.col(DEFERRED_DUPLICATE_COLUMN)) if DEFERRED_DUPLICATE_COLUMN in df.columns else df
+            if "eaf" in annotations:
+                annotations["eaf"]["shared_orientation_reference"] = [
+                    str(chromosome) for chromosome, paths in resource_maps.items()
+                    if same_frequency_reference_source(
+                        paths["user_eaf_file"], user_eaf_column, external_eaf_colmap,
+                        paths["default_eaf_file"], paths["default_eaf_reference_column"], default_eaf_colmap,
+                    )
+                ]
+                resolve_attached_study_frequency(independent, sample_column_dict, policies, logger, study_decisions)
+                user_eaf_file = user_eaf_column = None
+            if "info" in annotations:
+                internal_info_evidence = independent.select(sample_column_dict["imp_info_col"])
+                user_info_file = user_info_column = None
+            del independent
+        except (RuntimeError, ValueError, StudyPropertyError) as exc:
+            error = PipelineError(f"Could not attach sample-sheet EAF/INFO: {exc}")
+            report_failure(logger, error, study_decisions, genome_build_info=genome_build_info,
+                           build_reference_files=build_reference_files, policies=policies)
+            raise error from exc
+
     try:
         study_decisions, df = validate_study_allele_frequency(
             df, sample_column_dict, study_decisions, resource_maps,
@@ -3602,106 +3678,34 @@ def _prepare_dataset_for_chromosome_processing(
                 ", ".join(sorted(chr_file_by_chrom, key=chromosome_sort_key)),
             )
         )
-        def stage_frequency_resources(current_maps, specification, frequency_column):
-            return stage_shared_external_reference_files(
-                current_maps, chromosomes=observed_chromosomes, dataset_id=sample_id,
-                output_directory=output_dir_path, output_layout=output_layout,
-                user_eaf_specification=specification, user_eaf_column=frequency_column,
-                external_eaf_mapping=external_eaf_colmap,
-                user_info_specification=user_info_file, user_info_column=user_info_column,
-                external_info_mapping=external_info_colmap, settings=external_reference_staging,
-                policies=policies, logger=logger)
 
-        external_source_bindings = None
         try:
-            if study_decisions.get("eaf_selected_source") == "external_eaf":
-                require_unchanged_preflight_files(preflight_resource_identities(resource_preflight),
-                    error_type=StudyAlleleFrequencyError, label="Whole-study external AF validation inputs")
-                external_source_bindings = capture_external_frequency_sources(resource_maps,
-                    expected_identities=resource_preflight["file_identities"])
             resource_maps, staging_summary = stage_frequency_resources(resource_maps, user_eaf_file, user_eaf_column)
-            if external_source_bindings is not None:
-                require_unchanged_preflight_files(preflight_resource_identities(resource_preflight),
-                    error_type=StudyAlleleFrequencyError, label="Whole-study external AF validation inputs")
-        except (StudyAlleleFrequencyError, ExternalReferenceStagingError) as exc:
-            if study_decisions.get("eaf_selected_source") != "external_eaf":
-                raise PipelineError(
-                    "%s No chromosome worker was started; fix the user EAF/INFO "
-                    "file or external-reference staging configuration and rerun." % exc
-                ) from exc
-            reason = "external_inputs_changed" if isinstance(exc, StudyAlleleFrequencyError) else "external_staging_failed"
-            failed_decisions = dict(study_decisions)
-            failed_decisions["eaf_external_validation"] = {"status": "invalid", "failure_reason": reason,
-                "decision_reason": reason, "study_variant_count": study_decisions.get("eaf_external_study_variant_count")}
-            error = StudyAlleleFrequencyError("Whole-study external AF validation: %s" % exc,
-                study_decisions=failed_decisions)
-            raise error from exc
-        resource_preflight["external_reference_staging"] = staging_summary
-        replacement_staging = staging_summary
+        except ExternalReferenceStagingError as exc:
+            raise PipelineError(f"Could not stage the replacement frequency source: {exc}") from exc
+        resource_preflight["external_reference_staging"] = input_staging or staging_summary
+        if input_staging and staging_summary["status"] == "staged":
+            resource_preflight["replacement_external_reference_staging"] = staging_summary
 
-        def log_external_frequency_progress(message):
-            logger.log("", message, level="INFO", screen=False)
-
-        try:
-            study_decisions = validate_external_allele_frequency(
-                chromosome_partitions, sample_column_dict, study_decisions,
-                resource_maps, external_eaf_colmap, default_eaf_colmap,
-                original_resource_maps=resource_preflight["resources_by_chromosome"],
-                source_bindings=external_source_bindings, staging_summary=staging_summary,
-                policies=policies, logger=logger, progress=elapsed_progress,
-                notify_progress=log_external_frequency_progress,
-            )
-            if (study_decisions.get("eaf_selected_source") == "replacement_reference"
-                    and (study_decisions.get("eaf_initial_frequency") or {}).get("source_kind") == "external_eaf"):
-                resource_maps, late_preflight = _activate_eaf_replacement_resources(
-                    resource_maps, study_decisions, grch_version=grch_version,
-                    default_eaf_colmap=default_eaf_colmap, external_eaf_colmap=external_eaf_colmap,
-                    executables=executables, vcf_config=vcf_config, policies=policies, logger=logger)
-                user_eaf_file = study_decisions["eaf_replacement"]["file"]
-                user_eaf_column = study_decisions["eaf_replacement"]["column"]
-                resource_maps, replacement_staging = stage_frequency_resources(
-                    resource_maps, user_eaf_file, user_eaf_column)
-                resource_preflight["replacement_resource_preflight"] = late_preflight
-                resource_preflight["replacement_external_reference_staging"] = replacement_staging
-                resource_preflight["file_identities"] = list({str(item["path"]): item
-                    for item in (*resource_preflight["file_identities"], *late_preflight["file_identities"])}.values())
-            if external_source_bindings is not None:
-                require_unchanged_preflight_files(preflight_resource_identities(resource_preflight),
-                    error_type=StudyAlleleFrequencyError, label="Whole-study external AF validation inputs")
-            study_decisions = validate_replacement_allele_frequency(
-                chromosome_partitions, sample_column_dict, study_decisions,
-                resource_maps, external_eaf_colmap, policies=policies, logger=logger,
-                staging_summary=replacement_staging, progress=elapsed_progress,
-                notify_progress=log_external_frequency_progress,
-            )
-            if study_decisions.get("eaf_selected_source") == "external_eaf" or external_source_bindings is not None:
-                study_decisions["eaf_alignment"] = {
-                    "status": "skipped", "decision": "skipped",
-                    "decision_reason": "external frequency is used after study allele orientation",
-                    "panel": default_eaf_reference_source,
-                    "populations": [default_eaf_reference_column],
-                }
-        except Exception as exc:
-            if external_source_bindings is not None and getattr(exc, "study_decisions", None) is None:
-                failed_decisions = dict(study_decisions)
-                evidence = dict(failed_decisions.get("eaf_external_validation") or {})
-                evidence.update(status="invalid", failure_reason="external_inputs_changed")
-                evidence.pop("contract", None)
-                failed_decisions["eaf_external_validation"] = evidence
-                exc.study_decisions = failed_decisions
-            raise
+        study_decisions = validate_replacement_allele_frequency(
+            chromosome_partitions, sample_column_dict, study_decisions,
+            resource_maps, external_eaf_colmap, policies=policies, logger=logger,
+            staging_summary=staging_summary, progress=elapsed_progress,
+            notify_progress=lambda message: logger.log("", message, level="INFO", screen=False),
+        )
         reporter.publish(study_decisions, ("Allele frequency",), policies=policies, resource_maps=resource_maps)
         for key, value in study_decisions.items():
             if key.startswith("eaf_"):
                 dataset_study_decisions[key] = value
                 ctx.extra[key] = value
-        if staging_summary["status"] == "staged":
+        source_staging = input_staging or staging_summary
+        if source_staging["status"] == "staged":
             ctx.info(
                 "Read %d shared whole-genome external reference file%s once "
                 "and wrote projected partitions for %d chromosomes."
                 % (
-                    staging_summary["source_files_read"],
-                    "" if staging_summary["source_files_read"] == 1 else "s",
+                    source_staging["source_files_read"],
+                    "" if source_staging["source_files_read"] == 1 else "s",
                     len(observed_chromosomes),
                 )
             )
@@ -3781,7 +3785,7 @@ def _prepare_dataset_for_chromosome_processing(
                     info_score_decision["mach_rsq_maximum"],
                 )
             )
-        ctx.extra["external_reference_staging"] = staging_summary
+        ctx.extra["external_reference_staging"] = input_staging or staging_summary
         ctx.extra["info_score_type"] = dict(info_score_decision)
         all_chromosomes = sorted(chr_file_by_chrom, key=chromosome_sort_key)
         if not all_chromosomes:

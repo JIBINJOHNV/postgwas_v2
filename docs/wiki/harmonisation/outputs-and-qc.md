@@ -213,7 +213,16 @@ expandable evidence for the underlying counts and settings. A processing status
 of `OK` means the required operation completed; it does not mean every variant
 passed every QC rule or that all warnings can be ignored.
 
-The standalone report follows the combined HTML report's section order:
+The combined HTML report opens with paired SNP and indel rows for each
+dataset, followed by P-value counts by stage. The pre-VCF section compares
+input sources, inferred builds and supporting reference evidence, study-wide
+decisions, and chromosome checks across datasets. Each processing table
+includes the statistical or frequency evidence relevant to its step. Expand
+**Additional P-value audit** for invalid values, conversion details and
+variant classes outside the opening comparisons. VCF QC and output files
+are grouped across datasets on the same page.
+
+The standalone report uses this section order:
 **Dataset outcome and outputs**, **Study preparation**, **Genome build and
 strand**, **Effect size**, **Standard error**, **P-value**, **INFO score**,
 **Allele frequency**, and **VCF quality control**. Each table describes the
@@ -246,20 +255,28 @@ automatic exclusions.
 
 ### Run-level report
 
-The run report opens with a variant-count table followed by a significance
-table. Both use one SNP row and one indel row per dataset. Each significance
-stage groups the genome-wide, suggestive and nominal reporting cutoffs.
+The run report opens with a variant-count table and a significance table.
+Variant counts use one SNP row and one indel row per dataset. Significance
+counts use separate SNP and indel columns for each dataset, with one row per
+stage and reporting cutoff.
 The study-wide decisions table places datasets in columns and reports the
 input columns, their interpretation, source and nonmissing coverage before
 GWAS-to-VCF conversion.
+The pre-VCF audit begins with the supplied columns, external filenames, and
+derivation formulas. Separate-file EAF and INFO appear with the sample-sheet
+filename and value column. Study-wide decisions show how many rows matched by
+alleles, remained unmatched, or had a missing value after the join. Counts
+appear in the workflow tables that follow, from
+study validation through harmonised table export. These tables include
+conditions that warned, adjusted values, or kept records. A record
+that meets a check's condition has triggered that condition. The recorded
+action shows the outcome. The resolved settings appear once. Partial
+chromosome coverage is stated next to each affected count. The reject ledger
+provides the unique removal total.
 
-`<output>/run_metadata/harmonisation_run_report.html` begins with a
-one-row-per-sample overview and provides dataset search plus expandable
-complete report sections for every selected sample in sample-sheet order. It
-therefore remains useful when some samples are `OK` and others are `PARTIAL`,
-`FAILED`, `PREFLIGHT_FAILED`,
-`INTERRUPTED`, or not yet run. Each overview row links to the corresponding
-standalone report.
+`<output>/run_metadata/harmonisation_run_report.html` compares datasets
+in sample-sheet order. Missing evidence remains visible as **Not recorded**.
+The output section groups links to the available run artifacts.
 
 Output links are relative to the report when a report location is known, so
 moving the output tree together preserves those links. Full recorded paths

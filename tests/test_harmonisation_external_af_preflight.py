@@ -356,37 +356,35 @@ def test_real_service_missing_native_af_enters_global_preparation_and_fails_befo
             arguments.pop("max_workers")
             arguments.pop("gwas2vcf_main_script_path")
             result = service._prepare_dataset_for_chromosome_processing(**arguments)
-            completion = "External EAF preparation: 2/2 chromosomes prepared"
             captured = capsys.readouterr()
             assert "chromosomes prepared" not in captured.out + captured.err + logger.screen_text()
-            assert completion in (tmp_path / "logs" / "study_dataset.log").read_text()
-            assert result.study_decisions["eaf_external_validation"]["status"] == "passed"
-            assert result.dataset_study_decisions["eaf_external_validation"] == result.study_decisions["eaf_external_validation"]
-            assert result.study_decisions["eaf_external_source"]["resolved_files"] == {
-                c: maps[c]["user_eaf_file"] for c in maps}
+            evidence = result.study_decisions["sample_annotations"]["eaf"]
+            assert evidence["direct_key_matches"] == 1200 and evidence["unmatched_rows"] == 0
+            assert evidence["chromosomes"] == {c: maps[c]["user_eaf_file"] for c in maps}
+            assert result.study_decisions["eaf_selected_source"] == "study_supplied"
+            assert result.dataset_study_decisions["sample_annotations"]["eaf"] == evidence
             assert result.resource_preflight["external_reference_staging"]["source_files_read"] == 1
-            assert all(result.resource_maps[c]["user_eaf_file"] != maps[c]["user_eaf_file"] for c in maps)
+            assert "Sample-sheet EAF merge" in Path(logger.log_path).read_text()
+            if mode == "same_passed":
+                assert result.study_decisions["eaf_alignment"]["status"] == "skipped"
             return
-        with pytest.raises(af.StudyAlleleFrequencyError, match="Spearman.*memory budget" if mode == "spearman_budget" else "external AF validation") as caught:
+        if mode.startswith("mutate"):
+            with pytest.raises(service.PipelineError, match="Could not attach sample-sheet EAF/INFO"):
+                service.harmonise_chromosomes(**arguments)
+            assert not list((tmp_path / "out").rglob("*.vcf*"))
+            return
+        reasons = {"inconclusive": "both_rules_failed", "coverage": "insufficient_overlap_fraction",
+                   "same_maf": "same frequency source", "spearman_budget": "memory"}
+        with pytest.raises(af.StudyAlleleFrequencyError, match=reasons[mode]) as caught:
             service.harmonise_chromosomes(**arguments)
+        assert caught.value.study_decisions["eaf_column"]
         if mode == "coverage":
-            evidence = caught.value.study_decisions["eaf_external_validation"]
+            evidence = caught.value.study_decisions["eaf_reference_validation"]
             assert evidence["study_variant_count"] == 2402 and evidence["comparable_variants"] == 1200
             assert evidence["decision_reason"] == "insufficient_overlap_fraction"
-        assert caught.value.study_decisions["eaf_column"] is None
-        evidence = caught.value.study_decisions["eaf_external_validation"]
-        assert evidence["status"] == ("invalid" if mode.startswith("mutate") or mode == "spearman_budget" else "inconclusive")
-        if mode == "spearman_budget":
-            assert evidence["failure_reason"] == "spearman_memory_budget_exceeded"
-            assert evidence["study_variant_count"] == evidence["comparable_variants"] == 1200
-            assert evidence["raw_frequency_screen"]["usable"] == 1200 and "contract" not in evidence
-            assert evidence["whole_study_rules_evaluated"] is False
-        if mode.startswith("mutate"):
-            assert evidence["failure_reason"] == ("external_staging_failed" if mode == "mutate_during_staging" else "external_inputs_changed") and "contract" not in evidence
+            assert caught.value.study_decisions["sample_annotations"]["eaf"]["unmatched_rows"] == 1202
         elif mode == "same_maf":
-            assert evidence["decision_reason"] == "independent_reference_required"
-        assert logger.summary()["steps"][-1]["status"] == "failed"
-        assert "Whole-study external AF validation" in Path(logger.log_path).read_text()
+            assert caught.value.study_decisions["eaf_reference_validation"]["decision_reason"] == "independent_reference_required"
 
 
 def test_partition_metadata_cannot_shrink_original_fixed_denominator(tmp_path):

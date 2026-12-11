@@ -335,6 +335,16 @@ provide one of `case_count_column` or `case_count`.
 | `external_eaf_file` | When you use a separate frequency table | Path to the table containing the variant-level frequencies. Fill in `external_eaf_column` and leave `effect_allele_frequency_column` blank. Unlike INFO, setting both an internal and an external EAF source on the same row is rejected as a validation error, not silently resolved. |
 | `external_eaf_column` | When `external_eaf_file` is set | Header for the frequency in that table, such as `EUR` in `GRCh37_fingen_freq_chr1.tsv.gz`. The default column mapping treats the values as frequencies for the table's `ALT` allele. |
 
+When a sample-sheet row selects separate EAF or INFO files, PostGWAS resolves the
+study build and strand, validates the selected files, and attaches the selected
+columns by chromosome, position, and alleles during study preparation. The file
+must express alleles on the same strand as the study. EAF is assigned to the
+study effect allele. INFO is copied unchanged for direct and swapped matches.
+The joined columns enter the same study-wide and chromosome checks as inline
+columns. Unmatched or unusable values are handled by the configured missing and
+range policies. The report records the original filename and column, matched
+and unmatched rows, and conflicting source keys.
+
 ### GWAS file separator
 
 | Column | When to fill it | What to enter |

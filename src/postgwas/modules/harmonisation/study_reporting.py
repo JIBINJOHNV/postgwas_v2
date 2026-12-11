@@ -10,6 +10,7 @@ configurable QC threshold.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from postgwas.core.ui import screen_line, screen_summary_card
 from postgwas.core.values import (
@@ -546,11 +547,25 @@ def _frequency_failure_fields(evidence, label):
     return fields
 
 
+def _sample_file_fields(decisions, role, source_label):
+    annotation = (decisions.get("sample_annotations") or {}).get(role)
+    if not annotation:
+        return []
+    return [
+        ("info", source_label, f"Sample-sheet file · {Path(annotation['file']).name} · {annotation['column']}"),
+        ("count", "File allele matches", format_count(annotation["direct_key_matches"] + annotation["swapped_key_matches"])),
+        ("count", "Unmatched rows", format_count(annotation["unmatched_rows"])),
+        ("count", "Missing values after matching", format_count(annotation["missing_values"])),
+    ]
+
+
 def _input_frequency_summary_fields(decisions, initial, external, replacement):
     """Describe input quality and the saved screen in original effect-allele direction."""
     source = initial.get("source") or decisions.get("eaf_external_source") or {}
-    fields = [("info", "Input source", "Supplied external frequency; no native GWAS frequency column mapped; %s" %
-        _frequency_source_fields(source, "Input")[0][2] if external else "GWAS column %s" % _text(decisions.get("eaf_column")))]
+    fields = _sample_file_fields(decisions, "eaf", "Input source")
+    if not fields:
+        fields = [("info", "Input source", "Supplied external frequency; no native GWAS frequency column mapped; %s" %
+            _frequency_source_fields(source, "Input")[0][2] if external else "GWAS column %s" % _text(decisions.get("eaf_column")))]
     screen = (initial.get("effective_frequency_screen") if external else
         decisions.get("eaf_effective_frequency_screen") or decisions.get("eaf_evidence")) or {}
     if screen:
@@ -844,11 +859,13 @@ def _info_fields(decisions):
     selected = decisions.get("info_score_type", evidence.get("resolved_type"))
     if not evidence and selected is None:
         return [("info", "Check status", "Not recorded; INFO source-scale resolution has not been established.")]
-    fields = [
+    fields = _sample_file_fields(decisions, "info", "Selected source") or [
         ("info", "Selected source", _text(evidence.get("source"))),
+    ]
+    fields.extend([
         ("info", "Decision source", _source(decisions.get("info_score_type_source", evidence.get("decision_source")))),
         ("info", "Configured score type", _words(evidence.get("configured_type"))),
-    ]
+    ])
     if evidence:
         finite = evidence.get("finite_values")
         standard_max = format_number(evidence.get("standard_info_maximum"))

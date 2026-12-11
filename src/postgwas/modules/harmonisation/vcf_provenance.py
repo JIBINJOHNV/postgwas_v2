@@ -92,6 +92,15 @@ def _initial_frequency_provenance(
     external_files: str, separator: str, missing: str,
 ) -> tuple[dict[str, str], list[str]]:
     """Identify input A independently of a later replacement or private column."""
+    attached = (decisions.get("sample_annotations") or {}).get("eaf")
+    if attached:
+        paths = list(dict.fromkeys(attached["chromosomes"][chromosome] for chromosome in chromosomes))
+        return {
+            "af_native_input_column": missing,
+            "af_initial_source": "sample-sheet EAF file",
+            "af_initial_reference_files": _joined_paths(paths, separator, missing),
+            "af_input_column": attached["column"],
+        }, paths
     native_column = optional_text(decisions.get("eaf_column", sample.get("eaf_col")))
     initial = decisions.get("eaf_initial_frequency") or {}
     if not initial and native_column is None and decisions.get("eaf_selected_source") == "replacement_reference":
@@ -362,6 +371,9 @@ def build_harmonisation_vcf_provenance(
                 seen_paths.add(path)
 
     replacement = selected_eaf_replacement(study_decisions)
+    attachments = study_decisions.get("sample_annotations") or {}
+    af_attachment = attachments.get("eaf")
+    info_attachment = attachments.get("info")
     af_external = optional_text(sample.get("eaffile")) is not None
     af_internal = optional_text(sample.get("eaf_col")) is not None
     if replacement is None and af_external == af_internal:
@@ -404,6 +416,10 @@ def build_harmonisation_vcf_provenance(
         reference_af_formula if af_external
         else "AF = 1 - input AF for an allele-swapped match"
     )
+    if af_attachment:
+        af_source = "sample-sheet EAF file"
+        af_reference_files = initial_af["af_initial_reference_files"]
+        af_harmonisation = "Supplied frequency aligned to the study effect allele and processed as input EAF"
     if replacement is not None:
         absent = [chromosome for chromosome in chromosomes
                   if chromosome not in replacement["resolved_files"]]
@@ -471,9 +487,10 @@ def build_harmonisation_vcf_provenance(
                 "VCF provenance received info_source='external' without both "
                 "the reference file and value column."
             )
-        info_source_label = "external user-provided reference"
+        info_source_label = "sample-sheet INFO file" if info_attachment else "external user-provided reference"
         info_column = optional_text(sample.get("infocolumn")) or missing
         info_interpretation = (
+            "Supplied imputation-quality score processed as input INFO" if info_attachment else
             "External reference proxy; not a study-measured imputation-quality score"
         )
         info_matching = (

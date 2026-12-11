@@ -12,7 +12,8 @@ from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.modules.harmonisation import service
 from postgwas.modules.harmonisation.cli import _engine_defaults
 from postgwas.modules.harmonisation.html_report import (
-    _input_section, _overview_inputs, _run_input_study_table, render_dataset_report, render_run_report,
+    _input_section, _overview_inputs, _pre_vcf_audit_report, _run_input_study_table,
+    render_dataset_report, render_run_report,
 )
 from postgwas.modules.harmonisation.qc_reporting import (
     harmonisation_qc_summary_lines,
@@ -121,7 +122,7 @@ def test_html_opens_with_variant_pass_counts_cutoff_and_two_largest_qc_reasons(t
     }
     standalone = render_dataset_report(record, manifest)
     combined = render_run_report([record], {"study": manifest})
-    for report in (standalone, combined):
+    for report in (standalone,):
         outcome = report.split('<section class="overview dataset-outcome" data-postgwas-static-tables>', 1)[1].split('</section>', 1)[0]
         for stage, count, snps in (("Original summary statistics", 5, 3), ("Sent to GWAS-to-VCF", 4, 2), ("GRCh37 VCF file", 4, 2)):
             assert f'<td>{stage}</td><td class="numeric">{count}</td><td class="numeric">{snps}</td><td class="numeric">2</td>' in outcome
@@ -138,12 +139,15 @@ def test_html_opens_with_variant_pass_counts_cutoff_and_two_largest_qc_reasons(t
     front = combined.split('id="dataset-outcomes"', 1)[1].split('</section>', 1)[0]
     assert "Indexed VCFs · study 1 / 1" in front
     assert "P-value counts by stage" in front
-    assert front.count('<th scope="colgroup" colspan="3">') == 4
+    assert '<th scope="colgroup" colspan="2">study</th>' in front
     assert front.count("P &lt; 1e-05") == front.count("P &lt; 0.05") == 4
-    assert front.count('<td>study</td><td>SNPs</td>') == 2
-    assert front.count('<td></td><td>Indels</td>') == 2
+    assert front.count('<td>study</td><td>SNPs</td>') == 1
+    assert front.count('<td></td><td>Indels</td>') == 1
+    assert '<td>Passed QC</td><td>P ≤ 5e-08</td><td class="numeric">1</td><td class="numeric">0</td>' in front
     assert '3 (60.00%)' in front and '1 (50.00%)' in front
-    assert front.index("Study-wide decisions before GWAS-to-VCF") > front.index("P-value counts by stage")
+    assert combined.index("Study-wide decisions before GWAS-to-VCF") > combined.index("P-value counts by stage")
+    assert "Main contributors to QC failure" in combined
+    assert 'class="dataset-group"' not in combined
 
 
 def test_study_wide_decisions_use_dataset_columns_and_input_coverage():
@@ -167,6 +171,7 @@ def test_study_wide_decisions_use_dataset_columns_and_input_coverage():
                 ]},
             },
             "vcf_provenance": {"af_input_column": "EUR"},
+            "config": {"provided_external_eaf_file": "/references/study_b_AF.tsv.gz"},
         },
     }
     table = _run_input_study_table(records, manifests)
@@ -174,8 +179,64 @@ def test_study_wide_decisions_use_dataset_columns_and_input_coverage():
     assert "Odds ratio · OR · Declared and confirmed" in table
     assert "9 (90.00%)" in table
     assert "Internal · AF · EAF · 8 (80.00%)" in table
-    assert "External reference · EUR" in table
+    assert "External reference · study_b_AF.tsv.gz · EUR" in table
+    assert "/references/" not in table
     assert "Z-score · Z" in table and "8 (100.00%)" in table
+
+
+def test_pre_vcf_audit_keeps_detected_and_action_counts_separate_and_stops_at_export():
+    manifest = {
+        "pre_vcf_summary": {"total_variant_infile": 8, "total_variant_rejected_end_to_end": 0,
+                            "total_variant_in_vcf_input": 4},
+        "policies": {"allele.palindromic_maf_min": 0.41, "eaf.out_of_range": "warn",
+                     "pvalue.significance_genome_wide": 5e-8},
+        "dataset": {"chromosomes": {"1": {}, "2": {}}, "chromosome_summaries": {"1": {
+            "steps": [
+                {"number": 4, "total": 16, "status": "success", "rows_in": 4, "rows_out": 4, "removed": 0},
+                {"number": 15, "total": 16, "status": "success", "rows_in": 4, "rows_out": 3, "removed": 1},
+            ],
+            "stage_qc": {"eaf_qc": {"out_of_bound_eaf_count": 1, "eaf_degenerate_count": 0}},
+            "qc_actions": [
+                {"step": "04 eaf_harmonisation", "check": "EAF range", "matched": 1, "changed": 0,
+                 "removed": 0, "before": 4, "outcome": "kept"},
+                {"step": "15 converter", "check": "adapter-only check", "removed": 1},
+            ],
+        }}},
+    }
+    body = _pre_vcf_audit_report([{"dataset_id": "study"}], {"study": manifest})
+    assert body.count('<h3>14 · Harmonised table export</h3>') == 1
+    assert "15 · GWAS-to-VCF conversion" not in body and "adapter-only check" not in body
+    assert "pvalue.significance_genome_wide" not in body
+    assert body.count("allele.palindromic_maf_min") == 1 and "0.41" in body
+    assert "Working EAF outside 0–1</td><td>1 (1 / 2 chromosomes recorded)" in body
+    assert "Working EAF exactly 0 or 1</td><td>0 (1 / 2 chromosomes recorded)" in body
+    assert "met this check’s condition 1 (1 / 2 chromosomes recorded)" in body
+    assert "removed 0 (1 / 2 chromosomes recorded)" in body
+    assert "Palindromic SNPs reaching the optional MAF filter</td><td>Not recorded" in body
+
+
+def test_pre_vcf_input_checks_show_columns_filenames_and_formula_without_counts():
+    manifest = {
+        "config": {"ncase_col": "NCA", "ncontrol_col": "NCO"},
+        "vcf_provenance": {"z_formula": "Z = BETA / SE", "sample_size_formula": "Neff = 4 / (1/Ncase + 1/Ncontrol)",
+                           "sample_size_source": "case and control counts supplied by column or fixed value"},
+        "dataset": {"field_completeness": {"fields": [
+            {"field": "beta", "input_column": "OR", "input_rows": 10, "post_parse_missing": 1},
+            {"field": "eaf", "source_kind": "configured_alternative",
+             "source_values": {"eaffile": "/refs/1000G_EUR.tsv.gz", "eafcolumn": "EUR"}},
+            {"field": "zscore", "source_kind": "configured_alternative"},
+            {"field": "n", "input_column": "NCO"},
+        ]}},
+    }
+    body = _pre_vcf_audit_report([{"dataset_id": "study"}], {"study": manifest})
+    inputs = body.split("<h3>Input field checks</h3>", 1)[1].split("<h3", 1)[0]
+    assert "Internal · OR" in inputs
+    assert "External EAF · 1000G_EUR.tsv.gz · EUR" in inputs
+    assert "Calculated · Z = BETA / SE" in inputs
+    assert "Internal NCA (case count) · Internal NCO (control count) · Neff = 4 / (1/Ncase + 1/Ncontrol)" in inputs
+    assert "/refs/" not in inputs and "configured alternative" not in inputs
+    assert "10 assessed" not in inputs and "1 missing" not in inputs
+    assert body.index("Input field checks") < body.index("Study-wide decisions before GWAS-to-VCF") < body.index("01 · Load chromosome")
 
 
 @pytest.mark.parametrize("columns", [72, 120])
@@ -406,11 +467,38 @@ def _preparation_arguments(tmp_path, *, only_x=False):
     )
 
 
+@pytest.mark.parametrize("separate_annotations", [False, True])
 def test_real_preparation_excludes_x_before_every_scientific_decision(
-    tmp_path, monkeypatch, capsys,
+    tmp_path, monkeypatch, capsys, separate_annotations,
 ):
     arguments = _preparation_arguments(tmp_path)
     source = arguments["sumstat_file"]
+    mapping = {"chr": "CHROM", "pos": "POS", "a1": "ALT", "a2": "REF", "delimiter": "tab"}
+    reference = tmp_path / "orientation.tsv"
+    reference.write_text("CHROM\tPOS\tALT\tREF\tEUR\n1\t10\tG\tA\t0.1\n1\t20\tG\tA\t0.2\n"
+                         "1\t30\tG\tA\t0.7\n1\t40\tG\tA\t0.8\n")
+    arguments["default_eaf_colmap"] = mapping
+    annotations = None
+    annotation_reads = []
+    if separate_annotations:
+        from postgwas.modules.harmonisation import sample_annotations
+
+        read = sample_annotations.read_reference_variant_table
+
+        def observed_read(*args, **kwargs):
+            annotation_reads.append(tuple(kwargs["value_columns"]))
+            return read(*args, **kwargs)
+
+        monkeypatch.setattr(sample_annotations, "read_reference_variant_table", observed_read)
+        annotations = tmp_path / "annotations.tsv"
+        annotations.write_text("CHROM\tPOS\tALT\tREF\tFREQ\tSCORE\n1\t10\tG\tA\t0.1\t0.9\n"
+                               "1\t20\tA\tG\t0.8\t0.9\n1\t30\tG\tA\t0.7\t0.9\n1\t40\tG\tA\t0.8\t0.9\n")
+        frame = pl.read_csv(source, separator="\t", infer_schema_length=0)
+        frame.drop("AF", "INFO").write_csv(source, separator="\t")
+        arguments.update(user_eaf_file=str(annotations), user_eaf_column="FREQ", user_info_file=str(annotations),
+                         user_info_column="SCORE", external_eaf_colmap=mapping, external_info_colmap=mapping)
+        arguments["sample_column_dict"].update(eaf_col=None, eaffile=str(annotations), eafcolumn="FREQ",
+            imp_info_col=None, info_source="external", infofile=str(annotations), infocolumn="SCORE")
     original_source = open(source).read()
     observations = {}
 
@@ -434,9 +522,10 @@ def test_real_preparation_excludes_x_before_every_scientific_decision(
     def resources(chromosomes, **_kwargs):
         observations["resources"] = list(chromosomes)
         assert list(chromosomes) == ["1"]
-        maps = {"1": {"default_eaf_file": str(tmp_path / "unused.tsv"),
-                "default_eaf_reference_column": "EUR", "user_eaf_file": None,
-                "user_info_file": None}}
+        maps = {"1": {"default_eaf_file": str(reference),
+                "default_eaf_reference_column": "EUR",
+                "user_eaf_file": str(annotations) if annotations else None,
+                "user_info_file": str(annotations) if annotations else None}}
         summary = dict.fromkeys(("unique_resource_files_checked", "indexed_vcfs_checked",
             "frequency_vcf_headers_checked", "fasta_indexes_checked", "table_headers_checked",
             "structured_text_files_checked"), 0)
@@ -473,6 +562,34 @@ def test_real_preparation_excludes_x_before_every_scientific_decision(
     partition = pl.read_parquet(prepared.chromosome_files["1"])
     assert partition["SNP"].to_list() == ["one", "two", "three", "four"]
     assert partition["BETA"].to_list() == [-.1, .1, .2, -.2]
+    assert partition[prepared.sample_columns["eaf_col"]].to_list() == pytest.approx([.1, .2, .7, .8])
+    assert partition[prepared.sample_columns["imp_info_col"]].to_list() == pytest.approx([.9] * 4)
+    assert prepared.study_decisions["eaf_selected_source"] == "study_supplied"
+    assert prepared.study_decisions["info_score_type"] == "standard_info"
+    frame, _, working = service.harmonise_allele_frequency(
+        "1", partition, dict(prepared.sample_columns),
+        default_eaf_file=str(reference), default_eaf_column="EUR", default_eaf_colmap=mapping,
+        external_eaf_colmap=mapping, output_layout=arguments["output_layout"],
+        output_delimiter=arguments["gwas2vcf_input"]["delimiter"],
+        study_decision=prepared.study_decisions, policies=arguments["policies"],
+    )
+    frame, _, working = service.harmonise_imputation_quality("1", frame, working, policies=arguments["policies"])
+    # The inline fixture uses G as effect while the reference ALT is G.
+    assert frame[working["eaf_col"]].to_list() == pytest.approx([.1, .2, .7, .8])
+    assert frame[working["imp_info_col"]].to_list() == pytest.approx([.9] * 4)
+    if separate_annotations:
+        assert annotation_reads == [("FREQ", "SCORE")]
+        assert prepared.study_decisions["sample_annotations"]["eaf"]["swapped_key_matches"] == 1
+        assert prepared.study_decisions["sample_annotations"]["info"]["missing_values"] == 0
+        assert arguments["sample_column_dict"]["eaf_col"] is None
+        rendered = render_run_report([{"dataset_id": "study"}], {"study": {
+            "dataset": {"study_decisions": prepared.dataset_study_decisions,
+                        "field_completeness": prepared.field_completeness},
+            "config": arguments["sample_column_dict"],
+        }})
+        assert "Sample-sheet file · annotations.tsv · FREQ" in rendered
+        assert "Sample-sheet file · annotations.tsv · SCORE" in rendered
+        assert "4 allele matches · 0 unmatched" in rendered
     assert open(source).read() == original_source
     assert "User-excluded chromosomes" in capsys.readouterr().out
 
