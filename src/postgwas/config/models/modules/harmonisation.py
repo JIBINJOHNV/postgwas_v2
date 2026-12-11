@@ -374,7 +374,7 @@ class HarmonisationOutputLayout(RootModel[dict[str, str]]):
             "gwas2vcf_summary", "dataset_log", "raw_p_output",
             "population_frequency_qc", "population_frequency_temporary",
             "screen_report", "html_report",
-            "combined_log", "concordance_log", "concordance_summary",
+            "combined_log", "concordance_log", "concordance_summary", "concordance_html",
             "concordance_mismatches", "concordance_input_only",
             "concordance_vcf_only", "concordance_vcf_duplicates",
             "concordance_position_matches", "concordance_all_matches",

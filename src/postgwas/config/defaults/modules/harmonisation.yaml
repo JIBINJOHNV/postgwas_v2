@@ -487,6 +487,7 @@ module:
     dataset_log: 'logs/{dataset_id}_dataset.log'
     combined_log: 'logs/{dataset_id}_combined.log'
     concordance_log: 'logs/{dataset_id}_concordance_validation.log'
+    concordance_html: 'qc_summary/concordance/{dataset_id}_gwas_vcf_comparison.html'
     concordance_summary: 'qc_summary/concordance/{dataset_id}_concordance_summary.tsv'
     concordance_mismatches: 'qc_summary/concordance/{dataset_id}_concordance_mismatches.tsv.gz'
     concordance_input_only: 'qc_summary/concordance/{dataset_id}_input_only.tsv.gz'

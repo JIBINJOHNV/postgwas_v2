@@ -631,7 +631,9 @@ def _output_paths(record: Mapping[str, Any], manifest: Mapping[str, Any]) -> lis
                 continue
             rows.append(("Merged output — " + key, value))
     rows.extend(_flatten_report_paths("VCF QC", (manifest.get("qc_assessment") or {}).get("reports") or {}))
-    rows.extend(_flatten_report_paths("Concordance", (manifest.get("concordance_validation") or {}).get("reports") or {}))
+    comparison = ((manifest.get("concordance_validation") or {}).get("reports") or {}).get("html")
+    if comparison:
+        rows.append(("GWAS–VCF comparison report", comparison))
     return rows
 
 
@@ -717,10 +719,6 @@ def _attention(
         messages.append(("warning", "Incomplete dataset", "Some required work or outputs are incomplete. Interpret counts only for the recorded completed coverage."))
     for message in (manifest.get("report_context") or {}).get("sample_sheet_warnings") or []:
         messages.append(("warning", "Sample-sheet warning", str(message)))
-    validation = manifest.get("concordance_validation") or {}
-    if validation.get("status") and _status(validation["status"]) not in {"OK", "PASS", "PASSED"}:
-        messages.append(("warning", "Review input–VCF concordance",
-            f"Recorded outcome: {_text(validation['status'])}. Review the comparison below; input-only variants and statistical disagreements have different meanings."))
     if not messages:
         return failure_context or '<p class="section-note">No headline alert is recorded here. Review stage evidence and chromosome warnings; this is not a statement that every scientific check passed.</p>'
     return failure_context + "".join('<div class="callout %s"><strong>%s</strong><p>%s</p></div>' % (
@@ -789,44 +787,6 @@ def _qc_rules_section(manifest: Mapping[str, Any]) -> str:
         }), subtitle="Failures can overlap. Rule-specific percentages use all raw VCF records, not the QC-passed subset. Missing-value actions are shown in each recorded criterion.")
 
 
-def _concordance_section(manifest: Mapping[str, Any], *, compact: bool = False) -> str:
-    context = manifest.get("report_context") or {}
-    validation = manifest.get("concordance_validation") or {}
-    requested = context.get("concordance_requested")
-    status = validation.get("status") or ("Not requested" if requested is False else "Not recorded")
-    if not validation:
-        return _status_badge(status) + '<p>No input–VCF comparison result is recorded. This is not a passing concordance result.</p>'
-    summary = validation.get("summary") or {}
-    rows = []
-    for name, values in (summary.get("variant_types") or {}).items():
-        rows.append((name.replace("_", " "), values.get("input_unique_variants"), values.get("vcf_unique_variants"),
-                     _ratio(values.get("exact_matched_variants"), values.get("variant_union"), "input/VCF variant union"),
-                     values.get("input_only_variants"), values.get("vcf_only_variants")))
-    mismatch_count = summary.get("value_mismatch_variants")
-    body = _status_badge(status)
-    if mismatch_count is not None:
-        body += '<p>Variants with mismatches: %s</p>' % _cell(mismatch_count)
-    body += _data_table(
-        ("Variant type", "Input unique", "VCF unique", "Allele-aware common", "Input only", "VCF only"), rows,
-    )
-    groups = [("All allele-aware matches", validation.get("metrics") or {})]
-    if not compact:
-        groups.extend((str(name).replace("_", " "), values) for name, values in (validation.get("metrics_by_variant_type") or {}).items())
-    for title, metrics in groups:
-        rows = [(str(name).replace("_", " "), _ratio(value.get("concordant"), value.get("checked"), "checked values"),
-                 value.get("mismatches"), value.get("unavailable_in_input"), value.get("missing_in_vcf"), value.get("excluded_orientation"))
-                for name, value in metrics.items() if isinstance(value, Mapping)]
-        table = _data_table(
-            ("Statistic", "Concordant / checked", "Disagreeing", "Unavailable in input", "Missing in VCF", "Orientation excluded"), rows)
-        body += ('<h5>%s</h5>%s' % (escape(title), table)) if compact else _section(title, table)
-    if compact:
-        return body + '<p class="section-note">Values are compared only where the statistic and allele orientation are usable. Input-only or VCF-only records do not by themselves prove a statistical error. SNP and indel detail is available in section 7.</p>'
-    body += '<p>Position diagnostics apply only to allele-unmatched variants. They do not prove allele equivalence: signed-effect magnitudes and folded frequencies may be compared when orientation is unknown.</p>'
-    return body + _mapping_details("Variant matching, palindromic handling and position diagnostics", summary) \
-        + _mapping_details("Position-only statistical diagnostics", validation.get("position_metrics_by_variant_type") or {}) \
-        + _mapping_details("Configured concordance tolerances and policies", ((context.get("configuration") or {}).get("harmonisation") or {}).get("concordance_validation") or {})
-
-
 def _workflow_sections(record: Mapping[str, Any], manifest: Mapping[str, Any], report_path: str | Path | None) -> list[tuple[str, str]]:
     dataset = manifest.get("dataset") or {}
     preparation = []
@@ -856,7 +816,6 @@ def _workflow_sections(record: Mapping[str, Any], manifest: Mapping[str, Any], r
         ("Chromosome harmonisation", '<p>These 16 steps repeat for each chromosome. Effect-scale conversion precedes allele swapping; study-wide decisions are reused, not inferred again.</p>' + _strand_section(record) + _chromosome_section(manifest)),
         ("Chromosome completion and variant accounting", accounting),
         ("Merging and final dataset QC", "".join(post)),
-        ("Input–VCF concordance", '<p>Optional comparison of the original input with the final VCF in the same genome build, after harmonisation and merged-VCF QC.</p>' + _concordance_section(manifest)),
         ("Final interpretation and downloads", '<p>Before downstream analysis, confirm the inferred study properties, chromosome coverage, reasons for removal, reference-frequency agreement and any remaining statistical warnings. A completed run is not a guarantee of suitability for every downstream method.</p>' + _outputs_section(record, manifest, report_path)),
     ]
 
@@ -1262,7 +1221,6 @@ def _results_overview(record: Mapping, manifest: Mapping, report_path: str | Pat
         ("Export, VCF creation, and liftover", _overview_export(record, manifest, evidence), 5),
     ])
     blocks.extend(_overview_final_qc(record, manifest))
-    blocks.append(("Input–VCF concordance", _concordance_section(manifest, compact=True), 7))
     links = _output_paths(record, manifest)
     downloads = [(label, path) for label, path in links if label in {"Dataset manifest", "Rejected variants", "Reject-reason table", "VCF QC — html"} or label.startswith("Merged output — ")]
     blocks.append(("Final takeaway", _attention(record, manifest, report_path) + '<h5>Outputs and supporting evidence</h5>' + _output_links(downloads, report_path), 8))
@@ -1376,7 +1334,7 @@ def _outcome_vcf_files(manifest):
 
 def _outcome_downloads(record, manifest):
     files = [(label, path) for label, path in _output_paths(record, manifest)
-             if path and label in {"Dataset manifest", "Reject-reason table", "VCF QC — html"}]
+             if path and label in {"Dataset manifest", "Reject-reason table", "VCF QC — html", "GWAS–VCF comparison report"}]
     for build, path, index in _outcome_vcf_files(manifest):
         files.append((f"{build} VCF file", path))
         if index:
@@ -1785,8 +1743,6 @@ def _run_primary_sections(records, manifests, *, supplements=None, pre_vcf_diagn
     outcome = [
         ("Harmonisation", field("status")),
         ("Failure reason", field("failure_reason")),
-        ("Input–VCF validation", lambda r, m: manifest_value("concordance_validation", "status")(r, m)
-         or ("Not requested" if (m.get("report_context") or {}).get("concordance_requested") is False else None)),
         ("Total input variant rows", field("input_variants")),
         ("Input SNP rows before cleaning", manifest_value("dataset", "field_completeness", "original_input_snv_rows")),
         ("Other input rows before cleaning", lambda r, m: r["input_variants"] - snvs
@@ -2205,21 +2161,6 @@ def _run_vcf_sections(columns, sections, outcome, build_rows, supplements, *, co
         combined_rows = [row for row in combined_rows if row[0] != "SNPs passing all rules"]
     combined_table = _run_matrix(columns, combined_rows)
 
-    def concordance(manifest, key):
-        return ((manifest.get("concordance_validation") or {}).get("summary") or {}).get(key)
-
-    concordance_rows = [
-        ("Allele-aware matches", lambda _, m: concordance(m, "matched_variants")),
-        ("Input variants without an allele-aware VCF match", lambda _, m: concordance(m, "input_only_variants")),
-        ("Warnings and reasons", lambda _, m: " · ".join(concordance(m, "status_reasons") or [])),
-    ]
-    for key, label in (("effect", "Effect size"), ("standard_error", "Standard error"),
-                       ("p_value", "P-value"), ("z_score", "Z-score"), ("allele_frequency", "Allele frequency")):
-        def mismatches(_, manifest, metric=key):
-            value = ((manifest.get("concordance_validation") or {}).get("metrics") or {}).get(metric) or {}
-            return _ratio(value.get("mismatches"), value.get("checked"), "values compared")
-        concordance_rows.append((f"{label} · mismatches", mismatches))
-
     def major_failures(record, rank):
         major = sorted(
             (rule for rule in rule_sets[id(record)].values() if rule.get("failed_raw", 0)),
@@ -2257,7 +2198,7 @@ def _run_vcf_sections(columns, sections, outcome, build_rows, supplements, *, co
                 item["label"] for item in assessments[id(r)].get("inactive_rules") or []
                 if item["key"] != "mhc_region") or None),
         ])
-        + "<h3>Input–VCF concordance</h3>" + _run_matrix(columns, concordance_rows)))
+        ))
     heading_links = "".join(f'<a href="#{anchor}">{escape(title)}</a>' for anchor, title, _ in sections)
     body = "".join(
         f'<section class="overview run-matrix" style="--datasets:{len(columns)}" id="{anchor}">'

@@ -235,13 +235,13 @@ run** for timings and chromosome coverage, **Study-wide decisions** for the
 recorded interpretation, and **Strand and allele-frequency harmonisation** for
 orientation checks and disagreements. The P-value section includes stage counts
 and zero-P recovery. VCF QC includes output counts by build, reference-population
-similarity, rule-specific QC, and input–VCF concordance. Further detail covers
+similarity and rule-specific QC. Further detail covers
 export, liftover, and sample-size handling.
 
 Open **Detailed evidence by processing step** for input mappings, the full
 chromosome steps, scheduling and retries, row accounting, merge details,
-configuration, and provenance. This evidence also contains the SNP, indel,
-and other-variant concordance breakdown when available.
+configuration, and provenance. The outputs table links the standalone
+GWAS–VCF comparison report when validation was requested and completed.
 
 The population result in the VCF quality control table describes
 allele-frequency similarity among the reference populations compared, not
@@ -628,7 +628,15 @@ limits to determine its exit status.
 
 ### What gets compared
 
-With `--validate`, `qc_summary/concordance/` receives the summary, value
+With `--validate`, each dataset receives a standalone
+`{dataset_id}_gwas_vcf_comparison.html` in `qc_summary/concordance/`.
+It identifies both files and builds, tabulates SNVs and indels, and shows
+allele-aware matches and source-only records before the statistic tables.
+The indel breakdown uses VCF REF/ALT lengths, assigning input direction
+only for matched VCF indels. The report records position-only diagnostics
+separately and links the detailed tables.
+
+The same directory receives the summary, value
 mismatches, input-only variants, VCF-only variants, VCF duplicate records, and
 one-to-one same-position diagnostic pairs, plus optionally all allele-aware
 matched rows. Comparisons orient effects, EAF, and Z statistics to VCF ALT,

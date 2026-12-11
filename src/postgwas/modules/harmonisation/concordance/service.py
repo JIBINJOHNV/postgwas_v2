@@ -26,11 +26,12 @@ import psutil
 from postgwas.core.io.delimiters import (
     open_binary, open_text, resolve_delimiter, skip_table_preamble,
 )
+from postgwas.core.io.reports import write_html_report
 from postgwas.core.paths import configured_output_matches, configured_output_path
 from postgwas.core.pipeline_logging import PipelineLogger
 from postgwas.core.processes import run_checked_command
 from postgwas.core.polars_runtime import bounded_polars_executor
-from postgwas.core.ui.screen import screen_field, screen_line
+from postgwas.core.ui.screen import screen_field, screen_line, screen_table
 from postgwas.modules.harmonisation.scheduling import (
     chromosome_cpu_budget, chromosome_resource_queue, is_worker_resource_failure,
     large_chromosome_jobs, run_resource_checked_job,
@@ -64,6 +65,10 @@ from .analysis import (
     vcf_chromosome_expression,
 )
 from .errors import ConcordanceValidationError
+from .reporting import (
+    MATCH_HEADING, MATCH_NOTE, METRIC_HEADERS, SOURCE_HEADERS, TITLE, file_rows,
+    metric_groups, position_rows, render_comparison_report, unmatched_rows, variant_rows,
+)
 
 
 def _validation_logger(
@@ -1292,6 +1297,10 @@ def _summary_rows(analysis: ConcordanceAnalysis, context: dict[str, Any]) -> lis
         if key == "match_types":
             for match_type, count in sorted(value.items()):
                 rows.append({"section": "matching", "metric": match_type, "value": count})
+        elif key == "matched_type_transitions":
+            for source, targets in sorted(value.items()):
+                for target, count in sorted(targets.items()):
+                    rows.append({"section": "matched_type_transitions", "metric": f"{source}_to_{target}", "value": count})
         elif key == "variant_types":
             for variant_type, values in value.items():
                 for metric, metric_value in values.items():
@@ -1389,13 +1398,18 @@ def _update_run_manifest(path: Path | None, result: dict[str, Any], log: Pipelin
         log.warning("Could not add validation results to run manifest %s: %s" % (path, exc))
 
 
-def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dict[str, str]) -> None:
+def _screen_summary(
+    dataset_id: str, analysis: ConcordanceAnalysis, reports: dict[str, str], context=None,
+) -> None:
     summary = analysis.summary
-    snps = summary["variant_types"]["snps"]
-    indels = summary["variant_types"]["indels"]
-    other_variants = summary["variant_types"]["other_variants"]
-    position = summary["position_diagnostics"]
-    width = 36
+    width = 30
+
+    def table(headers, rows):
+        formatted = [
+            tuple(f"{cell:,}" if isinstance(cell, int) else "—" if cell is None else cell for cell in row)
+            for row in rows
+        ]
+        return screen_table(headers, formatted, indent=6, right_align=range(1, len(headers)))
 
     def fraction_text(numerator: int, denominator: int, unit: str = "") -> str:
         unit_text = " %s" % unit if unit else ""
@@ -1408,156 +1422,49 @@ def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dic
             100.0 * numerator / denominator,
         )
 
-    def metric_text(metric):
-        if metric.get("frequency_type") == "unresolved":
-            return "not compared; final frequency type unresolved"
-        if not metric["checked"]:
-            return "0 / 0 (not applicable)"
-        text = fraction_text(metric["concordant"], metric["checked"])
-        if metric["unavailable_in_input"]:
-            text += "; %s input values unavailable" % f"{metric['unavailable_in_input']:,}"
-        return text
-
-    variant_groups = (
-        ("SNPs", "snps", snps),
-        ("Indels", "indels", indels),
-        ("Other variants", "other_variants", other_variants),
-    )
-    position_labels = {
-        "snps": "SNP",
-        "indels": "Indel",
-        "other_variants": "Other",
-    }
-    common_labels = {
-        "snps": "SNPs",
-        "indels": "indels",
-        "other_variants": "other variants",
-    }
-    statistic_labels = {
-        "snps": "SNP",
-        "indels": "Indel",
-        "other_variants": "Other-variant",
-    }
-    metric_groups = (
-        ("Effect", "effect", "analysis"),
-        ("Standard error", "standard_error", "analysis"),
-        ("Allele frequency", "allele_frequency", "genetic"),
-        ("Z score", "z_score", "analysis"),
-        ("P-value (-log10)", "p_value", "analysis"),
-    )
     lines = [
-        screen_line("analysis", "Harmonisation concordance validation", indent=4),
-        screen_field("info", "Dataset", dataset_id, indent=6, label_width=24),
-        screen_field(
-            "success" if analysis.status == "PASS" else "warning" if analysis.status == "WARNING" else "error",
-            "Status", analysis.status, indent=6, label_width=24,
-        ),
-        screen_field(
-            "count", "Variants with mismatches",
-            f"{summary['value_mismatch_variants']:,}", indent=6, label_width=24,
-        ),
-        screen_field(
-            "info", "Reason", "; ".join(summary["status_reasons"]),
-            indent=6, label_width=24,
-        ),
+        "----------------------------------------",
+        screen_line("analysis", TITLE, indent=4),
         "",
-        screen_line("genetic", "1. Input composition", indent=6),
-        screen_field(
-            "count", "Total unique variants",
-            f"{summary['input_unique_variants']:,}", indent=8, label_width=width,
-        ),
     ]
-    for label, _key, values in variant_groups:
+    lines.extend(
+        screen_field("info", label, value or "Unverified", indent=6, label_width=width)
+        for label, value in file_rows(dataset_id, context or {})
+    )
+    status_kind = {"PASS": "success", "WARNING": "warning"}.get(analysis.status, "error")
+    lines.extend([
+        screen_field(status_kind, "Result", (
+            f"{analysis.status} · {summary['value_mismatch_variants']:,} variants with statistic mismatches"
+        ), indent=6, label_width=width),
+        "",
+        screen_line("genetic", "1. Variant counts and matching", indent=6),
+        screen_field("info", "Allele-aware match key", (
+            "Chromosome, minimally represented position and allele pair against VCF REF/ALT"
+        ), indent=6, label_width=width),
+        table(SOURCE_HEADERS, variant_rows(summary)),
+        screen_field("info", "Input indel direction", "Assigned for indels with a matched VCF indel",
+                     indent=6, label_width=width),
+        screen_field("count", "Shared allele-aware variants", f"{summary['matched_variants']:,}",
+                     indent=6, label_width=width),
+        table(("Category", "Only in GWAS", "Only in VCF"), unmatched_rows(summary)),
+        screen_line("genetic", "Chromosome and position checks among allele-unmatched records", indent=6),
+    ])
+    lines.extend(
+        screen_field("count", label, f"{count:,}", indent=6, label_width=width)
+        for label, count in position_rows(summary)
+    )
+    if "representation_changes" in summary:
         lines.append(screen_field(
-            "count", label,
-            fraction_text(
-                values["input_unique_variants"], summary["input_unique_variants"],
-            ), indent=10, label_width=width,
-        ))
-    if excluded_region := summary.get("input_excluded_region_rows"):
-        lines.append(screen_field(
-            "loss", "Rows in the user-excluded region",
-            fraction_text(excluded_region, summary["input_rows"]),
-            indent=8, label_width=width,
-        ))
-    if excluded_multiallelic := summary.get("input_excluded_multiallelic_rows"):
-        lines.append(screen_field(
-            "loss", "User-excluded multiallelic rows",
-            fraction_text(excluded_multiallelic, summary["input_rows"]),
-            indent=8, label_width=width,
-        ))
-    if excluded_indels := summary.get("input_excluded_indel_rows"):
-        lines.append(screen_field(
-            "loss", "User-excluded indels",
-            fraction_text(excluded_indels, summary["input_rows"]),
-            indent=8, label_width=width,
+            "count", "Shared with changed alleles/pos", f"{summary['representation_changes']:,}",
+            indent=6, label_width=width,
         ))
     lines.extend([
-        screen_field(
-            "warning" if summary["input_invalid_rows"] else "info",
-            "Invalid variants",
-            fraction_text(summary["input_invalid_rows"], summary["input_rows"]),
-            indent=8, label_width=width,
-        ),
-        screen_field(
-            "warning" if summary["input_duplicate_rows"] else "info",
-            "Duplicate variants",
-            fraction_text(summary["input_duplicate_rows"], summary["input_rows"]),
-            indent=8, label_width=width,
-        ),
         "",
-        screen_line("genetic", "2. Final VCF composition", indent=6),
-        screen_field(
-            "count", "Total unique variants",
-            f"{summary['vcf_unique_variants']:,}", indent=8, label_width=width,
-        ),
+        screen_line("analysis", "2. " + MATCH_HEADING, indent=6),
+        screen_field("info", "Comparison basis", MATCH_NOTE, indent=6, label_width=width),
     ])
-    for label, _key, values in variant_groups:
-        lines.append(screen_field(
-            "count", label,
-            fraction_text(
-                values["vcf_unique_variants"], summary["vcf_unique_variants"],
-            ), indent=10, label_width=width,
-        ))
-    lines.extend([
-        screen_field(
-            "error" if summary["vcf_invalid_rows"] else "info",
-            "Invalid VCF records",
-            fraction_text(summary["vcf_invalid_rows"], summary["vcf_records"]),
-            indent=8, label_width=width,
-        ),
-        screen_field(
-            "error" if summary["vcf_duplicate_records"] else "info",
-            "Duplicate VCF records",
-            fraction_text(summary["vcf_duplicate_records"], summary["vcf_records"]),
-            indent=8, label_width=width,
-        ),
-        "",
-        screen_line("genetic", "3. Allele-aware comparison", indent=6),
-        screen_field(
-            "info", "Match key",
-            "chromosome, minimally represented position and unordered allele pair",
-            indent=8, label_width=width,
-        ),
-        screen_line("genetic", "3.1 Common allele-aware variants", indent=8),
-        screen_field(
-            "success", "Total common variants",
-            fraction_text(
-                summary["matched_variants"], summary["variant_union"],
-                "union variants",
-            ), indent=10, label_width=width,
-        ),
-    ])
-    for label, _key, values in variant_groups:
-        lines.append(screen_field(
-            "success" if values["exact_matched_variants"] else "info",
-            "Common %s" % common_labels[_key],
-            fraction_text(
-                values["exact_matched_variants"], values["variant_union"],
-                "union %s" % common_labels[_key],
-            ), indent=12, label_width=width,
-        ))
-
+    for title, rows in metric_groups(analysis):
+        lines.extend([screen_line("analysis", title, indent=6), table(METRIC_HEADERS, rows)])
     match_types = summary["match_types"]
     palindromic = sum(
         int(count)
@@ -1608,241 +1515,14 @@ def _screen_summary(dataset_id: str, analysis: ConcordanceAnalysis, reports: dic
             + "; included in effect, EAF and Z; comparison basis: "
             + basis_description
         )
-    lines.extend([
-        screen_line("genetic", "3.2 Orientation of common variants", indent=8),
-        screen_field("info", "Direct", fraction_text(
-            int(match_types.get("direct", 0)), summary["matched_variants"],
-        ), indent=10, label_width=width),
-        screen_field("info", "Allele-swapped", fraction_text(
-            int(match_types.get("allele_swapped", 0)), summary["matched_variants"],
-        ), indent=10, label_width=width),
-        screen_field("info", "Strand-complement", fraction_text(
-            int(match_types.get("strand_complement", 0)), summary["matched_variants"],
-        ), indent=10, label_width=width),
-        screen_field("info", "Complement-swapped", fraction_text(
-            int(match_types.get("strand_complement_swapped", 0)),
-            summary["matched_variants"],
-        ), indent=10, label_width=width),
-        screen_field(
-            "warning" if palindromic_excluded else "info", "Palindromic",
-            palindromic_message,
-            indent=10, label_width=width,
-        ),
-        screen_line("analysis", "3.3 Statistical concordance", indent=8),
-    ])
-    for label, key, kind in metric_groups:
-        metric = analysis.metric_summary[key]
-        lines.append(screen_field(
-            "warning" if metric["mismatches"] else kind,
-            label, metric_text(metric), indent=10, label_width=width,
-        ))
-    for _variant_label, variant_key, _values in variant_groups:
-        lines.append(screen_line(
-            "analysis", "%s statistics" % statistic_labels[variant_key],
-            indent=10,
-        ))
-        for label, key, kind in metric_groups:
-            metric = analysis.metric_summary_by_variant_type[variant_key][key]
-            lines.append(screen_field(
-                "warning" if metric["mismatches"] else kind,
-                label, metric_text(metric), indent=12, label_width=width,
-            ))
-
-    lines.append(screen_line(
-        "loss", "3.4 Variants failing allele-aware matching", indent=8,
-    ))
-    for source, total_key, count_key in (
-        ("Input unmatched", "input_unique_variants", "input_only_variants"),
-        ("VCF unmatched", "vcf_unique_variants", "vcf_only_variants"),
-    ):
-        lines.append(screen_line("loss", source, indent=10))
-        lines.append(screen_field(
-            "loss" if summary[count_key] else "success", "Total",
-            fraction_text(summary[count_key], summary[total_key]),
-            indent=12, label_width=width,
-        ))
-        type_count_key = (
-            "input_only_variants" if source.startswith("Input")
-            else "vcf_only_variants"
-        )
-        type_total_key = (
-            "input_unique_variants" if source.startswith("Input")
-            else "vcf_unique_variants"
-        )
-        for label, _key, values in variant_groups:
-            lines.append(screen_field(
-                "loss" if values[type_count_key] else "info", label,
-                fraction_text(values[type_count_key], values[type_total_key]),
-                indent=14, label_width=width,
-            ))
-
-    lines.extend([
-        "",
-        screen_line(
-            "analysis",
-            "4. Position diagnostics for allele-unmatched variants only",
-            indent=6,
-        ),
-        screen_field(
-            "info", "Method",
-            "runs only after allele-aware matching fails; position matches do not establish variant identity",
-            indent=8, label_width=width,
-        ),
-        screen_field(
-            "info", "Variant-type strata",
-            "position counts can overlap when a mixed or multiallelic position contains more than one variant type",
-            indent=8, label_width=width,
-        ),
-        screen_field(
-            "count", "Unmatched input positions",
-            f"{position['input_unmatched_positions']:,}",
-            indent=8, label_width=width,
-        ),
-    ])
-    for label, _key, values in variant_groups:
-        lines.append(screen_field(
-            "count", "%s positions" % position_labels[_key],
-            fraction_text(
-                values["input_unmatched_positions"],
-                position["input_unmatched_positions"],
-            ), indent=10, label_width=width,
-        ))
     lines.append(screen_field(
-        "count", "Unmatched VCF positions",
-        f"{position['vcf_unmatched_positions']:,}",
-        indent=8, label_width=width,
+        "warning" if palindromic_excluded else "info", "Palindromic", palindromic_message,
+        indent=10, label_width=width,
     ))
-    for label, _key, values in variant_groups:
+    if "html" in reports:
         lines.append(screen_field(
-            "count", "%s positions" % position_labels[_key],
-            fraction_text(
-                values["vcf_unmatched_positions"],
-                position["vcf_unmatched_positions"],
-            ), indent=10, label_width=width,
+            "info", "Comparison report", Path(reports["html"]).name, indent=6, label_width=width,
         ))
-    lines.append(screen_field(
-        "genetic", "Shared unmatched positions",
-        fraction_text(
-            position["shared_unmatched_positions"],
-            position["unmatched_position_union"],
-            "union positions",
-        ), indent=8, label_width=width,
-    ))
-    for label, _key, values in variant_groups:
-        lines.append(screen_field(
-            "genetic", "%s positions" % position_labels[_key],
-            fraction_text(
-                values["shared_unmatched_positions"],
-                values["unmatched_position_union"],
-                "union %s positions" % position_labels[_key],
-            ), indent=10, label_width=width,
-        ))
-    lines.append(screen_field(
-        "loss", "Input-only unmatched positions",
-        fraction_text(
-            position["input_specific_positions"],
-            position["input_unmatched_positions"],
-        ), indent=8, label_width=width,
-    ))
-    for label, _key, values in variant_groups:
-        lines.append(screen_field(
-            "loss" if values["input_specific_positions"] else "info",
-            "%s positions" % position_labels[_key],
-            fraction_text(
-                values["input_specific_positions"],
-                values["input_unmatched_positions"],
-            ), indent=10, label_width=width,
-        ))
-    lines.append(screen_field(
-        "loss", "VCF-only unmatched positions",
-        fraction_text(
-            position["vcf_specific_positions"],
-            position["vcf_unmatched_positions"],
-        ), indent=8, label_width=width,
-    ))
-    for label, _key, values in variant_groups:
-        lines.append(screen_field(
-            "loss" if values["vcf_specific_positions"] else "info",
-            "%s positions" % position_labels[_key],
-            fraction_text(
-                values["vcf_specific_positions"],
-                values["vcf_unmatched_positions"],
-            ), indent=10, label_width=width,
-        ))
-    lines.extend([
-        screen_field(
-            "analysis", "One-to-one diagnostic pairs",
-            fraction_text(
-                position["unambiguous_position_pairs"],
-                position["shared_unmatched_positions"],
-                "shared positions",
-            ), indent=8, label_width=width,
-        ),
-        screen_field(
-            "warning" if position["ambiguous_shared_positions"] else "info",
-            "Ambiguous shared positions",
-            fraction_text(
-                position["ambiguous_shared_positions"],
-                position["shared_unmatched_positions"],
-            ), indent=8, label_width=width,
-        ),
-        screen_field(
-            "warning" if position["variant_type_mismatch_positions"] else "info",
-            "Variant-type mismatches",
-            fraction_text(
-                position["variant_type_mismatch_positions"],
-                position["shared_unmatched_positions"],
-            ), indent=10, label_width=width,
-        ),
-        screen_field(
-            "warning" if position["multiallelic_ambiguous_positions"] else "info",
-            "Multiallelic positions",
-            fraction_text(
-                position["multiallelic_ambiguous_positions"],
-                position["shared_unmatched_positions"],
-            ), indent=10, label_width=width,
-        ),
-    ])
-    for _variant_label, variant_key, values in variant_groups:
-        lines.append(screen_line(
-            "analysis", "%s diagnostic statistics" % statistic_labels[variant_key],
-            indent=8,
-        ))
-        lines.append(screen_field(
-            "analysis", "Eligible pairs",
-            fraction_text(
-                values["unambiguous_position_pairs"],
-                values["shared_unmatched_positions"],
-            ), indent=10, label_width=width,
-        ))
-        for label, key, kind in metric_groups:
-            diagnostic_label = {
-                "effect": "Effect magnitude",
-                "allele_frequency": "Folded allele frequency",
-                "z_score": "Absolute Z magnitude",
-            }.get(key, label)
-            metric = analysis.position_metric_summary_by_variant_type[variant_key][key]
-            lines.append(screen_field(
-                "warning" if metric["mismatches"] else kind,
-                diagnostic_label, metric_text(metric),
-                indent=10, label_width=width,
-            ))
-
-    lines.extend(["", screen_line("info", "5. Concordance reports", indent=6)])
-    for key, label in (
-        ("summary", "Detailed summary"),
-        ("input_only", "Input-unmatched variants"),
-        ("vcf_only", "VCF-unmatched variants"),
-        ("mismatches", "Statistical mismatches"),
-        ("same_position_matches", "Same-position diagnostics"),
-        ("vcf_duplicates", "Duplicate VCF records"),
-        ("all_matches", "All allele-aware matches"),
-    ):
-        if key in reports:
-            lines.append(screen_field(
-                "info", label, Path(reports[key]).name,
-                indent=8, label_width=width,
-            ))
     print("\n" + "\n".join(lines) + "\n")
 
 
@@ -2111,26 +1791,31 @@ def run_concordance_validation(
         )
         if report_only:
             _report_concordance_findings(analysis)
+        context = {
+            "dataset_id": row.dataset_id,
+            "input_file": str(row.input_file),
+            "vcf": str(vcf),
+            "genome_build": observed_build,
+            "input_build": input_build,
+            "effect_type": effect_type,
+            "se_scale": se_scale,
+            "p_value_type": p_value_type,
+            "frequency_type": (
+                "minor_allele_frequency"
+                if eaf_is_maf is True
+                else "effect_allele_frequency"
+                if eaf_is_maf is False
+                else "unresolved"
+            ),
+            "input_frequency_interpretation": decisions.get("eaf_input_interpretation"),
+            "selected_frequency_source": decisions.get("eaf_selected_source"),
+            "status": analysis.status,
+        }
         reports = {
-            "summary": _write_summary(_summary_rows(analysis, {
-                "dataset_id": row.dataset_id,
-                "input_file": str(row.input_file),
-                "vcf": str(vcf),
-                "genome_build": observed_build,
-                "effect_type": effect_type,
-                "se_scale": se_scale,
-                "p_value_type": p_value_type,
-                "frequency_type": (
-                    "minor_allele_frequency"
-                    if eaf_is_maf is True
-                    else "effect_allele_frequency"
-                    if eaf_is_maf is False
-                    else "unresolved"
-                ),
-                "input_frequency_interpretation": decisions.get("eaf_input_interpretation"),
-                "selected_frequency_source": decisions.get("eaf_selected_source"),
-                "status": analysis.status,
-            }), summary_path, vcf_config["table_delimiter"], vcf_config["table_null_output"]),
+            "summary": _write_summary(
+                _summary_rows(analysis, context), summary_path,
+                vcf_config["table_delimiter"], vcf_config["table_null_output"],
+            ),
             "mismatches": _write_frame(
                 analysis.mismatches,
                 configured_output_path(
@@ -2176,6 +1861,13 @@ def run_concordance_validation(
                     dataset_id=row.dataset_id,
                 ), vcf_config["table_delimiter"], vcf_config["table_null_output"],
             )
+        html_path = configured_output_path(
+            base, output_layout["concordance_html"], dataset_id=row.dataset_id,
+        )
+        reports["html"] = str(write_html_report(
+            render_comparison_report(analysis, context, reports, html_path, settings.model_dump(mode="json")),
+            html_path,
+        ))
         result = {
             "status": analysis.status,
             "summary": analysis.summary,
@@ -2195,7 +1887,7 @@ def run_concordance_validation(
             log.info("Output %s: %s" % (name, path))
         _update_run_manifest(manifest_path, result, log)
         if show_screen:
-            _screen_summary(row.dataset_id, analysis, reports)
+            _screen_summary(row.dataset_id, analysis, reports, context)
         return result
     except Exception as exc:
         error = exc if isinstance(exc, ConcordanceValidationError) else ConcordanceValidationError(str(exc))

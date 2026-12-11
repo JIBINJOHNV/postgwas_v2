@@ -1992,7 +1992,31 @@ def compare_input_partition(
     else:
         palindromic_basis = "strand_consensus_unavailable"
 
+    indel_lengths = pl.col("vcf_alt").str.len_chars() - pl.col("vcf_ref").str.len_chars()
+    vcf_indels = vcf_unique.filter(pl.col("vcf_variant_type") == "indel")
+    insertions = vcf_indels.filter(indel_lengths > 0).height
+    matched_indels = matched.filter(
+        (pl.col("input_variant_type") == "indel") & (pl.col("vcf_variant_type") == "indel")
+    )
+    input_insertions = matched_indels.filter(indel_lengths > 0).height
+    transitions: dict[str, dict[str, int]] = {}
+    for source, target, count in matched.group_by("input_variant_type", "vcf_variant_type").len().iter_rows():
+        transitions.setdefault(source, {})[target] = count
+    same_alleles = (
+        ((pl.col("input_effect_allele") == pl.col("vcf_alt")) & (pl.col("input_other_allele") == pl.col("vcf_ref")))
+        | ((pl.col("input_effect_allele") == pl.col("vcf_ref")) & (pl.col("input_other_allele") == pl.col("vcf_alt")))
+    )
+    representation_changes = matched.filter(
+        (pl.col("input_pos") != pl.col("vcf_pos"))
+        | (~same_alleles & (pl.col("_match_basis") == "listed"))
+    ).height
     summary = {
+        "input_insertions": input_insertions,
+        "input_deletions": matched_indels.height - input_insertions,
+        "vcf_insertions": insertions,
+        "vcf_deletions": vcf_indels.height - insertions,
+        "representation_changes": representation_changes,
+        "matched_type_transitions": transitions,
         "input_rows": input_table.height,
         "input_valid_rows": input_eligible.height,
         "input_unique_variants": input_unique.height,
@@ -2124,6 +2148,11 @@ def combine_concordance_partitions(
 ) -> ConcordanceAnalysis:
     """Combine chromosome analyses without materializing their report tables."""
     count_fields = (
+        "input_insertions",
+        "input_deletions",
+        "vcf_insertions",
+        "vcf_deletions",
+        "representation_changes",
         "input_rows",
         "input_valid_rows",
         "input_unique_variants",
@@ -2147,6 +2176,13 @@ def combine_concordance_partitions(
         field: sum(int(partition[field]) for partition in partition_summaries)
         for field in count_fields
     }
+    transitions: dict[str, dict[str, int]] = {}
+    for partition in partition_summaries:
+        for source, targets in partition["matched_type_transitions"].items():
+            counts = transitions.setdefault(source, {})
+            for target, count in targets.items():
+                counts[target] = counts.get(target, 0) + count
+    summary["matched_type_transitions"] = transitions
     summary["retained_fraction"] = (
         summary["matched_variants"] / summary["input_unique_variants"]
         if summary["input_unique_variants"] else 0.0
