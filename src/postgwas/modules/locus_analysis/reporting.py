@@ -9,16 +9,18 @@ second scientific calculation.
 from __future__ import annotations
 
 from html import escape
+from functools import partial
 import json
 import os
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from postgwas.core.io.reports import render_html_path, write_delimited_report, write_html_report
-from postgwas.core.ui.screen import screen_field, screen_line
+from postgwas.core.ui.screen import screen_field, screen_line, screen_section_lines
 from postgwas.modules.locus_analysis.common import (
     format_reference_exclusion_reasons,
     reference_exclusion_analysis_limitation,
+    reference_exclusion_screen_notice,
     reference_exclusion_reason_items,
     reference_exclusion_reason_label,
 )
@@ -461,7 +463,7 @@ def _chromosomes(values: Sequence[Any]) -> str:
     return ", ".join(labels) if labels else "none"
 
 
-def format_cojo_reference_match(cojo: Mapping[str, Any]) -> str:
+def format_cojo_reference_match(cojo: Mapping[str, Any], *, compact: bool = False) -> str:
     """Explain the validated GWAS/LD-reference overlap without COJO jargon."""
     matched = cojo.get("reference_overlap_variants")
     total = cojo.get("summary_variants")
@@ -473,24 +475,31 @@ def format_cojo_reference_match(cojo: Mapping[str, Any]) -> str:
     elif total is None:
         count_text = "%s matched · total unavailable" % _count(matched)
     else:
-        count_text = "%s of %s" % (_count(matched), _count(total))
+        separator = " / " if compact else " of "
+        count_text = separator.join((_count(matched), _count(total)))
     if fraction is None:
         return "%s · percentage unavailable" % count_text
+    if compact:
+        return "%s (%.2f%%)" % (count_text, 100 * float(fraction))
     return "%s · %.2f%% matched by SNP ID and allele pair" % (
         count_text,
         100 * float(fraction),
     )
 
 
-def format_cojo_output_scope(cojo: Mapping[str, Any]) -> str:
+def format_cojo_output_scope(cojo: Mapping[str, Any], *, compact: bool = False) -> str:
     """Describe which scientifically distinct COJO result tables were made."""
     status = cojo.get("conditional_reconstruction_status")
     if status == "not_requested":
+        if compact:
+            return "Selected signals and joint statistics (.jma)"
         return (
             "selected signals and joint statistics (.jma); "
             "full-genome conditional table (.cma) not generated"
         )
     if status in {"completed", "native_single_command"}:
+        if compact:
+            return "Selected signals (.jma) and conditional results (.cma)"
         return (
             "selected signals and joint statistics (.jma); "
             "full-genome conditional table (.cma) generated"
@@ -505,78 +514,36 @@ def render_ld_clumping_summary(
 ) -> str:
     """Render one concise terminal summary with one configured value column."""
     indent = 6
+    field = partial(screen_field, indent=indent, label_width=label_width)
+    section = partial(screen_section_lines, "genetic", indent=4)
     region = summary.get("region") or {}
     standard = summary.get("standard") or {}
     cojo = summary.get("cojo") or {}
     status = summary["status"]
+    partial_reference = status == "partial_reference"
     lines = [
         "",
         screen_line("analysis", "Locus Analysis summary", indent=2),
-        screen_field(
-            "info", "Dataset", summary["dataset_id"], indent=indent,
-            label_width=label_width,
-        ),
-        screen_field(
-            "genetic", "Genome build", summary["genome_build"], indent=indent,
-            label_width=label_width,
-        ),
-        screen_field(
-            "genetic", "Population", summary["population"], indent=indent,
-            label_width=label_width,
-        ),
-        screen_field(
-            "analysis", "Methods", ", ".join(summary["methods"]),
-            indent=indent, label_width=label_width,
-        ),
-        screen_field(
-            "warning" if status == "partial_reference" else "success",
+        field("info", "Dataset", summary["dataset_id"]),
+        field("genetic", "Genome build", summary["genome_build"]),
+        field("genetic", "Population", summary["population"]),
+        field(
+            "warning" if partial_reference else "success",
             "Run status",
-            (
-                "partial reference · results are not genome-wide"
-                if status == "partial_reference" else status
-            ),
-            indent=indent,
-            label_width=label_width,
+            "Completed · partial LD-reference coverage for standard"
+            if partial_reference else status,
         ),
     ]
     if region:
+        outside = region.get("genome_wide_significant_outside_ld_regions")
+        lines.extend(section("Region-based analysis [region]"))
         lines.extend((
-            "",
-            screen_line("genetic", "Annotated-region method", indent=4),
-            screen_field(
-                "count", "Annotated variants",
-                _count(region.get("annotated_variants")), indent=indent,
-                label_width=label_width,
-            ),
-            screen_field(
-                "genetic", "LD blocks", _count(region.get("ld_blocks")),
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "success", "Significant blocks",
-                _count(region.get("significant_blocks")), indent=indent,
-                label_width=label_width,
-            ),
-            screen_field(
-                (
-                    "warning"
-                    if region.get(
-                        "genome_wide_significant_outside_ld_regions"
-                    )
-                    else "info"
-                ),
-                "Significant outside LD regions",
-                "%s · missing %s_LDblock annotation"
-                % (
-                    _count(
-                        region.get(
-                            "genome_wide_significant_outside_ld_regions"
-                        )
-                    ),
-                    summary["population"],
-                ),
-                indent=indent,
-                label_width=label_width,
+            field("success", "Significant LD blocks", _count(region.get("significant_blocks"))),
+            field("genetic", "LD blocks tested", _count(region.get("ld_blocks"))),
+            field("count", "Annotated variants", _count(region.get("annotated_variants"))),
+            field(
+                "warning" if outside else "info",
+                "Significant outside LD regions", _count(outside),
             ),
         ))
     if standard:
@@ -593,33 +560,29 @@ def render_ld_clumping_summary(
                 f"{reference_word} unavailable"
             )
         skipped_significant = standard.get("skipped_significant_variants")
+        counts = (
+            _count(standard.get("input_significant_variants")),
+            _count(standard.get("significant_variants")),
+            _count(skipped_significant),
+            _count(standard.get("independent_significant_snps")),
+            _count(standard.get("lead_snps")),
+            _count(standard.get("genomic_risk_loci")),
+        )
+        count_width = max(map(len, counts))
+        supplied, retained, excluded, independent, lead, loci = (
+            value.rjust(count_width) for value in counts
+        )
+        lines.extend(section("Standard LD clumping [standard]"))
         lines.extend((
-            "",
-            screen_line("genetic", "FUMA-style standard method", indent=4),
-            "",
-            screen_field(
-                "warning" if coverage == "partial" else "success",
-                "Reference coverage", coverage_value,
-                indent=indent, label_width=label_width,
-            ),
-            "",
-            screen_field(
-                "count", "GWS variants supplied",
-                _count(standard.get("input_significant_variants")),
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "success", "GWS variants passing LD-reference checks",
-                _count(standard.get("significant_variants")), indent=indent,
-                label_width=label_width,
-            ),
-            screen_field(
-                "warning" if skipped_significant else "info",
-                "GWS variants excluded",
-                _count(skipped_significant),
-                indent=indent, label_width=label_width,
-            ),
+            field("genetic", "Genomic risk loci", loci),
+            field("genetic", "Lead SNPs", lead),
+            field("genetic", "Independent significant SNPs", independent),
+            field("count", "GWS variants supplied", supplied),
+            field("success", "GWS variants retained", retained),
+            field("warning" if skipped_significant else "info", "GWS variants excluded", excluded),
         ))
+        if skipped_chromosomes:
+            lines.append(field("warning", "Reference coverage", coverage_value))
         for reason, count in reference_exclusion_reason_items(exclusion_reasons):
             value = _count(count)
             if reason == "missing_chromosome_reference":
@@ -634,67 +597,12 @@ def render_ld_clumping_summary(
                     label_width=label_width - 2,
                 )
             )
-        lines.extend((
-            "",
-            screen_field(
-                "genetic", "Independent significant SNPs",
-                _count(standard.get("independent_significant_snps")),
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "genetic", "Lead SNPs", _count(standard.get("lead_snps")),
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "genetic", "Genomic risk loci",
-                _count(standard.get("genomic_risk_loci")), indent=indent,
-                label_width=label_width,
-            ),
-        ))
-        if exclusion_reasons:
-            lines.extend((
-                "",
-                screen_line(
-                    "analysis",
-                    "Excluded variants relative to reported loci",
-                    indent=indent,
-                ),
-                screen_field(
-                    "warning",
-                    "Outside all locus boundaries",
-                    _count(
-                        standard.get(
-                            "reference_exclusions_outside_reported_locus_boundaries"
-                        )
-                    ),
-                    indent=indent + 2,
-                    label_width=label_width - 2,
-                ),
-                screen_field(
-                    "info",
-                    "Within reported locus boundaries",
-                    "%s · coordinate overlap only"
-                    % _count(
-                        standard.get(
-                            "reference_exclusions_within_reported_locus_boundaries"
-                        )
-                    ),
-                    indent=indent + 2,
-                    label_width=label_width - 2,
-                ),
-            ))
+        if skipped_significant:
             lines.append("")
-            lines.append(
-                screen_field(
-                    "warning",
-                    "Analysis limitation",
-                    reference_exclusion_analysis_limitation(
-                        skipped_significant
-                    ),
-                    indent=indent,
-                    label_width=label_width,
-                )
-            )
+            lines.append(screen_line(
+                "warning", reference_exclusion_screen_notice(skipped_significant),
+                indent=indent,
+            ))
         if standard.get("other_warnings"):
             lines.append(
                 screen_field(
@@ -707,94 +615,45 @@ def render_ld_clumping_summary(
             )
     if cojo:
         warnings = cojo.get("warnings") or ()
-        exclusions = cojo.get("exclusions") or {}
-        overlap_value = format_cojo_reference_match(cojo)
-        overlap_kind = (
-            "warning"
-            if cojo.get("reference_missing_variants")
-            or cojo.get("reference_allele_mismatch_variants")
-            else "success"
-        )
+        reference_samples = cojo.get("reference_samples")
+        missing = cojo.get("reference_missing_variants")
+        mismatches = cojo.get("reference_allele_mismatch_variants")
+        lines.extend(section("GCTA-COJO stepwise selection [cojo-slct]"))
         lines.extend((
-            "",
-            screen_line("genetic", "GCTA-COJO stepwise method", indent=4),
-            "",
-            screen_field(
-                "count", "GWAS variants formatted",
-                _count(cojo.get("summary_variants")), indent=indent,
-                label_width=label_width,
+            field("genetic", "COJO-selected signals", _count(cojo.get("selected_signals"))),
+            field("genetic", "Physical loci", _count(cojo.get("genomic_loci"))),
+            field("info", "Physical grouping distance", "%s bp" % _count(cojo.get("merge_distance_bp"))),
+            field(
+                "warning" if missing or mismatches else "success",
+                "GWAS variants matched to LD reference",
+                format_cojo_reference_match(cojo, compact=True),
             ),
-            screen_field(
-                overlap_kind, "GWAS variants matched to LD reference",
-                overlap_value,
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "count", "LD-reference samples",
-                _count(cojo.get("reference_samples")), indent=indent,
-                label_width=label_width,
-            ),
-            "",
-            screen_field(
-                "genetic", "COJO-selected signals",
-                _count(cojo.get("selected_signals")), indent=indent,
-                label_width=label_width,
-            ),
-            screen_field(
-                "genetic", "Physical loci",
-                _count(cojo.get("genomic_loci")), indent=indent,
-                label_width=label_width,
-            ),
-            screen_field(
-                "info", "Physical grouping distance",
-                "%s bp · applied after GCTA model fitting"
-                % _count(cojo.get("merge_distance_bp")),
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "info", "GCTA model window",
-                "%s kb · not a locus boundary"
-                % _count(cojo.get("gcta_model_window_kb")),
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "info", "Locus index statistic",
-                "%s p value" % cojo.get("index_pvalue"),
-                indent=indent, label_width=label_width,
-            ),
-            screen_field(
-                "info", "COJO output scope",
-                format_cojo_output_scope(cojo),
-                indent=indent, label_width=label_width,
-            ),
+            field("count", "LD-reference samples", _count(reference_samples)),
+            field("info", "COJO output", format_cojo_output_scope(cojo, compact=True)),
         ))
         if cojo.get("gcta_chromosome") is not None:
-            lines.append(screen_field(
-                "warning", "GCTA chromosome restriction",
-                "chr%s · COJO result is chromosome-specific"
-                % cojo["gcta_chromosome"],
-                indent=indent, label_width=label_width,
+            lines.append(field(
+                "warning", "GCTA chromosome restriction", f"chr{cojo['gcta_chromosome']}",
             ))
-        if exclusions.get("mhc_exclusions"):
-            lines.append(screen_field(
-                "info", "Reference variants excluded in MHC",
-                _count(exclusions.get("mhc_exclusions")), indent=indent,
-                label_width=label_width,
+        if warnings:
+            lines.append(field(
+                "warning", "COJO warnings", f"{len(warnings):,} · details in HTML report",
             ))
-        lines.append(screen_field(
-            "warning" if warnings else "info",
-            "COJO warnings",
-            _count(len(warnings)) if warnings else "none",
-            indent=indent, label_width=label_width,
-        ))
-        for index, warning in enumerate(warnings, 1):
-            lines.append(screen_field(
-                "warning",
-                "Warning %d" % index,
-                warning,
-                indent=indent + 2,
-                label_width=label_width - 2,
-            ))
+            threshold = cojo.get("reference_sample_size_warning_threshold")
+            if reference_samples is not None and threshold is not None and reference_samples <= threshold:
+                lines.append(field(
+                    "warning", "LD-reference sample warning",
+                    f"{reference_samples:,} samples · more than {threshold:,} recommended",
+                ))
+            exclusion_list = cojo.get("configured_exclusion_membership") or {}
+            for label, count in (
+                ("GWAS variants absent from LD reference", missing),
+                ("GWAS/reference allele mismatches", mismatches),
+                ("Exclusion IDs absent from GWAS input", exclusion_list.get("missing_summary")),
+                ("Exclusion IDs absent from BIM", exclusion_list.get("missing_reference")),
+            ):
+                if count:
+                    lines.append(field("warning", label, _count(count)))
     outputs = summary["outputs"]
     lines.extend((
         "",
@@ -888,32 +747,26 @@ def _searchable_table_section(
     output_label: str,
     output_file: Any,
     total_rows: Any = None,
+    searchable: bool = True,
 ) -> str:
-    """Render one self-contained searchable table with an audit-file link."""
-    count_id = "%s-count" % table_id
-    return (
-        '<section class="result-table"><h2>%s</h2>'
-        '<p class="section-note">%s</p>'
-        '<div class="result-tools"><label for="%s-filter">Search this '
-        'table</label><input id="%s-filter" type="search" '
-        'data-table-filter="%s" data-count-target="%s" '
-        'placeholder="Chromosome, locus, variant, rsID…">'
-        '<span id="%s">%s rows</span></div>%s'
-        '<p class="full-result-link"><strong>%s:</strong> %s</p>'
-        '</section>'
-        % (
-            escape(title),
-            escape(note),
-            table_id,
-            table_id,
-            table_id,
-            count_id,
-            count_id,
-            _count(len(rows) if total_rows is None else total_rows),
-            _table(columns, rows, table_id=table_id),
-            escape(output_label),
-            render_html_path(output_file),
+    """Render a result table with its audit-file link and optional search."""
+    tools = ""
+    if searchable:
+        count_id = f"{table_id}-count"
+        row_count = _count(len(rows) if total_rows is None else total_rows)
+        tools = (
+            f'<div class="result-tools"><label for="{table_id}-filter">Search this '
+            f'table</label><input id="{table_id}-filter" type="search" '
+            f'data-table-filter="{table_id}" data-count-target="{count_id}" '
+            f'placeholder="Chromosome, locus, variant, rsID…">'
+            f'<span id="{count_id}">{row_count} rows</span></div>'
         )
+    return (
+        f'<section class="result-table"><h2>{escape(title)}</h2>'
+        f'<p class="section-note">{escape(note)}</p>{tools}'
+        f'{_table(columns, rows, table_id=table_id)}'
+        f'<p class="full-result-link"><strong>{escape(output_label)}:</strong> '
+        f'{render_html_path(output_file)}</p></section>'
     )
 
 
@@ -1032,7 +885,7 @@ def _reference_exclusion_locus_section(
         table_id="reference-exclusion-locus-audit",
         output_label="Complete exclusion audit",
         output_file=standard.get("reference_exclusions_file"),
-        total_rows=len(details),
+        searchable=False,
     )
 
 
@@ -1105,6 +958,26 @@ document.querySelectorAll('[data-table-filter]').forEach(function(input) {
 """
 
 
+def render_ld_reference_explanation(region: Mapping[str, Any], standard: Mapping[str, Any]) -> str:
+    """Explain interval annotation and exact-position reference checks together."""
+    outside = region.get("genome_wide_significant_outside_ld_regions")
+    reasons = standard.get("reference_exclusion_reasons") or {}
+    missing = reasons.get("missing_from_reference")
+    if outside is None or not missing:
+        return ""
+    return (
+        '<div class="notice" id="ld-reference-explanation">'
+        '<strong>LD-block annotation and pairwise LD coverage:</strong> '
+        'Region-based analysis counts significant variants without an LD-block annotation (%s). '
+        'It assigns blocks using genomic intervals. Standard clumping checks each significant '
+        'variant against the pairwise LD reference inventory at its exact chromosome and position. '
+        'Positions absent from that inventory (%s) are excluded from standard clumping because '
+        'their pairwise LD cannot be assessed, even when they fall inside an annotated LD block. '
+        'Overlap with a reported locus boundary indicates coordinate overlap only.</div>'
+        % (escape(_count(outside)), escape(_count(missing)))
+    )
+
+
 def render_ld_clumping_html(summary: Mapping[str, Any]) -> str:
     """Render a self-contained detailed report from validated result metadata."""
     region = summary.get("region") or {}
@@ -1128,6 +1001,10 @@ def render_ld_clumping_html(summary: Mapping[str, Any]) -> str:
     if standard:
         cards.extend((
             (
+                "GWS submitted to standard clumping",
+                _count(standard.get("input_significant_variants")),
+            ),
+            (
                 "GWS passing LD-reference checks",
                 _count(standard.get("significant_variants")),
             ),
@@ -1139,12 +1016,16 @@ def render_ld_clumping_html(summary: Mapping[str, Any]) -> str:
             ("Lead SNPs", _count(standard.get("lead_snps"))),
             ("Genomic risk loci", _count(standard.get("genomic_risk_loci"))),
             (
-                "Excluded outside locus boundaries",
+                "Excluded outside all reported locus boundaries",
                 _count(
                     standard.get(
                         "reference_exclusions_outside_reported_locus_boundaries"
                     )
                 ),
+            ),
+            (
+                "Excluded inside reported locus boundaries (coordinate only)",
+                _count(standard.get("reference_exclusions_within_reported_locus_boundaries")),
             ),
         ))
     if cojo:
@@ -1157,7 +1038,7 @@ def render_ld_clumping_html(summary: Mapping[str, Any]) -> str:
             ("COJO physical loci", _count(cojo.get("genomic_loci"))),
             ("COJO reference samples", _count(cojo.get("reference_samples"))),
         ))
-    metrics = '<div class="metrics">%s</div>' % "".join(
+    metrics = '<h2>Results at a glance</h2><div class="metrics">%s</div>' % "".join(
         '<div class="metric"><div class="metric-label">%s</div>'
         '<div class="metric-value">%s</div></div>'
         % (escape(label), escape(value)) for label, value in cards
@@ -1197,6 +1078,7 @@ def render_ld_clumping_html(summary: Mapping[str, Any]) -> str:
             '<div class="notice"><strong>Annotated-region analysis:</strong> '
             'standard LD-reference clumping was not selected for this run.</div>'
         )
+    status_notice += render_ld_reference_explanation(region, standard)
     if cojo.get("conditional_reconstruction_status") == "not_requested":
         status_notice += (
             '<div class="notice"><strong>COJO output scope:</strong> '

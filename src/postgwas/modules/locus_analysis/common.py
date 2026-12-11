@@ -146,25 +146,21 @@ _REFERENCE_EXCLUSION_DISPLAY = {
         "Chromosome LD reference unavailable",
         "on a chromosome with an unavailable LD reference",
         "on chromosomes with unavailable LD references",
-        "chromosome reference unavailable",
     ),
     "missing_from_reference": (
         "Position not found in LD reference",
         "not found at its exact chromosome/position in the LD reference",
         "not found at their exact chromosome/position in the LD reference",
-        "not found",
     ),
     "allele_mismatch": (
         "Alleles do not match LD reference",
         "allele mismatch with the LD reference",
         "allele mismatches with the LD reference",
-        "allele mismatch",
     ),
     "below_reference_maf": (
         "Below reference MAF threshold",
         "below the reference MAF threshold",
         "below the reference MAF threshold",
-        "below MAF",
     ),
 }
 
@@ -215,20 +211,11 @@ def format_reference_exclusion_reasons(
     return " · ".join(parts) if parts else "none"
 
 
-def format_compact_reference_exclusion_counts(
-    reason_counts: Mapping[str, int],
-) -> str:
-    """Format a short label-first reason breakdown for live progress rows."""
-    parts = []
-    for reason, count in reference_exclusion_reason_items(reason_counts):
-        display = _REFERENCE_EXCLUSION_DISPLAY.get(reason)
-        label = (
-            display[3]
-            if display is not None
-            else reference_exclusion_reason_label(reason)
-        )
-        parts.append(f"{label} {count:,}")
-    return " · ".join(parts) if parts else "none"
+def reference_exclusion_screen_notice(count: int) -> str:
+    """Explain why excluded variants could not contribute to clumping."""
+    count = int(count)
+    noun = "variant" if count == 1 else "variants"
+    return f"Missing usable LD prevented clumping for {count:,} GWS {noun}."
 
 
 def reference_exclusion_analysis_limitation(count: int) -> str:
@@ -279,7 +266,6 @@ __all__ = [
     "chromosome_expression",
     "chromosome_sort_key",
     "exclude_mhc",
-    "format_compact_reference_exclusion_counts",
     "format_reference_exclusion_reasons",
     "function_error",
     "normalise_chromosome",
@@ -288,6 +274,7 @@ __all__ = [
     "reference_exclusion_reason_counts",
     "reference_exclusion_reason_items",
     "reference_exclusion_reason_label",
+    "reference_exclusion_screen_notice",
 ]
 
 

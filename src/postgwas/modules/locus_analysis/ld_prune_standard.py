@@ -20,12 +20,11 @@ from postgwas.modules.locus_analysis.common import (  # noqa: F401 - re-exported
     chromosome_expression,
     chromosome_sort_key,
     exclude_mhc,
-    format_compact_reference_exclusion_counts,
     function_error,
     read_locus_projection,
     standard_query_columns,
     normalise_chromosome,
-    reference_exclusion_analysis_limitation,
+    reference_exclusion_screen_notice,
     reference_exclusion_reason_counts,
     reference_exclusion_reason_items,
     reference_exclusion_reason_label,
@@ -2577,19 +2576,8 @@ def _compact_chromosome_labels(chromosomes):
     return ", ".join(compact) if compact else "none"
 
 
-def _print_chromosome_progress(
-    chrom,
-    progress,
-    warning_count,
-    reference_exclusion_reasons=None,
-):
-    """Print only chromosome outcomes that require live user attention."""
-    reference_exclusion_reasons = reference_exclusion_reasons or {}
-    reference_exclusions = sum(reference_exclusion_reasons.values())
-    other_warnings = max(0, warning_count - reference_exclusions)
-    status = progress["status"]
-    if status == "no_significant_variants" and warning_count == 0:
-        return
+def _validate_chromosome_counts(chrom, progress, reference_exclusions):
+    """Reconcile significant variants before publishing chromosome results."""
     retained_significant = progress["significant"]
     input_significant = progress.get(
         "input_significant",
@@ -2598,7 +2586,7 @@ def _print_chromosome_progress(
     if input_significant != retained_significant + reference_exclusions:
         raise PipelineStageError(
             "08 chromosome execution",
-            "_print_chromosome_progress",
+            "_validate_chromosome_counts",
             "Chromosome GWS input, retained, and exclusion counts do not "
             "reconcile",
             chromosome=chrom,
@@ -2606,50 +2594,6 @@ def _print_chromosome_progress(
             retained_significant=retained_significant,
             excluded_significant=reference_exclusions,
         )
-    clumping_outcome = (
-        f"independent {progress['independent']:,} · "
-        f"lead {progress['lead']:,} · loci {progress['loci']:,}"
-    )
-    lines = [
-        screen_field(
-            "warning" if warning_count or progress["loci"] == 0 else "success",
-            f"chr{normalise_chromosome(chrom)} GWS variants",
-            f"{input_significant:,} input · {retained_significant:,} retained · "
-            f"{reference_exclusions:,} excluded",
-            indent=6,
-            label_width=24,
-        ),
-        screen_field(
-            "genetic",
-            "Clumping results",
-            clumping_outcome,
-            indent=8,
-            label_width=22,
-        ),
-    ]
-    if reference_exclusions:
-        lines.append(
-            screen_field(
-                "warning",
-                "Excluded GWS variants",
-                format_compact_reference_exclusion_counts(
-                    reference_exclusion_reasons
-                ),
-                indent=8,
-                label_width=22,
-            )
-        )
-    if other_warnings:
-        lines.append(
-            screen_field(
-                "warning",
-                "Other warnings",
-                f"{other_warnings:,} · see detailed log",
-                indent=8,
-                label_width=22,
-            )
-        )
-    print("\n".join(lines), end="\n\n", flush=True)
 
 
 def _print_clumping_summary(
@@ -2749,7 +2693,7 @@ def _print_clumping_summary(
         ("count", "GWS variants supplied", "input_significant"),
         (
             "success",
-            "GWS variants passing LD-reference checks",
+            "GWS variants retained",
             "significant",
         ),
     ):
@@ -2806,7 +2750,7 @@ def _print_clumping_summary(
             screen_field(
                 "warning",
                 "Analysis limitation",
-                reference_exclusion_analysis_limitation(reference_exclusions),
+                reference_exclusion_screen_notice(reference_exclusions),
                 indent=6,
                 label_width=label_width,
             )
@@ -3119,6 +3063,9 @@ def ld_clump_standard(
                         other_warnings = max(
                             0, warning_count - len(chromosome_exclusions)
                         )
+                        _validate_chromosome_counts(
+                            chrom, progress, len(chromosome_exclusions),
+                        )
                         chromosome_progress.append(
                             {
                                 "chrom": chrom,
@@ -3130,12 +3077,6 @@ def ld_clump_standard(
                                 "reference_exclusion_reasons": exclusion_reasons,
                                 **progress,
                             }
-                        )
-                        _print_chromosome_progress(
-                            chrom,
-                            progress,
-                            warning_count,
-                            exclusion_reasons,
                         )
                         if logger is not None:
                             # The canonical log otherwise records nothing about

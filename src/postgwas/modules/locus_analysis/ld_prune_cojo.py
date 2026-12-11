@@ -577,6 +577,12 @@ def run_cojo_loci(args, preflight, *, ctx, step) -> dict[str, Any]:
         "reference_samples": gcta_result.metrics.get(
             "reference_samples"
         ),
+        "reference_sample_size_warning_threshold": (
+            cojo_module.input_validation.reference_sample_size_warning_threshold
+        ),
+        "configured_exclusion_membership": (
+            (gcta_result.metrics.get("snp_lists") or {}).get("exclude")
+        ),
         "gcta_version": gcta_result.metrics.get("gcta_version"),
         "execution_strategy": gcta_result.metrics.get(
             "execution_strategy"

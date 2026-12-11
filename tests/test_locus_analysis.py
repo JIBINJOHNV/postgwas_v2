@@ -186,3 +186,132 @@ def test_finemap_help_accepts_all_locus_methods():
     assert "--ld-region-dir" in options
     assert "--cojo-reference-prefix" in options
     assert "--ld-folder" in options
+
+
+def test_terminal_summary_separates_methods_and_aligns_standard_counts():
+    from rich.cells import cell_len
+
+    from postgwas.modules.locus_analysis.reporting import render_ld_clumping_summary
+
+    summary = {
+        "dataset_id": "STUDY",
+        "genome_build": "GRCh37",
+        "population": "EUR",
+        "methods": ["region", "standard", "cojo-slct"],
+        "status": "partial_reference",
+        "outputs": {"summary_csv": "summary.csv", "html_report": "report.html"},
+        "region": {
+            "significant_blocks": 28,
+            "ld_blocks": 1697,
+            "annotated_variants": 6733182,
+            "genome_wide_significant_outside_ld_regions": 0,
+        },
+        "cojo": {
+            "selected_signals": 29,
+            "genomic_loci": 29,
+            "merge_distance_bp": 250000,
+            "reference_overlap_variants": 6732856,
+            "summary_variants": 6763786,
+            "reference_overlap_fraction": 6732856 / 6763786,
+            "reference_samples": 503,
+            "reference_sample_size_warning_threshold": 4000,
+            "reference_missing_variants": 30930,
+            "configured_exclusion_membership": {"missing_summary": 37101, "missing_reference": 0},
+            "conditional_reconstruction_status": "not_requested",
+            "warnings": ["Full reference warning", "Full overlap warning", "Full exclusion warning"],
+        },
+        "standard": {
+            "reference_coverage_status": "partial",
+            "input_significant_variants": 1427,
+            "significant_variants": 1418,
+            "skipped_significant_variants": 9,
+            "independent_significant_snps": 77,
+            "lead_snps": 33,
+            "genomic_risk_loci": 27,
+            "reference_exclusion_reasons": {"missing_from_reference": 9},
+        },
+    }
+    screen = render_ld_clumping_summary(summary, label_width=42)
+    _, region = screen.split("Region-based analysis [region]")
+    region, standard = region.split("Standard LD clumping [standard]")
+    standard, cojo = standard.split("GCTA-COJO stepwise selection [cojo-slct]")
+    assert "partial LD-reference coverage for standard" in screen
+    assert "Significant LD blocks" in region
+    assert "Genomic risk loci" not in region
+    assert "COJO-selected signals" not in standard
+    assert "COJO-selected signals" in cojo and "Physical loci" in cojo
+    assert "6,732,856 / 6,763,786 (99.54%)" in cojo
+    assert "503 samples · more than 4,000 recommended" in cojo
+    assert "30,930" in cojo and "37,101" in cojo
+    assert "3 · details in HTML report" in cojo
+    assert "Full reference warning" not in cojo
+
+    rows = [
+        line for line in standard.splitlines()
+        if any(label in line for label in (
+            "GWS variants supplied", "GWS variants retained",
+            "GWS variants excluded", "Independent significant SNPs",
+            "Lead SNPs", "Genomic risk loci",
+        ))
+    ]
+    assert [row.split(" : ")[1].strip() for row in rows] == [
+        "27", "33", "77", "1,427", "1,418", "9",
+    ]
+    assert len({cell_len(row.split(" : ")[0]) for row in rows}) == 1
+    assert len({cell_len(row) for row in rows}) == 1
+    assert "Position not found in LD reference" in screen
+    assert "Missing usable LD prevented clumping for 9 GWS variants." in screen
+
+
+def test_report_explains_zero_outside_blocks_and_nine_missing_reference_positions():
+    from postgwas.modules.locus_analysis.reporting import render_ld_reference_explanation
+
+    region = {"genome_wide_significant_outside_ld_regions": 0}
+    standard = {"reference_exclusion_reasons": {"missing_from_reference": 9}}
+
+    notice = render_ld_reference_explanation(region, standard)
+    assert "without an LD-block annotation (0)" in notice
+    assert "Positions absent from that inventory (9)" in notice
+    assert "their pairwise LD cannot be assessed" in notice
+    assert "coordinate overlap only" in notice
+    assert render_ld_reference_explanation({}, standard) == ""
+    assert render_ld_reference_explanation(region, {}) == ""
+
+
+def test_html_overview_displays_both_standard_exclusion_boundary_counts():
+    from postgwas.modules.locus_analysis.reporting import render_ld_clumping_html
+
+    summary = {
+        "dataset_id": "STUDY",
+        "genome_build": "GRCh37",
+        "population": "EUR",
+        "methods": ["standard"],
+        "status": "partial_reference",
+        "inputs": {},
+        "execution": {},
+        "scientific_policy": {},
+        "outputs": {},
+        "standard": {
+            "input_significant_variants": 12,
+            "significant_variants": 9,
+            "skipped_significant_variants": 3,
+            "genomic_risk_loci": 2,
+            "reference_exclusions_within_reported_locus_boundaries": 2,
+            "reference_exclusions_outside_reported_locus_boundaries": 1,
+            "_reference_exclusion_details": [
+                {"canonical_id": "1_100_A_G", "reported_locus_boundary_status": "inside_reported_locus_boundary"},
+                {"canonical_id": "1_110_A_C", "reported_locus_boundary_status": "inside_reported_locus_boundary"},
+                {"canonical_id": "1_200_C_T", "reported_locus_boundary_status": "outside_all_reported_locus_boundaries"},
+            ],
+        },
+    }
+    report = render_ld_clumping_html(summary)
+    overview = report.split("Results at a glance", 1)[1].split("<section>", 1)[0]
+    assert "GWS submitted to standard clumping</div><div class=\"metric-value\">12" in overview
+    assert "GWS excluded</div><div class=\"metric-value\">3" in overview
+    assert "Excluded outside all reported locus boundaries</div><div class=\"metric-value\">1" in overview
+    assert "Excluded inside reported locus boundaries (coordinate only)</div><div class=\"metric-value\">2" in overview
+    assert 'id="reference-exclusion-locus-audit"' in report
+    assert 'data-table-filter="reference-exclusion-locus-audit"' not in report
+    assert "Outside all reported locus boundaries" in report
+    assert "Inside reported locus boundary" in report

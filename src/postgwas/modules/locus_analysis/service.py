@@ -1214,25 +1214,6 @@ def run_ld_clump_direct(
                 step.set_rows(standard_result.get("genomic_risk_loci"))
                 step.outcome(
                     "Completed both LD clumping passes and genomic-locus definition.",
-                    fields=[
-                        (
-                            "success",
-                            "GWS variants passing LD-reference checks",
-                            standard_result.get("significant_variants"),
-                        ),
-                        (
-                            "genetic", "Independent significant SNPs",
-                            standard_result.get("independent_significant_snps"),
-                        ),
-                        (
-                            "genetic", "Lead SNPs",
-                            standard_result.get("lead_snps"),
-                        ),
-                        (
-                            "genetic", "Genomic risk loci",
-                            standard_result.get("genomic_risk_loci"),
-                        ),
-                    ],
                     status=standard_result.get("status"),
                     reference_coverage_status=standard_result.get(
                         "reference_coverage_status"
