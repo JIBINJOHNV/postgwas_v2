@@ -315,3 +315,102 @@ def test_html_overview_displays_both_standard_exclusion_boundary_counts():
     assert 'data-table-filter="reference-exclusion-locus-audit"' not in report
     assert "Outside all reported locus boundaries" in report
     assert "Inside reported locus boundary" in report
+
+
+def test_formatter_shares_one_vcf_query_with_locus_methods_and_resumes(tmp_path, monkeypatch):
+    import shutil
+    from argparse import Namespace
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import pytest
+
+    from postgwas.core.contracts import RunContext
+    from postgwas.modules.formatting import table
+    from postgwas.modules.formatting.service import run_formatter_direct
+    from postgwas.modules.locus_analysis import common
+    from postgwas.modules.locus_analysis.ld_prune_region import ld_clump_by_regions
+    from postgwas.modules.locus_analysis.ld_prune_standard import vcf_to_standard_ldclump
+    from postgwas.pipeline import runners
+
+    bcftools = shutil.which("bcftools")
+    if bcftools is None:
+        pytest.skip("bcftools is required for formatter and locus output parity")
+    fixture = Path(__file__).parent / "fixtures/formatting/harmonised.vcf"
+    source = tmp_path / "annotated.vcf"
+    source.write_text(fixture.read_text().replace(
+        "#CHROM", '##INFO=<ID=EUR_LDblock,Number=1,Type=String,Description="EUR block">\n#CHROM',
+        1,
+    ).replace("PASS\t.\tES:", "PASS\tEUR_LDblock=EUR-1_0_500\tES:", 1))
+    configuration = load_configuration(cli_overrides={
+        "modules.locus_analysis.methods": ["region", "standard", "cojo-slct"],
+    })
+    locus = configuration.modules.locus_analysis
+
+    def args(directory):
+        return Namespace(
+            vcf=str(source), dataset_id="STUDY", output_directory=str(directory),
+            format=["gcta_gene"], bcftools=bcftools, resume=True,
+        )
+
+    baseline = run_formatter_direct(args(tmp_path / "baseline"), include_html=False)
+    calls = []
+    query = table.extract_vcf_table
+
+    def counted_query(*args, **kwargs):
+        calls.append(args[3])
+        return query(*args, **kwargs)
+
+    monkeypatch.setattr(table, "extract_vcf_table", counted_query)
+    monkeypatch.setattr(runners, "_validate_current_pipeline_vcf", lambda *a: None)
+    monkeypatch.setattr(runners, "configure_reference_variant_identifiers", lambda *a: None)
+
+    def run_pipeline_formatter():
+        pipeline_args = args(tmp_path / "shared")
+        pipeline_args.modules = ["locus_analysis", "formatter"]
+        pipeline_args.clumping_methods = locus.methods
+        evidence = SimpleNamespace(resources=SimpleNamespace(
+            configuration=configuration,
+            cojo_reference_validation=SimpleNamespace(prefix=tmp_path / "reference"),
+        ))
+        ctx = RunContext(validations={"locus_analysis": evidence})
+        result = runners.run_formatter_runner(pipeline_args, ctx)
+        assert ctx["formatter"] == result
+        return result
+
+    result = run_pipeline_formatter()
+    gcta = result["gcta_gene"]
+    assert len(calls) == 1
+    assert list(calls[0].values()).count("%INFO/EUR_LDblock") == 1
+    assert Path(gcta["summary_statistics_input_file"]).read_bytes() == Path(
+        baseline["gcta_gene"]["summary_statistics_input_file"]
+    ).read_bytes()
+
+    shared = gcta["locus_projection"]
+    region, standard, rows = common.formatter_locus_projections(shared, locus)
+    assert rows == gcta["rows_in"]
+    assert region["EUR_LDblock"].null_count() > 0
+    assert region["EUR_LDblock"][0] == "EUR-1_0_500"
+
+    def run_locus_components(directory, region_projection=None, standard_projection=None):
+        region_results = ld_clump_by_regions(
+            source, str(directory), "STUDY", population="EUR", bcftools=bcftools,
+            configuration=locus, projection=region_projection,
+        )
+        standard_file, _ = vcf_to_standard_ldclump(
+            source, str(directory), "STUDY", bcftools,
+            configuration=locus, projection=standard_projection,
+        )
+        return (
+            Path(region_results["ldpruned_sig_file"]).read_bytes(),
+            region_results["genome_wide_significant_outside_ld_regions"],
+            Path(standard_file).read_bytes(),
+        )
+
+    assert run_locus_components(tmp_path / "shared-locus", region, standard) == run_locus_components(
+        tmp_path / "separate-locus",
+    )
+    resumed = run_pipeline_formatter()
+    assert resumed["gcta_gene"]["resumed"]
+    assert resumed["gcta_gene"]["locus_projection"] == shared
+    assert len(calls) == 1

@@ -91,8 +91,13 @@ def _pipeline_checkpoint(
     arguments_before = checkpoint_namespace(args)
     content_arguments = checkpoint_content_namespace(args)
     context_before = context.snapshot()
+    resolved = checkpoint_content_configuration(configuration)
+    formatter_runtime = resolved.get("modules", {}).get("formatting", {}).get("runtime", {})
+    # This optional handoff must not invalidate checkpoints for other workflows.
+    if formatter_runtime.get("locus_projection") is None:
+        formatter_runtime.pop("locus_projection", None)
     checkpoint_configuration = {
-        "resolved_configuration": checkpoint_content_configuration(configuration),
+        "resolved_configuration": resolved,
         "plan": {
             "requested_modules": plan.requested_modules,
             "active_modules": plan.active_modules,
@@ -101,6 +106,16 @@ def _pipeline_checkpoint(
         "arguments_before": encode_checkpoint_value(content_arguments),
         "context_before": encode_checkpoint_value(context_before),
     }
+    if module_name == "formatter":
+        from postgwas.modules.locus_analysis.common import uses_formatter_locus_projection
+        from postgwas.pipeline.runners import _formatter_consumers_for_current_vcf
+
+        consumers, _ = _formatter_consumers_for_current_vcf(args, context)
+        validation = context.validation("locus_analysis")
+        if "locus_analysis" in consumers and validation is not None:
+            locus = validation.resources.configuration.modules.locus_analysis
+            if uses_formatter_locus_projection(locus.methods):
+                checkpoint_configuration["formatter_locus_projection"] = True
     # A categorical CLI value can equal an output directory or one of its
     # parents. Prune the output subtree during implicit directory expansion while
     # retaining explicitly referenced upstream files below it.

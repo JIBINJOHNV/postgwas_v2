@@ -283,6 +283,11 @@ def region_block_column(population: str) -> str:
     return f"{population}_LDblock"
 
 
+def uses_formatter_locus_projection(methods):
+    """Identify locus plans that can share the COJO formatter extraction."""
+    return "cojo-slct" in methods and ("region" in methods or "standard" in methods)
+
+
 def region_query_columns(configuration, population):
     """Map the region analysis columns to configured VCF expressions."""
     fields = configuration.vcf_fields
@@ -332,12 +337,8 @@ def read_locus_projection(
         validated_sample=validated_sample,
     )
     try:
-        return pl.read_csv(
-            working_path,
-            separator=settings.delimiter,
-            null_values=settings.null_values,
-            infer_schema_length=settings.infer_schema_length,
-            schema_overrides={column: pl.String for column in columns},
+        return load_locus_projection(
+            working_path, columns, configuration, delimiter=settings.delimiter,
         )
     finally:
         path = Path(working_path)
@@ -348,10 +349,47 @@ def read_locus_projection(
             pass
 
 
+def load_locus_projection(path, columns, configuration, *, delimiter):
+    """Read the original VCF tokens with the locus-analysis null conventions."""
+    return pl.read_csv(
+        path,
+        columns=list(columns),
+        separator=delimiter,
+        null_values=configuration.table.null_values,
+        infer_schema_length=0,
+    )
+
+
 def remap_locus_projection(projection, source_columns, target_columns):
     """Reuse columns with identical configured expressions under new aliases."""
     by_expression = {expression: name for name, expression in source_columns.items()}
     return projection.select(
         pl.col(by_expression[expression]).alias(name)
         for name, expression in target_columns.items()
+    )
+
+
+def formatter_locus_projections(shared, configuration):
+    """Load the formatter table once and expose only the selected method inputs."""
+    region = (
+        region_query_columns(configuration, configuration.population.value)
+        if "region" in configuration.methods else {}
+    )
+    standard = (
+        standard_query_columns(configuration)
+        if "standard" in configuration.methods else {}
+    )
+    requested = region | standard
+    available = {expression: name for name, expression in shared["columns"].items()}
+    expressions = dict.fromkeys(requested.values())
+    if not expressions.keys() <= available.keys():
+        raise LDClumpingError("Formatter locus projection is missing required VCF fields.")
+    columns = {available[expr]: expr for expr in expressions}
+    projection = load_locus_projection(
+        shared["path"], columns, configuration, delimiter=shared["delimiter"],
+    )
+    return (
+        remap_locus_projection(projection, columns, region) if region else None,
+        remap_locus_projection(projection, columns, standard) if standard else None,
+        projection.height,
     )

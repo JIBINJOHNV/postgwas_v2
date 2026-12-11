@@ -281,6 +281,13 @@ evidence about LD independence.
 When `cojo-slct` is selected, the formatter prepares the GCTA `.ma` input.
 PostGWAS inspects the PLINK BIM file to choose a compatible SNP ID convention.
 
+When COJO runs with region-based analysis or standard clumping, the formatter
+uses one annotated-VCF query for both the GCTA `.ma` file and a shared locus
+input table. The table retains the original VCF values before COJO applies its
+variant-ID and duplicate rules. PostGWAS checkpoints both files for resume.
+If the formatter and locus analysis are configured with different VCF
+inclusion expressions, they use separate extractions to preserve each filter.
+
 | Option | What it does | Default |
 | --- | --- | --- |
 | `--variant-id-type {rsid,unique}` | Sets the ID convention for explicitly selected formatter formats. The pipeline checks the GCTA input convention against the BIM for `cojo-slct`. | Formatter default `rsid`. |

@@ -57,6 +57,8 @@ def load_harmonised_vcf(
 ) -> pl.DataFrame | tuple[pl.DataFrame, dict[str, str | list[str]]]:
     """Validate and parse one PostGWAS-harmonised VCF without re-harmonising."""
     columns = dict(config.vcf_fields.root)
+    projection = config.runtime.locus_projection
+    query_columns = projection.columns.root if projection is not None else columns
     canonical = config.canonical_columns
     header_evidence = validated_header_evidence
     if header_evidence is None:
@@ -80,7 +82,7 @@ def load_harmonised_vcf(
         vcf_path,
         work_table,
         str(header_evidence["postgwas_dataset_id"]),
-        columns,
+        query_columns,
         bcftools,
         delimiter=config.runtime.table_delimiter,
         io_buffer_bytes=config.runtime.io_buffer_bytes,
@@ -92,12 +94,12 @@ def load_harmonised_vcf(
         purpose="Extracting harmonised GWAS-VCF fields for formatting",
     )
     try:
-        string_schema = {name: pl.String for name in columns}
         frame = pl.read_csv(
             work_table,
             separator=config.runtime.table_delimiter,
             null_values=config.runtime.input_null_values,
-            schema=string_schema,
+            columns=list(columns),
+            infer_schema_length=0,
             low_memory=True,
             ignore_errors=False,
         )

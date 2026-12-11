@@ -12,7 +12,9 @@ from postgwas.config import (
     write_resolved_configuration,
 )
 from postgwas.config.cli_overrides import explicit_overrides
-from postgwas.config.models.modules.formatting import FormattingSampleSizeRole
+from postgwas.config.models.modules.formatting import (
+    FormattingLocusProjection, FormattingSampleSizeRole,
+)
 from postgwas.core.pipeline_logging import PipelineLogger, write_log_record
 from postgwas.core.paths import configured_output_path, resolve_executable
 from postgwas.core.preflight import require_unchanged_preflight_files
@@ -543,6 +545,45 @@ def _log_ldsc_sample_prevalence(logger, result, module):
     )
 
 
+def _configure_locus_projection(module, locus, *, dataset_id, logger):
+    """Add only the VCF expressions needed by the selected locus methods."""
+    from postgwas.modules.locus_analysis.common import (
+        region_query_columns,
+        standard_query_columns,
+    )
+
+    if module.vcf_include_expression != locus.table.biallelic_include_expression:
+        logger.record(
+            "DECIDE", "formatter_locus_projection",
+            action="separate_extraction", reason="different_configured_vcf_filters",
+        )
+        return
+    columns = dict(module.vcf_fields.root)
+    expressions = set(columns.values())
+    region = "region" in locus.methods
+    population = locus.population.value
+    required = (
+        region_query_columns(locus, population) if region else standard_query_columns(locus)
+    )
+    if region and "standard" in locus.methods:
+        required.update(standard_query_columns(locus))
+    for name, expression in required.items():
+        if expression in expressions:
+            continue
+        while name in columns:
+            name = f"locus_{name}"
+        columns[name] = expression
+        expressions.add(expression)
+    pattern = (
+        locus.output_layout.region_working_table if region
+        else locus.output_layout.standard_working_table
+    )
+    module.runtime.locus_projection = FormattingLocusProjection(
+        columns=columns,
+        output_file=pattern.format(dataset_id=dataset_id, population=population),
+    )
+
+
 def run_formatter_direct(
     args,
     ctx=None,
@@ -550,6 +591,7 @@ def run_formatter_direct(
     configuration=None,
     emit_terminal_summary: bool = True,
     include_html: bool = True,
+    locus=None,
 ):
     """Create all requested tool inputs from one checked VCF extraction."""
     pipeline_mode = ctx is not None
@@ -678,6 +720,8 @@ def run_formatter_direct(
         module = module.model_copy(update={
             "variant_identifiers": identifier_policy,
         })
+        if locus is not None and "gcta_gene" in selected:
+            _configure_locus_projection(module, locus, dataset_id=dataset_id, logger=logger)
         configuration.modules.formatting = module
         output_destinations = _validate_output_destinations(
             output_directory,
@@ -1394,6 +1438,17 @@ def run_formatter_direct(
                 path=str(html_report_path),
                 evidence_source="validated_formatter_result_metadata",
             )
+        projection = module.runtime.locus_projection
+        if projection is not None:
+            path = Path(output_destinations["gcta_gene.locus_projection"])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            work_table.replace(path)
+            results["gcta_gene"]["locus_projection"] = {
+                "path": str(path),
+                "columns": projection.columns.root,
+                "delimiter": module.runtime.table_delimiter,
+            }
+            logger.record("OUTPUT", "formatter_locus_projection", path=str(path), rows=frame.height)
         write_formatter_completion_manifest(
             output_directory=output_directory,
             dataset_id=dataset_id,

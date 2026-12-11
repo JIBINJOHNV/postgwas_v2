@@ -535,6 +535,13 @@ class FormattingStudyDesign(StrictModel):
         return values
 
 
+class FormattingLocusProjection(StrictModel):
+    """Internal pipeline contract for the shared, untransformed VCF table."""
+
+    columns: FormattingVcfFields
+    output_file: str
+
+
 class FormattingRuntimeConfig(StrictModel):
     log_file: str
     html_report_file: str | None
@@ -549,6 +556,7 @@ class FormattingRuntimeConfig(StrictModel):
     output_null_value: str
     compressed_suffixes: list[str]
     io_buffer_bytes: int = Field(gt=0)
+    locus_projection: FormattingLocusProjection | None = None
 
     @field_validator(
         "log_file", "resolved_config_file",

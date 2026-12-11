@@ -339,7 +339,10 @@ def run_formatter_runner(args, ctx):
             "GCTA gene formatter preparation requires completed pipeline "
             "resource preflight evidence."
         )
+    shared_locus = {}
     if "locus_analysis" in active_modules:
+        from postgwas.modules.locus_analysis.common import uses_formatter_locus_projection
+
         locus_analysis = load_module_configuration(
             "locus_analysis",
             getattr(args, "run_config", None),
@@ -356,6 +359,8 @@ def run_formatter_runner(args, ctx):
             # The formatter needs the existing GCTA consumer contract, but the
             # standalone GCTA pipeline module is not added to the execution plan.
             active_modules.append("gcta_cojo")
+        if uses_formatter_locus_projection(locus_analysis.methods):
+            shared_locus["locus"] = locus_analysis
     formatting_config = load_module_configuration(
         "formatting", getattr(args, "run_config", None),
     )
@@ -1042,6 +1047,7 @@ def run_formatter_runner(args, ctx):
         formatter_result = run_formatter_direct(
             args, ctx,
             **_method_html_options(args),
+            **shared_locus,
         )
         if not gcta_only_progress:
             return formatter_result

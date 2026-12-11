@@ -119,6 +119,13 @@ def formatter_output_paths(
             error_type=FormattingError,
             dataset_id=dataset_id,
         )
+    if module.runtime.locus_projection is not None:
+        destinations["gcta_gene.locus_projection"] = configured_output_path(
+            output_directory,
+            module.runtime.locus_projection.output_file,
+            error_type=FormattingError,
+            dataset_id=dataset_id,
+        )
     for target in selected:
         schema = module.exports[target]
         if schema.output_file is not None:
@@ -221,9 +228,15 @@ def _input_resource_fingerprints(
 def _configuration_values_digest(
     formatting: Mapping[str, Any], bcftools: object, selected: list[str],
 ) -> str:
+    values = dict(formatting)
+    runtime = values.get("runtime")
+    if isinstance(runtime, Mapping) and runtime.get("locus_projection") is None:
+        values["runtime"] = {
+            name: value for name, value in runtime.items() if name != "locus_projection"
+        }
     payload = {
         "formats": selected,
-        "formatting": dict(formatting),
+        "formatting": values,
         "bcftools": str(bcftools),
     }
     encoded = json.dumps(
@@ -452,6 +465,20 @@ def _recorded_artifact_paths(
         auxiliary["%s.log_file" % target] = _required_result_path(
             result, "log_file", "%s.log_file" % target,
         )
+    projection = (results.get("gcta_gene") or {}).get("locus_projection")
+    expected_projection = module.runtime.locus_projection
+    if expected_projection is not None:
+        if (
+            not isinstance(projection, Mapping)
+            or projection.get("columns") != expected_projection.columns.root
+            or projection.get("delimiter") != module.runtime.table_delimiter
+        ):
+            raise FormattingError("Formatter completion has invalid locus projection metadata.")
+        artifacts["gcta_gene.locus_projection"] = _required_result_path(
+            projection, "path", "gcta_gene.locus_projection",
+        )
+    elif projection is not None:
+        raise FormattingError("Formatter completion has an unexpected locus projection.")
     if module.runtime.html_report_file is not None:
         if len(report_paths) != 1:
             raise FormattingError(

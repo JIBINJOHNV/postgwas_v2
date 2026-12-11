@@ -41,6 +41,7 @@ from postgwas.core.vcf import (
 from postgwas.core.ui import StageProgress
 from postgwas.modules.locus_analysis.common import (
     LDClumpingError,
+    formatter_locus_projections,
     read_locus_projection,
     region_query_columns,
     remap_locus_projection,
@@ -1104,7 +1105,14 @@ def run_ld_clump_direct(
             "canonical_log": str(log_path),
             "resolved_configuration": str(resolved_path),
         }
-        standard_projection = None
+        region_projection = standard_projection = None
+        formatter = (ctx or {}).get("formatter") or {}
+        shared = (formatter.get("gcta_gene") or {}).get("locus_projection")
+        if pipeline and shared is not None and {"region", "standard"}.intersection(module.methods):
+            region_projection, standard_projection, rows = formatter_locus_projections(
+                shared, module,
+            )
+            logger.record("INPUT", "formatter_locus_projection", path=shared["path"], rows=rows)
         if "region" in module.methods:
             with logger.step(
                 step_number,
@@ -1112,8 +1120,7 @@ def run_ld_clump_direct(
                 "Run annotated-region LD pruning",
                 "ld_clump_by_regions",
             ) as step:
-                region_projection = None
-                if "standard" in module.methods:
+                if region_projection is None and "standard" in module.methods:
                     columns = region_query_columns(module, module.population.value)
                     working_path = configured_output_path(
                         preflight.output_directory,
