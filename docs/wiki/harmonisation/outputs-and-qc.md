@@ -274,6 +274,8 @@ are labelled unresolved. Linked cells offer a complete CSV and an HTML preview.
 During a batch run the combined report shows the current dataset outcomes. Variant
 detail tables are generated when the batch finishes or an interruption is recorded.
 A short note below the table lists the active VCF QC conditions and assessed build.
+The combined HTML opens with dataset outcomes and P-value counts. Use the links
+at the top or select a section heading to expand the detailed chapters.
 The population review shows the optional study-population declaration, the configured
 orientation and comparison populations, and the closest reference population.
 Select the closest population to see the Pearson correlations, shared variant count,

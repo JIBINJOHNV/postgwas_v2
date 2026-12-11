@@ -1535,6 +1535,14 @@ def test_run_report_orders_processing_production_and_final_qc():
         html.index(f'id="{section}"') for section in ("pre-vcf-audit", "vcf-production", "vcf-qc")
     )
     assert summary < production < qc
+    assert 'id="dataset-outcomes" data-postgwas-static-tables><h2>Dataset outcomes</h2>' in html
+    navigation = html.split('aria-label="Report sections">', 1)[1].split("</nav>", 1)[0]
+    for section in ("pre-vcf-audit", "vcf-production", "vcf-qc", "population-reference-review"):
+        assert f'href="#{section}"' in navigation
+        opening = html.split(f'id="{section}"', 1)[1].split("<summary>", 1)[0]
+        assert opening.endswith('<details class="run-disclosure">')
+    assert 'href="#pvalue-stage-losses"' not in navigation
+    assert "chapter.open = true" in html
     se = html.index("08 · Standard error", summary)
     effect = html.index("10 · Effect estimates and P-value consistency", se)
     assert "Missing SE at final validation" in html[se:effect]
@@ -1802,6 +1810,8 @@ def test_nominal_stage_losses_do_not_use_the_net_count_difference(tmp_path):
     assert not pending_path.with_suffix("").exists()
     report = render_run_report([{"dataset_id": "study"}], {"study": manifest}, report_path=tmp_path / "combined.html")
     table = report.split('id="pvalue-stage-losses"', 1)[1].split("</table>", 1)[0]
+    assert 'href="#pvalue-stage-losses">Variants lost</a>' in report
+    assert '<details class="run-disclosure"><summary><h3>Variants lost between stages</h3></summary>' in table
     assert "P &lt; 0.05" in table
     assert "combined/pvalue-losses/study/stage-1-to-2.snp.nominal.1.html" in table
     assert 'id="variant-details"' in report

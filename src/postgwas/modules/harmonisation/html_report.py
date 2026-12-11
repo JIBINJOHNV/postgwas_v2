@@ -2003,6 +2003,15 @@ def _run_range(values, low, high):
     return None
 
 
+def _run_disclosure(title: str, body: str, *, heading_level: int = 2) -> str:
+    """Keep an expandable report chapter addressable by its existing section link."""
+    heading = f"h{heading_level}"
+    return (
+        '<details class="run-disclosure"><summary>'
+        f'<{heading}>{escape(title)}</{heading}></summary>{body}</details>'
+    )
+
+
 def _run_vcf_sections(columns, sections, outcome, build_rows, supplements, *, consolidated=False, report_path=None, pre_vcf_links=None):
     assessments = {
         id(record): (manifest.get("report_context") or {}).get("qc_assessment") or {}
@@ -2349,7 +2358,9 @@ def _run_vcf_sections(columns, sections, outcome, build_rows, supplements, *, co
     body = "".join(
         f'<section class="overview run-matrix" style="--datasets:{len(columns)}" id="{anchor}"'
         + (' data-postgwas-no-table-filters' if anchor in {"vcf-production", "vcf-qc"} else '') + '>'
-        + f'<h2>{escape(title)}</h2>{markup}{supplements.get(anchor, "")}</section>'
+        + (_run_disclosure(title, markup + supplements.get(anchor, "")) if consolidated
+           else f'<h2>{escape(title)}</h2>{markup}{supplements.get(anchor, "")}')
+        + '</section>'
         for anchor, title, markup in sections
     )
     return f'<nav class="run-primary-nav" aria-label="Run report sections">{heading_links}</nav>{body}'
@@ -3244,12 +3255,16 @@ def _pre_vcf_audit_report(records, manifests, diagnostics=None, *, numbered=Fals
     policy_table = _data_table(("Resolved pre-VCF setting", *headings[1:]), [
         (key, *(values.get(key) for values in policies)) for key in keys
     ]) if keys else ""
-    return ('<section class="overview" id="pre-vcf-audit" data-postgwas-static-tables><h2>'
-            + ("1 · Summary-statistics processing before VCF creation" if numbered else "Pre-VCF checks and outcomes")
-            + "</h2><p class=\"section-note\">Reads the GWAS summary statistics and prepares the records sent to GWAS-to-VCF.</p>"
-            + inputs + study + '<h3>Chromosome processing</h3>' + "".join(steps) + accounting
-            + ('<details><summary>All resolved pre-VCF settings</summary>' + policy_table + '</details>' if policy_table else "")
-            + '</section>')
+    title = "1 · Summary-statistics processing before VCF creation" if numbered else "Pre-VCF checks and outcomes"
+    body = (
+        '<p class="section-note">Reads the GWAS summary statistics and prepares the records sent to GWAS-to-VCF.</p>'
+        + inputs + study + '<h3>Chromosome processing</h3>' + "".join(steps) + accounting
+        + ('<details><summary>All resolved pre-VCF settings</summary>' + policy_table + '</details>' if policy_table else "")
+    )
+    return (
+        '<section class="overview" id="pre-vcf-audit" data-postgwas-static-tables>'
+        + (_run_disclosure(title, body) if numbered else f"<h2>{title}</h2>{body}") + '</section>'
+    )
 
 
 def _stage_significance_table(stage_titles, rows, cell_links=None):
@@ -3348,10 +3363,8 @@ def _population_reference_review(columns):
         ))
     if not rows:
         return ""
-    return (
-        '<section class="overview" id="population-reference-review" data-postgwas-static-tables>'
-        '<h2>Study population and reference review</h2>'
-        + _data_table(
+    body = (
+        _data_table(
             ("Dataset", "Declared study population", "Orientation reference population",
              "Comparison reference population", "Reference panel used for frequency comparison",
              "Closest reference population"),
@@ -3359,8 +3372,10 @@ def _population_reference_review(columns):
         )
         + '<p class="section-note">Pearson’s r compares study and reference ALT-allele frequencies for the same allele '
           'at shared variants with valid frequencies in the study and all tested populations, as an exploratory QC check.</p>'
-        + "".join(templates) + "</section>"
+        + "".join(templates)
     )
+    return ('<section class="overview" id="population-reference-review" data-postgwas-static-tables>'
+            + _run_disclosure("Study population and reference review", body) + "</section>")
 
 
 def _run_outcome_front(records, manifests, diagnostics=None, *, report_path=None, pre_vcf_links=None, publish_details=True):
@@ -3474,8 +3489,7 @@ def _run_outcome_front(records, manifests, diagnostics=None, *, report_path=None
     for cutoffs, rows in significance.items():
         body += _stage_significance_table(stage_titles, rows, significance_links.get(cutoffs))
     if loss_rows:
-        body += (
-            '<div id="pvalue-stage-losses" class="compact-significance"><h3>Variants lost between stages</h3>'
+        loss_body = (
             '<p class="section-note">Each cell gives confirmed losses first, followed by any unresolved records. '
             'Unresolved records have no matching key in the next cutoff evidence or have an ambiguous duplicate key. '
             'They cannot be confirmed as removals. Select a linked count to view records and download the CSV.</p>'
@@ -3483,8 +3497,10 @@ def _run_outcome_front(records, manifests, diagnostics=None, *, report_path=None
                 ("Dataset", "Variant type", "P-value cutoff", "Input → sent to GWAS-to-VCF",
                  "Sent to GWAS-to-VCF → in VCF", "In VCF → passed QC"),
                 loss_rows, numeric_columns=range(3, 6), paired_labels=True, cell_links=loss_links,
-            ) + '</div>'
+            )
         )
+        body += ('<div id="pvalue-stage-losses" class="compact-significance">'
+                 + _run_disclosure("Variants lost between stages", loss_body, heading_level=3) + '</div>')
     body += _outcome_qc_conditions([(record, manifests.get(str(record.get("dataset_id"))) or {})
                                     for record in records])
     population_review = _population_reference_review([(record, manifests.get(str(record.get("dataset_id"))) or {})
@@ -3522,6 +3538,9 @@ _COMPACT_RUN_STYLES = """
 .compact-run h4 { font-size: .875rem; }
 .compact-run th, .compact-run td { font-size: .8125rem; padding: .38rem .55rem; }
 .compact-run .run-matrix th { overflow-wrap: anywhere; }
+.run-disclosure > summary { cursor: pointer; }
+.run-disclosure > summary :is(h2, h3) { display: inline; }
+.run-primary-nav a { white-space: nowrap; }
 .compact-run .run-matrix nav, .compact-run > .run-primary-nav { display: none; }
 .compact-run #dataset-outcomes th, .compact-run #dataset-outcomes td,
 .compact-run #pvalue-stage-audit th, .compact-run #pvalue-stage-audit td {
@@ -3530,6 +3549,48 @@ _COMPACT_RUN_STYLES = """
   padding: .26rem .38rem;
 }
 """
+
+
+_RUN_NAV_SCRIPT = """
+<script>
+(() => {
+  function reveal(hash) {
+    if (!hash) return;
+    let id;
+    try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+    const target = document.getElementById(id);
+    if (!target) return;
+    const chapter = target.querySelector(':scope > .run-disclosure');
+    if (chapter) chapter.open = true;
+    if (target.matches('details')) target.open = true;
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (parent.matches('details')) parent.open = true;
+    }
+    target.scrollIntoView();
+  }
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('.run-primary-nav a[href^="#"]');
+    if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) reveal(link.hash);
+  });
+  window.addEventListener('hashchange', () => reveal(location.hash));
+  reveal(location.hash);
+})();
+</script>
+"""
+
+
+def _run_navigation(body: str) -> str:
+    sections = (
+        ("dataset-outcomes", "Dataset outcomes"),
+        ("pvalue-stage-losses", "Variants lost"),
+        ("population-reference-review", "Population and references"),
+        ("pre-vcf-audit", "1 · Summary statistics"),
+        ("vcf-production", "2 · VCF production"),
+        ("vcf-qc", "3 · Final VCF QC"),
+        ("run-output-files", "Output files"),
+    )
+    links = "".join(f'<a href="#{anchor}">{title}</a>' for anchor, title in sections if f'id="{anchor}"' in body)
+    return f'<nav class="run-primary-nav" aria-label="Report sections">{links}</nav>'
 
 
 def render_run_report(
@@ -3573,7 +3634,7 @@ def render_run_report(
         for label, path in _outcome_downloads(record, manifests.get(str(record.get("dataset_id"))) or {})
     ]
     outputs = (
-        '<details class="overview"><summary>Output files</summary>'
+        '<details class="overview" id="run-output-files"><summary>Output files</summary>'
         + _output_links(output_rows, report_path) + '</details>'
         if output_rows else ""
     )
@@ -3588,17 +3649,12 @@ def render_run_report(
         header = header.removesuffix("</header>") + (
             '<p class="lede">Variant-detail tables are generated when the run finishes.</p></header>'
         )
+    body = comparison + quality_control + outputs
     return _document(
         "PostGWAS harmonisation run report",
         header,
-        '<style>' + _COMPACT_RUN_STYLES + '</style>'
-        '<nav class="run-primary-nav" aria-label="Report sections">'
-        '<a href="#dataset-outcomes">Dataset outcomes</a>'
-        '<a href="#pre-vcf-audit">1 · Summary statistics</a>'
-        '<a href="#vcf-production">2 · VCF production</a>'
-        '<a href="#vcf-qc">3 · Final VCF QC</a></nav>'
-        '<div class="compact-run">' + comparison
-        + quality_control + outputs + '</div>',
+        '<style>' + _COMPACT_RUN_STYLES + '</style>' + _run_navigation(body)
+        + '<div class="compact-run">' + body + '</div>' + _RUN_NAV_SCRIPT,
     )
 
 
