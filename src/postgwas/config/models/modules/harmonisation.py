@@ -381,7 +381,7 @@ class HarmonisationOutputLayout(RootModel[dict[str, str]]):
             "missing_eaf", "out_of_range_eaf",
             "external_eaf_partition", "external_info_partition",
             "concordance_temporary",
-            "adapter_merged_mapping", "adapter_input_archive",
+            "adapter_merged_mapping", "adapter_input_archive", "pvalue_variant_evidence",
         }
         missing = sorted(required - set(self.root))
         if missing:

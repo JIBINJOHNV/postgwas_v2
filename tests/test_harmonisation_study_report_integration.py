@@ -1401,3 +1401,71 @@ def test_regenerated_qc_counts_appear_in_outcomes_and_pvalue_audit(tmp_path):
     assert "SNPs · Genome-wide significant</td><td>17" in audit
     assert "Indels · Nominally significant</td><td>0" in audit
     assert "report_context" not in manifest
+
+
+def test_outcome_shares_population_cells_and_links_verified_significant_rows(tmp_path):
+    import polars as pl
+    from postgwas.modules.harmonisation.html_report import render_run_report
+    from postgwas.modules.harmonisation.pvalue_stage_counts import count_pvalues
+
+    thresholds = {"genome_wide": 5e-8, "suggestive": 1e-5, "nominal": 0.05}
+    data = pl.DataFrame({
+        "ID": ["threshold", "underflow", "suggestive", "boundary", "zero", "indel"],
+        "EA": ["A", "A", "T", "T", "C", "CA"], "OA": ["G", "G", "G", "G", "G", "C"],
+        "P": ["5e-8", "1e-400", "1e-6", "1e-5", "0", "1e-6"],
+    })
+    detail = tmp_path / "evidence" / "input.tsv"
+    counts = count_pvalues(
+        data, "P", thresholds, allele_columns=("EA", "OA"), detail_paths={"raw": detail},
+    )["raw"]
+    def population(r):
+        return {
+            "pearson_correlation": r, "mean_absolute_difference": 0.1,
+            "inverted_mean_absolute_difference": 0.4,
+        }
+    manifest = {
+        "pvalue_stage_counts": {"thresholds": thresholds, "stages": {"input": counts}},
+        "population_frequency_qc": {
+            "closest_population": "EUR", "comparable_variants": 200,
+            "decision_thresholds": {"minimum_comparable_variants": 100},
+            "populations": {"AFR": population(0.80), "SAS": population(0.9), "EUR": population(0.95)},
+        },
+    }
+    report = tmp_path / "report.html"
+    html = render_run_report([{"dataset_id": "study"}], {"study": manifest}, report_path=report)
+    assert '<td rowspan="2">EUR (95.00%)</td><td rowspan="2">SAS (90.00%)</td>' in html
+    assert 'href="evidence/tables/input/snp.genome_wide.1.html"' in html
+    assert 'href="evidence/tables/input/snp.suggestive.1.html"' in html
+    assert 'href="evidence/tables/input/indel.suggestive.1.html"' in html
+    source = detail.parent / "tables/input/snp.suggestive.tsv"
+    assert source.read_text().splitlines() == [
+        "ID\tEA\tOA\tP", "threshold\tA\tG\t5e-8", "underflow\tA\tG\t1e-400", "suggestive\tT\tG\t1e-6",
+    ]
+    assert "The tables end at export to GWAS-to-VCF" not in html
+
+
+def test_input_fields_show_combined_coordinates_once_and_keep_decisions_separate():
+    from postgwas.modules.harmonisation.html_report import render_run_report
+
+    def field(name, column):
+        return {"field": name, "input_column": column}
+
+    manifest = {
+        "config": {"chr_pos_col": "LOCUS"},
+        "dataset": {
+            "field_completeness": {"fields": [field("chr", "LOCUS"), field("pos", "LOCUS"),
+                                                field("beta", "OR"), field("se", "SE")]},
+            "genome_build": {"inferred_build": "GRCh38", "testable_variants": 12},
+            "study_decisions": {"effect_type": "odds_ratio", "strand": "forward", "pvalue_type": "raw"},
+        },
+    }
+    report = render_run_report([{"dataset_id": "study"}], {"study": manifest})
+    inputs = report.split("<h3>Input field checks</h3>", 1)[1].split("</table>", 1)[0]
+    assert inputs.count("LOCUS") == 1
+    assert "LOCUS → chromosome and position" in inputs
+    assert "OR / SE" in inputs
+    decisions = report.split('id="input-study-decisions"', 1)[1]
+    headline, evidence = decisions.split("<summary>Decision evidence</summary>", 1)
+    assert "GRCh38" in headline and "OR converted to log odds" in headline
+    assert "Genome-build testable variants" not in headline
+    assert "Genome-build testable variants</td><td>12" in evidence

@@ -1413,6 +1413,10 @@ def concat_vcfs_by_build(
             stage: count_merged_vcf(
                 results[key], gwas_outputname, vcf_config, bcftools, pvalue_thresholds,
                 indexed_counts[key], logger,
+                detail_path=configured_output_path(
+                    outdir, output_layout["pvalue_variant_evidence"],
+                    dataset_id=gwas_outputname, stage=stage,
+                ),
             )
             for stage, key in stages if results.get(key) and key not in merge_failures
         }

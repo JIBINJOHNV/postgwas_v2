@@ -47,6 +47,7 @@ from postgwas.core.vcf import (
     required_vcf_query_tags,
     validate_vcf_header_contract,
 )
+from postgwas.core.io.significance_evidence import DETAIL_BANDS, write_significance_evidence
 from postgwas.modules.qc_summary.reporting import (
     QC_METRIC_COLUMNS,
     QC_RULE_COLUMNS,
@@ -1240,6 +1241,7 @@ def assess_variant_table(
     null_values: list[str],
     expected_threads: int | None = None,
     reporting_pvalue_thresholds: Mapping[str, float] | None = None,
+    reporting_pvalue_evidence_path: str | Path | None = None,
     logger=None,
 ) -> dict[str, Any]:
     """Calculate raw-rule and combined QC metrics in two streaming table scans."""
@@ -1342,6 +1344,7 @@ def assess_variant_table(
         sample_size_reference_value, sample_size_minimum_threshold,
     ))
     significance_metrics = {}
+    significance_masks = {}
     if reporting_pvalue_thresholds:
         from math import log10
 
@@ -1351,9 +1354,10 @@ def assess_variant_table(
         for key, cutoff in reporting_pvalue_thresholds.items():
             limit = -log10(cutoff)
             significant = lp >= limit if key == "genome_wide" else lp > limit
+            significance_masks[key] = qc_passed_subset & valid_lp & significant
             for kind, subset in (("all", _all_rows()), ("snp", masks["snp"]), ("indel", masks["indel"])):
                 name = f"reporting__{kind}__{key}"
-                selections.append(_count(qc_passed_subset & subset & valid_lp & significant, name))
+                selections.append(_count(subset & significance_masks[key], name))
                 significance_metrics.setdefault(kind, {})[key] = name
     values = collect_streaming(
         frame.select(selections),
@@ -1490,6 +1494,17 @@ def assess_variant_table(
             "failed variants plus %s overlapping matches."
             % (rule_match_total, excluded_total, extra_rule_matches)
         )
+    detail_files = []
+    if reporting_pvalue_evidence_path and all(band in significance_masks for band in DETAIL_BANDS):
+        variant_type = (
+            pl.when(masks["snp"]).then(pl.lit("snp"))
+            .when(masks["indel"]).then(pl.lit("indel")).otherwise(pl.lit("other"))
+        )
+        detail_files.append(write_significance_evidence(
+            frame.select(*_TABLE_COLUMNS, combined_failure_column),
+            reporting_pvalue_evidence_path, variant_type, significance_masks,
+        ))
+
     # Aggregate match multiplicity is retained only for these integrity checks.
     # Public reports use distinct variant counts, which cannot be mistaken for
     # additional excluded variants.
@@ -1508,6 +1523,7 @@ def assess_variant_table(
         "qc_passed": qc_passed,
         **({"qc_passed_pvalue_counts": {
             "thresholds": dict(reporting_pvalue_thresholds),
+            "detail_files": detail_files,
             "counts": {kind: {key: int(values[name]) for key, name in metrics.items()}
                        for kind, metrics in significance_metrics.items()},
         }} if significance_metrics else {}),
@@ -1692,6 +1708,7 @@ def run_vcf_qc_assessment(
     stage_number_offset: int = 0,
     rule_contract: Mapping[str, Any] | None = None,
     reporting_pvalue_thresholds: Mapping[str, float] | None = None,
+    reporting_pvalue_evidence_path: str | Path | None = None,
     metrics_completed: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Extract once, assess raw rules, persist summaries, and remove the TSV."""
@@ -1794,6 +1811,7 @@ def run_vcf_qc_assessment(
                     "null_values": table_configuration.null_values,
                     "expected_threads": threads,
                     "reporting_pvalue_thresholds": reporting_pvalue_thresholds,
+                    "reporting_pvalue_evidence_path": reporting_pvalue_evidence_path,
                 },
             )
         if logger is not None:

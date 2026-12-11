@@ -236,7 +236,12 @@ recorded interpretation, and **Strand and allele-frequency harmonisation** for
 orientation checks and disagreements. The P-value section includes stage counts
 and zero-P recovery. Both **Dataset outcomes** and **P-value counts by stage**
 show the QC-passed SNP and indel counts for the assessed VCF build, including
-the genome-wide, suggestive, and nominal P-value cutoffs. The saved QC
+the genome-wide, suggestive, and nominal P-value cutoffs. The outcomes table shows
+the two highest-ranked eligible reference populations and their Pearson AF
+correlations once per dataset. Select a linked genome-wide or suggestive count
+to open its variant table. The separate P-value details folder contains the
+paged HTML and matching TSV files. Links appear when the saved variant-level
+evidence reconciles to the displayed count. The saved QC
 assessment supplies these counts when the HTML is regenerated. VCF QC includes
 output counts by build, reference-population
 similarity and rule-specific QC. Further detail covers
@@ -246,6 +251,12 @@ Open **Detailed evidence by processing step** for input mappings, the full
 chromosome steps, scheduling and retries, row accounting, merge details,
 configuration, and provenance. The outputs table links the standalone
 GWAS–VCF comparison report when validation was requested and completed.
+
+**Input field checks** identifies the columns, selected external files and
+derived values used before VCF creation. When chromosome and position come
+from one input column, its name is shown once. The study-wide decision table
+shows the selected genome build, strand and statistical scales, with support
+for those decisions under **Decision evidence**.
 
 The population result in the VCF quality control table describes
 allele-frequency similarity among the reference populations compared, not

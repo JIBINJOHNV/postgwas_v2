@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import polars as pl
 
 from postgwas.core.dataframes import collect_streaming
+from postgwas.core.io.significance_evidence import DETAIL_BANDS, write_significance_evidence
 from postgwas.core.ui.screen import screen_field, screen_line, screen_table
 from postgwas.core.vcf import extract_vcf_table
 
@@ -54,7 +55,9 @@ VARIANT_TYPES = (
 )
 
 
-def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False, allele_columns=None):
+def count_pvalues(
+    frame, column, thresholds, *, scales=("raw",), vcf=False, allele_columns=None, detail_paths=None,
+):
     """Use numeric projections for aggregation and inspect ambiguous raw tokens exactly.
 
     A rounded binary64 value can change a strict comparison only at a boundary,
@@ -100,8 +103,8 @@ def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False, alle
     all_counts = Counter()
     all_edges = []
     edges_by_type = {}
-    for variant, token, rows in edges.iter_rows():
-        observation = (token, _decimal_value(token), rows)
+    for variant, spelling, rows in edges.iter_rows():
+        observation = (spelling, _decimal_value(spelling), rows)
         all_edges.append(observation)
         edges_by_type.setdefault(variant, []).append(observation)
     by_type = {}
@@ -119,6 +122,26 @@ def count_pvalues(frame, column, thresholds, *, scales=("raw",), vcf=False, alle
                 variant: {key: evidence[scale][key] for key in COUNT_FIELDS}
                 for variant, evidence in by_type.items()
             }
+    if detail_paths and allele_columns:
+        value = token.cast(pl.Float64, strict=False)
+        for scale, path in detail_paths.items():
+            masks = {}
+            for index, band in enumerate(DETAIL_BANDS):
+                cutoff = cutoffs[index]
+                if scale == "raw":
+                    exact_cutoff = Decimal(str(cutoff))
+                    exact_matches = [
+                        spelling for spelling, exact, _ in all_edges if exact is not None
+                        and 0 < exact and (exact < exact_cutoff or index == 0 and exact == exact_cutoff)
+                    ]
+                    # Boundary tokens are classified with Decimal, including
+                    # underflow to zero and rounding onto a reporting cutoff.
+                    nonedges = ~value.is_in((0.0, 1.0, *cutoffs))
+                    masks[band] = (value.is_finite() & (value > 0) & (value < cutoff) & nonedges) | token.is_in(exact_matches)
+                else:
+                    limit = log_limits[index]
+                    masks[band] = value.is_finite() & ((value >= limit) if index == 0 else (value > limit))
+            result[scale]["detail_files"] = [write_significance_evidence(frame, path, variant_type, masks)]
     return result
 
 
@@ -180,6 +203,7 @@ def merge_adapter_counts(chromosome_summaries, completed):
     return {
         **({"by_variant_type": variants} if variants else {}),
         **{key: sum(part[key] for part in parts) for key in COUNT_FIELDS},
+        "detail_files": [path for part in parts for path in part.get("detail_files", ())],
         "field": ", ".join(sorted({part["field"] for part in parts})),
         "scale": "raw",
     }
@@ -188,16 +212,20 @@ def merge_adapter_counts(chromosome_summaries, completed):
 COUNT_FIELDS = ("records", *BANDS, "zero_p", "missing_or_invalid")
 
 
-def count_merged_vcf(path, dataset_id, config, bcftools, thresholds, expected_records, logger):
+def count_merged_vcf(path, dataset_id, config, bcftools, thresholds, expected_records, logger, detail_path=None):
     """Query alleles and the configured log P-value from a validated VCF."""
     path = Path(path)
     fields = config["concordance_fields"]
     field = fields["LP"]
-    with TemporaryDirectory(dir=path.parent, prefix="pvalue-counts-") as temporary:
+    workspace = Path(detail_path).parent if detail_path else path.parent
+    workspace.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=workspace, prefix="pvalue-counts-") as temporary:
         table = Path(temporary) / ("pvalues" + config["temporary_table_suffix"])
         column = "log_p"
         extract_vcf_table(
-            path, table, dataset_id, {column: field, "REF": fields["REF"], "ALT": fields["ALT"]}, bcftools,
+            path, table, dataset_id,
+            ({column: field, **{name: value for name, value in fields.items() if name != "LP"}}
+             if detail_path else {column: field, "REF": fields["REF"], "ALT": fields["ALT"]}), bcftools,
             delimiter=config["table_delimiter"], io_buffer_bytes=config["io_buffer_bytes"],
             logger=logger, purpose="Reading merged VCF P-values for significance counts",
         )
@@ -209,6 +237,7 @@ def count_merged_vcf(path, dataset_id, config, bcftools, thresholds, expected_re
         counts = count_pvalues(
             frame, column, thresholds, scales=("neglog10",), vcf=True,
             allele_columns=("REF", "ALT"),
+            detail_paths={"neglog10": detail_path} if detail_path else None,
         )["neglog10"]
         counts["field"] = field
     if counts["records"] != expected_records:

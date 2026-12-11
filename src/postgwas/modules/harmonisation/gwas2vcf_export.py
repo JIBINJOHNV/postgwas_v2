@@ -249,6 +249,10 @@ def export_gwas2vcf_input(
             count_pvalues(
                 export_df, pvalue_column, significance_thresholds,
                 allele_columns=(pairs["ea_col"], pairs["oa_col"]),
+                detail_paths={"raw": configured_output_path(
+                    output, layout["pvalue_variant_evidence"], dataset_id=gwas_outputname,
+                    stage=f"adapter-input-chr{chromosome}",
+                )},
             )["raw"]
         )
     values = {"dataset_id": gwas_outputname, "chromosome": chromosome}

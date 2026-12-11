@@ -1570,6 +1570,7 @@ def read_summary_statistics(
     rejects=None,
     input_line_count=None,
     pvalue_stage_evidence=None,
+    pvalue_detail_paths=None,
 ):
     """Read the study file and apply the input-stage QC.
 
@@ -1595,6 +1596,7 @@ def read_summary_statistics(
         pvalue_stage_evidence.update(count_pvalues(
             df, pvalue_column, significance_thresholds(policies), scales=("raw", "neglog10"),
             allele_columns=allele_columns if all(name in df.columns for name in allele_columns) else None,
+            detail_paths=pvalue_detail_paths,
         ))
 
     removed_coords = 0

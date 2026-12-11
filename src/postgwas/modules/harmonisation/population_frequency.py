@@ -42,6 +42,19 @@ def _finite_number(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def rank_comparable_populations(metrics, comparable, minimum_count):
+    """Rank populations that meet the QC comparison evidence requirements."""
+    if comparable < minimum_count:
+        return []
+    candidates = [
+        population for population, result in metrics.items()
+        if all(_finite_number(result.get(field)) is not None for field in (
+            "pearson_correlation", "mean_absolute_difference", "inverted_mean_absolute_difference",
+        ))
+    ]
+    return sorted(candidates, key=lambda population: float(metrics[population]["pearson_correlation"]), reverse=True)
+
+
 def assess_population_frequency_table(
     table_path: str | Path,
     settings: Mapping[str, Any],
@@ -157,14 +170,7 @@ def assess_population_frequency_table(
             "inversion_minimum_mean_absolute_difference_improvement"
         ]
     )
-    candidates = [
-        population
-        for population, metric in metrics.items()
-        if comparable >= minimum_count
-        and metric["pearson_correlation"] is not None
-        and metric["mean_absolute_difference"] is not None
-        and metric["inverted_mean_absolute_difference"] is not None
-    ]
+    candidates = rank_comparable_populations(metrics, comparable, minimum_count)
 
     closest = None
     reason = "insufficient comparable population-frequency evidence"
@@ -205,11 +211,7 @@ def assess_population_frequency_table(
                 )
             )
     if inversion_population is None and len(candidates) >= 2:
-        ranked = sorted(
-            candidates,
-            key=lambda population: metrics[population]["pearson_correlation"],
-            reverse=True,
-        )
+        ranked = candidates
         correlation_gap = (
             metrics[ranked[0]]["pearson_correlation"]
             - metrics[ranked[1]]["pearson_correlation"]

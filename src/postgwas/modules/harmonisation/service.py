@@ -3041,6 +3041,12 @@ def _prepare_dataset_for_chromosome_processing(
             logger=logger,
             input_line_count=input_line_count,
             pvalue_stage_evidence=input_pvalue_evidence,
+            pvalue_detail_paths={
+                scale: configured_output_path(
+                    output_dir_path, output_layout["pvalue_variant_evidence"],
+                    dataset_id=sample_id, stage=f"input-{scale}",
+                ) for scale in ("raw", "neglog10")
+            },
         )
         ctx.set_rows(df.height)
         ctx.rows_in = polars_rows
@@ -5306,6 +5312,9 @@ def _run_post_merge_stages(
             threads=threads,
             provenance_headers=dict(vcf_config["provenance"]["headers"]),
             reporting_pvalue_thresholds=pvalue_counts["thresholds"],
+            reporting_pvalue_evidence_path=configured_output_path(
+                outdir, output_layout["pvalue_variant_evidence"], dataset_id=sample_id, stage="qc-passed",
+            ),
             logger=logger,
         )
         manifest["qc_genome_build"] = assessment["genome_build"]
