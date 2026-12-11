@@ -315,46 +315,6 @@ that module in **direct mode**. The
 lists which modules support direct mode and shows what files to provide and
 which commands to run.
 
-### Highlight coding variants on a Manhattan plot
-
-Run this with an indexed harmonised GWAS-VCF. The Manhattan plot highlights
-coding-sequence consequences in red. The pipeline can also generate a separate
-QQ plot in the same run. Choose figures with `--plot-type`. Images are saved as
-PDF, PNG, and SVG by default. Visualization uses the sole sample in the VCF;
-`--dataset-id` names the run and its outputs.
-
-```bash
-postgwas pipeline \
-  --modules visualization \
-  --plot-type both \
-  --vcf STUDY_GRCh37_merged.vcf.gz \
-  --dataset-id STUDY \
-  --output-directory results/visualization \
-  --highlight-terms coding
-```
-
-- Use `--highlight-terms coding` for the full coding-consequence preset. It
-  includes synonymous, missense, frameshift, in-frame changes, and start and
-  stop codon changes recorded in the VCF. For variants with only splice-site
-  consequences, add `--highlight-terms coding splice_acceptor splice_donor`.
-- Replace `coding` with the exact terms you want for a custom set, for example
-  `--highlight-terms missense synonymous`. Separate terms with spaces.
-  PostGWAS lists the available terms if a requested term is absent.
-- The default annotation field is `INFO/BCSQ`, written by harmonisation. For a
-  compatible VCF with `INFO/CSQ`, add `--consequence-info-field CSQ` and use that
-  annotation's term names. Omit `--highlight-terms` to leave highlighting off.
-
-By default, highlights require genome-wide significance (`P ≤ 5 × 10⁻⁸`).
-Add `--highlight-min-lp 5` to use `P ≤ 1 × 10⁻⁵`, or use
-`--highlight-min-lp 0` to highlight every matching variant shown in the plot.
-Use `--point-size 0.08` to make Manhattan dots smaller.
-
-The preset matches coding-sequence consequences. Transcript biotype is a
-separate annotation that can also label intronic or UTR variants as part of a
-protein-coding transcript. Add `--save-plot-data` to retain one compressed CSV
-per plot. The Manhattan export records the consequence and which plotted
-variants were highlighted. [Visualization guide](docs/wiki/modules/visualization.md)
-
 ### Inspect a workflow or export its YAML
 
 Every pipeline run requires `--modules` with at least one target, including
