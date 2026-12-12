@@ -1,6 +1,7 @@
 
 import stat
 import subprocess
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from io import StringIO
@@ -2370,9 +2371,15 @@ def _classify_reference_exclusions_by_locus(exclusions, locus_summary=None):
             "chromosome; excluded-index containment would be ambiguous",
             invalid_loci=invalid["_locus_id"].head(10).to_list(),
         )
-    classified = (
-        base.sort(["chromosome", "position"])
-        .join_asof(
+    # Both inputs are explicitly sorted within chromosome. Newer Polars
+    # versions warn because their eager grouped join cannot verify that order.
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r"^Sortedness of columns cannot be checked when 'by' groups provided$",
+            category=UserWarning,
+        )
+        matched = base.sort(["chromosome", "position"]).join_asof(
             boundaries.drop("_previous_locus_end"),
             left_on="position",
             right_on="_locus_start",
@@ -2380,6 +2387,8 @@ def _classify_reference_exclusions_by_locus(exclusions, locus_summary=None):
             by_right="_locus_chromosome",
             strategy="backward",
         )
+    classified = (
+        matched
         .with_columns(
             (
                 pl.col("_locus_id").is_not_null()

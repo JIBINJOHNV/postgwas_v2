@@ -1108,11 +1108,15 @@ def main():
         _print_error("❌ Critical Unexpected Error:", e)
         sys.exit(1)
 
-    print_screen_block(screen_field(
-        "info", "Total runtime", format_elapsed_time(time.monotonic() - started),
-        indent=6, label_width=SUMMARY_CARD_LABEL_WIDTH,
-    ), console=console)
-    print_screen_message("success", "Pipeline complete.", console=console)
+    elapsed = format_elapsed_time(time.monotonic() - started)
+    if tuple(plan.requested_modules) == ("locus_analysis",):
+        print_screen_message("success", f"Pipeline complete · total runtime {elapsed}", console=console)
+    else:
+        print_screen_block(screen_field(
+            "info", "Total runtime", elapsed,
+            indent=6, label_width=SUMMARY_CARD_LABEL_WIDTH,
+        ), console=console)
+        print_screen_message("success", "Pipeline complete.", console=console)
 
 if __name__ == "__main__":
     main()

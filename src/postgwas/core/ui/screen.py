@@ -114,6 +114,22 @@ def screen_line(kind, text, indent=4):
     return "%s%s  %s" % (" " * _screen_indent(indent), SYMBOLS[kind], str(text))
 
 
+def screen_rule():
+    """Return a horizontal separator sized to the terminal."""
+    return "─" * shutil.get_terminal_size(fallback=(80, 24)).columns
+
+
+def screen_bullet(text, indent=10):
+    """Return an indented bullet for a grouped diagnostic."""
+    prefix = " " * _screen_indent(indent) + "• "
+    return textwrap.fill(
+        str(text),
+        width=max(len(prefix) + 1, shutil.get_terminal_size(fallback=(80, 24)).columns),
+        initial_indent=prefix,
+        subsequent_indent=" " * len(prefix),
+    )
+
+
 def screen_section_lines(kind, title, indent=6):
     """Return the shared blank-line and heading pattern for result sections."""
     return ["", "", screen_line(kind, title, indent=indent), ""]
@@ -181,6 +197,8 @@ def screen_field(
     break_long_values=False,
     path_value=False,
     separator_column=None,
+    show_symbol=True,
+    value_width=0,
 ):
     """Return one field with fixed label and value columns.
 
@@ -188,7 +206,8 @@ def screen_field(
     start at the same terminal cell for short and long labels alike. When
     ``separator_column`` is provided, the label width is adjusted so `` : ``
     starts at that terminal-cell column regardless of indentation. Local paths
-    may request directory-aware wrapping with ``path_value``.
+    may request directory-aware wrapping with ``path_value``. Metric cards
+    can omit symbols and right-align short values with ``value_width``.
     """
     terminal_width = (
         shutil.get_terminal_size(fallback=(128, 24)).columns
@@ -197,23 +216,24 @@ def screen_field(
     )
     indent = _screen_indent(indent)
     label_width = int(label_width)
+    symbol_prefix = SYMBOLS[kind] + "  " if show_symbol else ""
+    symbol_width = cell_len(symbol_prefix)
     configured = _TERMINAL_SETTINGS.get()
     if configured is not None:
         # One absolute value column even when nested sections use different
         # indentation. Reserve half a narrow terminal for the value itself.
         separator_column = min(
             configured.terminal_style.field_indent
-            + cell_len(SYMBOLS[kind]) + 2 + configured.terminal_label_width,
+            + symbol_width + configured.terminal_label_width,
             terminal_width // 2,
         )
-        indent = min(indent, max(0, separator_column - cell_len(SYMBOLS[kind]) - 3))
+        indent = min(indent, max(0, separator_column - symbol_width - 1))
         break_long_values = True
     if separator_column is not None:
         label_width = (
             int(separator_column)
             - indent
-            - cell_len(SYMBOLS[kind])
-            - 2
+            - symbol_width
         )
         if label_width < 1:
             raise ValueError(
@@ -225,14 +245,14 @@ def screen_field(
         break_long_words=True,
         break_on_hyphens=False,
     ) or [""]
-    label_indent = " " * (indent + cell_len(SYMBOLS[kind]) + 2)
+    label_indent = " " * (indent + symbol_width)
     leading_lines = [
-        ((" " * indent + SYMBOLS[kind] + "  ") if index == 0 else label_indent)
+        ((" " * indent + symbol_prefix) if index == 0 else label_indent)
         + fragment
         for index, fragment in enumerate(label_lines[:-1])
     ]
     final_label_prefix = (
-        "%s%s  " % (" " * indent, SYMBOLS[kind])
+        " " * indent + symbol_prefix
         if len(label_lines) == 1
         else label_indent
     )
@@ -249,7 +269,7 @@ def screen_field(
             prefix + path_lines[0],
             *(continuation + line for line in path_lines[1:]),
         ]
-    elif break_long_values:
+    elif break_long_values or value_width:
         # Wrap the value independently: a long first token must not push the
         # complete value onto the next row after an otherwise empty label.
         fragments = textwrap.wrap(
@@ -259,7 +279,7 @@ def screen_field(
             break_on_hyphens=False,
         ) or [""]
         value_lines = [
-            prefix + fragments[0],
+            prefix + fragments[0].rjust(min(value_width, terminal_width - cell_len(prefix))),
             *(continuation + fragment for fragment in fragments[1:]),
         ]
     else:

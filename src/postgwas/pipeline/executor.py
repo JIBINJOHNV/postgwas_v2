@@ -202,6 +202,7 @@ def execute_pipeline(
     validated_checkpoints: dict[str, Path] = {}
     print_screen_block("\n" + screen_line("run", "Starting execution chain"), console=console)
     progress_plan = None
+    compact_completion = tuple(plan.requested_modules) == ("locus_analysis",)
     if len(plan.requested_modules) == 1:
         target = REGISTRY.require_pipeline_enabled(plan.requested_modules[0])
         factory = getattr(target, "pipeline_progress_factory", None)
@@ -211,6 +212,7 @@ def execute_pipeline(
         total = len(plan.steps)
         progress = StageProgress(
             "Pipeline execution progress", enabled=True, console=console,
+            announce_all_stages=not compact_completion,
         )
         detailed_progress = None
     else:
@@ -221,6 +223,7 @@ def execute_pipeline(
             progress_plan["stages"],
             console=console,
             outcome_label_width=configuration.logging.terminal_label_width,
+            announce_all_stages=not compact_completion,
         )
         args._pipeline_stage_progress = detailed_progress
         args._pipeline_progress_plan = progress_plan
@@ -416,5 +419,6 @@ def execute_pipeline(
             ),
             console=console,
         )
-    print_screen_block("\n" + screen_line("success", "All tasks completed successfully.") + "\n", console=console)
+    if not compact_completion:
+        print_screen_block("\n" + screen_line("success", "All tasks completed successfully.") + "\n", console=console)
     return context

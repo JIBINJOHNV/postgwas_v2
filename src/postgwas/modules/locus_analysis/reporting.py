@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from postgwas.core.io.reports import render_html_path, write_delimited_report, write_html_report
-from postgwas.core.ui.screen import screen_field, screen_line, screen_section_lines
+from postgwas.core.ui.screen import screen_bullet, screen_field, screen_line, screen_rule
 from postgwas.modules.locus_analysis.common import (
     format_reference_exclusion_reasons,
     reference_exclusion_analysis_limitation,
@@ -513,12 +513,22 @@ def render_ld_clumping_summary(
     summary: Mapping[str, Any], *, label_width: int,
 ) -> str:
     """Render one concise terminal summary with one configured value column."""
-    indent = 6
-    field = partial(screen_field, indent=indent, label_width=label_width)
-    section = partial(screen_section_lines, "genetic", indent=4)
+    field = partial(screen_field, indent=6, label_width=label_width, show_symbol=False)
     region = summary.get("region") or {}
     standard = summary.get("standard") or {}
     cojo = summary.get("cojo") or {}
+
+    def section(kind, title):
+        return ["", screen_rule(), screen_line(kind, title, indent=2), ""]
+
+    def count_fields(rows):
+        values = [_count(value) for _, value in rows]
+        width = max(map(len, values))
+        return [
+            field("count", label, value, value_width=width)
+            for (label, _), value in zip(rows, values)
+        ]
+
     status = summary["status"]
     partial_reference = status == "partial_reference"
     lines = [
@@ -536,16 +546,13 @@ def render_ld_clumping_summary(
     ]
     if region:
         outside = region.get("genome_wide_significant_outside_ld_regions")
-        lines.extend(section("Region-based analysis [region]"))
-        lines.extend((
-            field("success", "Significant LD blocks", _count(region.get("significant_blocks"))),
-            field("genetic", "LD blocks tested", _count(region.get("ld_blocks"))),
-            field("count", "Annotated variants", _count(region.get("annotated_variants"))),
-            field(
-                "warning" if outside else "info",
-                "Significant outside LD regions", _count(outside),
-            ),
-        ))
+        lines.extend(section("genetic", "Region-based analysis [region]"))
+        lines.extend(count_fields((
+            ("Significant LD blocks", region.get("significant_blocks")),
+            ("LD blocks tested", region.get("ld_blocks")),
+            ("Annotated variants", region.get("annotated_variants")),
+            ("Significant variants outside LD blocks", outside),
+        )))
     if standard:
         coverage = standard.get("reference_coverage_status")
         exclusion_reasons = standard.get("reference_exclusion_reasons") or {}
@@ -560,75 +567,61 @@ def render_ld_clumping_summary(
                 f"{reference_word} unavailable"
             )
         skipped_significant = standard.get("skipped_significant_variants")
-        counts = (
-            _count(standard.get("input_significant_variants")),
-            _count(standard.get("significant_variants")),
-            _count(skipped_significant),
-            _count(standard.get("independent_significant_snps")),
-            _count(standard.get("lead_snps")),
-            _count(standard.get("genomic_risk_loci")),
-        )
-        count_width = max(map(len, counts))
-        supplied, retained, excluded, independent, lead, loci = (
-            value.rjust(count_width) for value in counts
-        )
-        lines.extend(section("Standard LD clumping [standard]"))
-        lines.extend((
-            field("genetic", "Genomic risk loci", loci),
-            field("genetic", "Lead SNPs", lead),
-            field("genetic", "Independent significant SNPs", independent),
-            field("count", "GWS variants supplied", supplied),
-            field("success", "GWS variants retained", retained),
-            field("warning" if skipped_significant else "info", "GWS variants excluded", excluded),
-        ))
+        lines.extend(section("genetic", "Standard LD clumping [standard]"))
+        lines.extend(count_fields((
+            ("Genomic risk loci", standard.get("genomic_risk_loci")),
+            ("Lead SNPs", standard.get("lead_snps")),
+            ("Independent significant SNPs", standard.get("independent_significant_snps")),
+            ("GWS variants supplied", standard.get("input_significant_variants")),
+            ("GWS variants retained", standard.get("significant_variants")),
+            ("GWS variants excluded", skipped_significant),
+        )))
         if skipped_chromosomes:
             lines.append(field("warning", "Reference coverage", coverage_value))
-        for reason, count in reference_exclusion_reason_items(exclusion_reasons):
-            value = _count(count)
-            if reason == "missing_chromosome_reference":
-                if skipped_chromosomes:
-                    value += f" · {_chromosomes(skipped_chromosomes)}"
-            lines.append(
-                screen_field(
-                    "warning",
-                    reference_exclusion_reason_label(reason),
-                    value,
-                    indent=indent + 2,
-                    label_width=label_width - 2,
-                )
-            )
         if skipped_significant:
+            reasons = reference_exclusion_reason_items(exclusion_reasons)
             lines.append("")
-            lines.append(screen_line(
-                "warning", reference_exclusion_screen_notice(skipped_significant),
-                indent=indent,
-            ))
-        if standard.get("other_warnings"):
-            lines.append(
-                screen_field(
+            if reasons == [("missing_from_reference", skipped_significant)]:
+                subject = "variant was" if skipped_significant == 1 else "variants were"
+                lines.append(screen_line(
                     "warning",
-                    "Other diagnostic warnings",
-                    f"{_count(standard['other_warnings'])} · see detailed log",
-                    indent=indent,
-                    label_width=label_width,
+                    f"{skipped_significant:,} GWS {subject} missing from the LD reference and could not be clumped.",
+                    indent=6,
+                ))
+            else:
+                lines.append(screen_line(
+                    "warning", reference_exclusion_screen_notice(skipped_significant), indent=6,
+                ))
+                lines.extend(
+                    screen_bullet(f"{count:,} · {reference_exclusion_reason_label(reason)}")
+                    for reason, count in reasons
                 )
-            )
+        if standard.get("other_warnings"):
+            lines.append(field(
+                "warning", "Other diagnostic warnings",
+                f"{_count(standard['other_warnings'])} · see detailed log",
+            ))
     if cojo:
         warnings = cojo.get("warnings") or ()
         reference_samples = cojo.get("reference_samples")
         missing = cojo.get("reference_missing_variants")
         mismatches = cojo.get("reference_allele_mismatch_variants")
-        lines.extend(section("GCTA-COJO stepwise selection [cojo-slct]"))
+        lines.extend(section("genetic", "GCTA-COJO stepwise selection [cojo-slct]"))
+        selected, loci, samples = count_fields((
+            ("COJO-selected signals", cojo.get("selected_signals")),
+            ("Physical loci", cojo.get("genomic_loci")),
+            ("LD-reference samples", reference_samples),
+        ))
         lines.extend((
-            field("genetic", "COJO-selected signals", _count(cojo.get("selected_signals"))),
-            field("genetic", "Physical loci", _count(cojo.get("genomic_loci"))),
+            selected,
+            loci,
             field("info", "Physical grouping distance", "%s bp" % _count(cojo.get("merge_distance_bp"))),
             field(
                 "warning" if missing or mismatches else "success",
                 "GWAS variants matched to LD reference",
                 format_cojo_reference_match(cojo, compact=True),
             ),
-            field("count", "LD-reference samples", _count(reference_samples)),
+            samples,
             field("info", "COJO output", format_cojo_output_scope(cojo, compact=True)),
         ))
         if cojo.get("gcta_chromosome") is not None:
@@ -636,38 +629,27 @@ def render_ld_clumping_summary(
                 "warning", "GCTA chromosome restriction", f"chr{cojo['gcta_chromosome']}",
             ))
         if warnings:
-            lines.append(field(
-                "warning", "COJO warnings", f"{len(warnings):,} · details in HTML report",
-            ))
+            warning_label = "warning" if len(warnings) == 1 else "warnings"
+            lines.extend(("", screen_line("warning", f"{len(warnings):,} COJO {warning_label}", indent=6)))
             threshold = cojo.get("reference_sample_size_warning_threshold")
             if reference_samples is not None and threshold is not None and reference_samples <= threshold:
-                lines.append(field(
-                    "warning", "LD-reference sample warning",
-                    f"{reference_samples:,} samples · more than {threshold:,} recommended",
+                lines.append(screen_bullet(
+                    f"{reference_samples:,} LD-reference samples · more than {threshold:,} recommended",
                 ))
             exclusion_list = cojo.get("configured_exclusion_membership") or {}
             for label, count in (
-                ("GWAS variants absent from LD reference", missing),
+                ("formatted variants absent from the LD reference", missing),
                 ("GWAS/reference allele mismatches", mismatches),
-                ("Exclusion IDs absent from GWAS input", exclusion_list.get("missing_summary")),
-                ("Exclusion IDs absent from BIM", exclusion_list.get("missing_reference")),
+                ("exclusion IDs absent from the formatted GWAS input", exclusion_list.get("missing_summary")),
+                ("exclusion IDs absent from BIM", exclusion_list.get("missing_reference")),
             ):
                 if count:
-                    lines.append(field("warning", label, _count(count)))
+                    lines.append(screen_bullet(f"{count:,} {label}"))
     outputs = summary["outputs"]
+    lines.extend(section("analysis", "Saved reports"))
     lines.extend((
-        "",
-        screen_line("analysis", "Saved reports", indent=4),
-        screen_field(
-            "success", "Summary CSV",
-            os.path.basename(str(outputs["summary_csv"])), indent=indent,
-            label_width=label_width,
-        ),
-        screen_field(
-            "success", "Detailed HTML report",
-            os.path.basename(str(outputs["html_report"])), indent=indent,
-            label_width=label_width,
-        ),
+        field("success", "Summary CSV", os.path.basename(str(outputs["summary_csv"]))),
+        field("success", "HTML report", os.path.basename(str(outputs["html_report"]))),
     ))
     return "\n".join(lines)
 

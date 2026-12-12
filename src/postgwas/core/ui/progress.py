@@ -116,10 +116,12 @@ class StageProgress:
         *,
         enabled: bool,
         outcome_label_width: int | None = None,
+        announce_all_stages: bool = True,
         console: Console | None = None,
     ):
         self.label = str(label)
         self.enabled = bool(enabled)
+        self.announce_all_stages = announce_all_stages
         if outcome_label_width is not None and int(outcome_label_width) < 1:
             raise ValueError("outcome_label_width must be a positive integer")
         self.outcome_label_width = (
@@ -434,7 +436,8 @@ class StageProgress:
             self._emit(screen_field("count", "Outcome", str(outcome).strip(),
                              indent=10, width=self._live_console.width), soft_wrap=True)
         if number == total:
-            self._emit(screen_line("success", "All %d stages completed" % total, indent=6))
+            if self.announce_all_stages:
+                self._emit(screen_line("success", "All %d stages completed" % total, indent=6))
             self.close()
         else:
             self._resume()
@@ -488,6 +491,7 @@ class PipelineStageController:
         *,
         console: Console | None = None,
         outcome_label_width: int | None = None,
+        announce_all_stages: bool = True,
     ):
         titles = tuple(str(title) for title in stages)
         if not titles:
@@ -498,6 +502,7 @@ class PipelineStageController:
             enabled=True,
             console=console,
             outcome_label_width=outcome_label_width,
+            announce_all_stages=announce_all_stages,
         )
         self.current = 0
         self.completed = 0

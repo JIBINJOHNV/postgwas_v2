@@ -188,7 +188,7 @@ def test_finemap_help_accepts_all_locus_methods():
     assert "--ld-folder" in options
 
 
-def test_terminal_summary_separates_methods_and_aligns_standard_counts():
+def test_terminal_summary_separates_methods_and_aligns_counts():
     from rich.cells import cell_len
 
     from postgwas.modules.locus_analysis.reporting import render_ld_clumping_summary
@@ -241,9 +241,29 @@ def test_terminal_summary_separates_methods_and_aligns_standard_counts():
     assert "COJO-selected signals" not in standard
     assert "COJO-selected signals" in cojo and "Physical loci" in cojo
     assert "6,732,856 / 6,763,786 (99.54%)" in cojo
-    assert "503 samples · more than 4,000 recommended" in cojo
+    assert "• 503 LD-reference samples · more than 4,000 recommended" in cojo
     assert "30,930" in cojo and "37,101" in cojo
-    assert "3 · details in HTML report" in cojo
+    assert "3 COJO warnings" in cojo
+    assert cojo.count("•") == 3
+    assert sum(line.startswith("─") for line in screen.splitlines()) == 4
+    assert "9 GWS variants were missing from the LD reference" in standard
+    assert "Position not found in LD reference" not in standard
+    assert "🧮" not in screen
+    assert all(
+        len({cell_len(row.rstrip()) for row in section.splitlines()
+             if " : " in row and any(label in row for label in labels)}) == 1
+        for section, labels in (
+            (region, ("Significant LD blocks", "LD blocks tested", "Annotated variants")),
+            (cojo, ("COJO-selected signals", "Physical loci", "LD-reference samples ")),
+        )
+    )
+    single = render_ld_clumping_summary(
+        {**summary, "methods": ["region"], "standard": None, "cojo": None, "status": "completed"},
+        label_width=42,
+    )
+    assert sum(line.startswith("─") for line in single.splitlines()) == 2
+    assert "Saved reports" in single
+    assert "[standard]" not in single and "[cojo-slct]" not in single
     assert "Full reference warning" not in cojo
 
     rows = [
@@ -259,8 +279,6 @@ def test_terminal_summary_separates_methods_and_aligns_standard_counts():
     ]
     assert len({cell_len(row.split(" : ")[0]) for row in rows}) == 1
     assert len({cell_len(row) for row in rows}) == 1
-    assert "Position not found in LD reference" in screen
-    assert "Missing usable LD prevented clumping for 9 GWS variants." in screen
 
 
 def test_report_explains_zero_outside_blocks_and_nine_missing_reference_positions():
@@ -525,6 +543,9 @@ def test_region_pipeline_reuses_mixed_case_tag_and_refresh_requires_beds(tmp_pat
     ]
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+    assert "Pipeline complete · total runtime" in result.stdout
+    assert "All tasks completed successfully" not in result.stdout
+    assert "All 3 stages completed" not in result.stdout
     assert not list(output.glob("*_annot_ldblock"))
     assert len(list(output.rglob("*_Locus_Analysis_Report.html"))) == 1
     assert any(
@@ -580,3 +601,63 @@ def test_region_pipeline_reuses_mixed_case_tag_and_refresh_requires_beds(tmp_pat
     header = subprocess.check_output([bcftools, "view", "-h", str(refreshed)], text=True)
     assert "##INFO=<ID=EUR_LDblock," in header
     assert "##INFO=<ID=eUr_LdBlOcK," not in header
+
+
+def test_exclusion_boundary_lookup_suppresses_only_grouped_sortedness_warning(monkeypatch):
+    import warnings
+
+    import polars as pl
+
+    from postgwas.modules.locus_analysis.ld_prune_standard import (
+        _classify_reference_exclusions_by_locus,
+    )
+
+    join = pl.DataFrame.join_asof
+
+    def warn_then_join(left, right, **kwargs):
+        warnings.warn("Sortedness of columns cannot be checked when 'by' groups provided")
+        warnings.warn("Other join diagnostic")
+        return join(left, right, **kwargs)
+
+    monkeypatch.setattr(pl.DataFrame, "join_asof", warn_then_join)
+    loci = pl.DataFrame({
+        "CHR": ["2", "1"], "START": [90, 100], "END": [100, 200],
+        "Genomic_locus": [2, 1],
+    })
+    exclusions = [
+        {
+            "chromosome": chromosome, "position": position,
+            "canonical_id": f"{chromosome}_{position}_A_G", "input_variant_id": ".",
+            "reason": "missing_from_reference", "observed_reference_ids": "",
+            "action": "warning_skip",
+        }
+        for chromosome, position in [("2", 101), ("1", 100), ("2", 100)]
+    ]
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        result = _classify_reference_exclusions_by_locus(exclusions, loci)
+
+    assert [row["overlapping_genomic_loci"] for row in result] == ["", "1", "2"]
+    assert [str(item.message) for item in recorded] == ["Other join diagnostic"]
+
+
+def test_compact_pipeline_progress_keeps_the_validated_stage_result():
+    from io import StringIO
+
+    from rich.console import Console
+
+    from postgwas.core.ui.progress import PipelineStageController
+
+    for announce in (False, True):
+        stream = StringIO()
+        controller = PipelineStageController(
+            "Locus Analysis progress",
+            ("Validate locus outputs",),
+            console=Console(file=stream, force_terminal=False, width=100),
+            announce_all_stages=announce,
+        )
+        controller.start(1)
+        controller.complete(1)
+        screen = stream.getvalue()
+        assert "Completed 1/1 · Validate locus outputs" in screen
+        assert ("All 1 stages completed" in screen) is announce
